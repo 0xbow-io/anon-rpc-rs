@@ -24,8 +24,21 @@
 id = "RUSTSEC-2023-0071"
 package = "rsa"
 versions = ["0.9.10"]
-lockfiles = ["Cargo.lock"]
-via = ["anon-rpc", "anon-rpc-bench", "anon-rpc-c-abi", "anon-rpc-node", "anon-rpc-wire"]
+lockfiles = [
+  "crates/anon-rpc-tor-native/compare/Cargo.lock",
+  "crates/anon-rpc-tor-sim/arti/Cargo.lock",
+  "crates/anon-rpc-tor-sim/bench/Cargo.lock",
+  "crates/anon-rpc-tor/bench/Cargo.lock",
+  "crates/anon-rpc-tor/fuzz/Cargo.lock",
+]
+via = [
+  "anon-rpc-tor-bench",
+  "anon-rpc-tor-cc-oracle",
+  "anon-rpc-tor-fuzz",
+  "anon-rpc-tor-native-compare",
+  "anon-rpc-tor-sim-arti",
+  "anon-rpc-tor-sim-bench",
+]
 blocked_by = [
   "tor-llcrypto requires rsa ^0.9.10",
   "tor-key-forge requires rsa ^0.9.10",
@@ -35,16 +48,30 @@ review_by = 2027-02-01
 reason = """
 Marvin: the fix is rsa 0.10, and Arti's tor-llcrypto and tor-key-forge and
 its ssh-key fork still require rsa 0.9 in their latest releases (0.49.0 and
-0.6.7). The attack times RSA private-key decryption or signing; a Tor client holds
-no RSA private key and only verifies RSA signatures.
+0.6.7). Only the side workspaces that hold Arti compile it: the Tor
+client's fuzz targets and benchmarks, the simulator's Arti differentials and
+benchmark, and the comparison harness. Nothing released links it, and the
+root workspace doesn't resolve it. The attack
+times RSA private-key decryption or signing; those oracles hold no RSA
+private key and only verify RSA signatures.
 """
 
 [[accept]]
 id = "RUSTSEC-2026-0387"
 package = "crypto-bigint"
 versions = ["0.5.5"]
-lockfiles = ["Cargo.lock"]
-via = ["anon-rpc-specifier"]
+lockfiles = [
+  "crates/anon-rpc-alloy/Cargo.lock",
+  "crates/anon-rpc-specifier/bench/Cargo.lock",
+  "crates/anon-rpc-specifier/fuzz/Cargo.lock",
+  "crates/anon-rpc-tor-native/compare/Cargo.lock",
+  "crates/anon-rpc-tor-sim/arti/Cargo.lock",
+  "crates/anon-rpc-tor-sim/bench/Cargo.lock",
+  "crates/anon-rpc-tor/fuzz/Cargo.lock",
+  "libs/ecc/bench/Cargo.lock",
+  "libs/ecc/fuzz/Cargo.lock",
+]
+via = ["anon-rpc-specifier-bench", "anon-rpc-specifier-fuzz", "ecc-bench", "ecc-p384-fuzz"]
 blocked_by = [
   "alloy-primitives requires k256 ^0.13",
   "alloy-signer requires k256 ^0.13",
@@ -53,7 +80,9 @@ blocked_by = [
 review_by = 2027-02-01
 reason = """
 The fix is crypto-bigint 0.7, which only elliptic-curve 0.14 and k256 0.14
-take, and alloy's latest releases still require k256 0.13. Only the
-specifier CLI compiles it, to sign its own deployment transactions on the
-operator's machine, where no remote party times the signing.
+take, and alloy's latest releases still require k256 0.13. No crate
+compiles it into a release: it stays in the side workspaces' lockfiles
+through alloy, the Arti oracles' elliptic-curve crates and the RustCrypto
+references that the ecc and specifier benchmarks and fuzz targets compare
+against. Only those build it, where no remote party times an operation.
 """

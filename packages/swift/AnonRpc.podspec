@@ -3,7 +3,7 @@
 # with build-xcframework.sh first.
 Pod::Spec.new do |s|
   s.name = "AnonRpc"
-  s.version = "0.4.0-beta.3"
+  s.version = "0.5.0-beta.1"
   s.summary = "Anonymized HTTP for iOS over the anon-rpc native library."
   s.homepage = "https://0xbow-io.github.io/anon-rpc-rs/packages/swift/"
   s.license = "MIT"
@@ -12,5 +12,6 @@ Pod::Spec.new do |s|
   s.platform = :ios, "15.0"
   s.swift_version = "6.0"
   s.source_files = "Sources/AnonRpc/**/*.swift"
+  s.resource_bundles = { "AnonRpcPrivacy" => ["Sources/AnonRpc/PrivacyInfo.xcprivacy"] }
   s.vendored_frameworks = "Artifacts/AnonRpcC.xcframework"
 end

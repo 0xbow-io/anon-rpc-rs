@@ -1,0 +1,60 @@
+[package]
+name = "ecc-bench"
+version = "0.0.0"
+description = "Counts the instructions, cycles and heap of the curve crates' operations against the p256, k256 and p384 crates and fiat-crypto."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "ops"
+path = "src/main.rs"
+
+[[bin]]
+name = "measure"
+path = "src/bin/measure.rs"
+
+[dependencies]
+ecc-ecdsa = { path = "../crates/ecdsa" }
+ecc-field = { path = "../crates/field" }
+ecc-k256 = { path = "../crates/k256" }
+ecc-p256 = { path = "../crates/p256" }
+ecc-p384 = { path = "../crates/p384" }
+x25519 = { package = "provisional-x25519", path = "../crates/x25519" }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets"] }
+# Arti's key blinding multiplies through this crate (tor-llcrypto 0.49).
+curve25519-dalek = { version = "5.1.0", default-features = false }
+ecc-25519 = { path = "../crates/curve25519" }
+fiat-crypto = { version = "0.3.0", default-features = false }
+k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
+p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
+p384 = { version = "0.13.1", default-features = false, features = ["ecdh", "ecdsa", "expose-field"] }
+
+# The native rivals: neither builds for wasm32-wasip1, where the p256 crate is the comparison.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
+ring = "0.17.14"
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+debug = "line-tables-only"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

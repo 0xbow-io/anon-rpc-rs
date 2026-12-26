@@ -1,0 +1,25 @@
+# draft-ietf-plants-merkle-tree-certs-09 Appendix C
+# source: draft-ietf-plants-merkle-tree-certs-09 Appendix C (digests and C.2 values transcribed into generate.py)
+# cases: 19
+# Appendix C.1: accumulated vectors over trees of up to 130 entries
+mtcaccumulated which=hashes max=130 digest=b82806ad4265bb151c1119c0f4db437bb4d1a1f887b3a7fba1cd4ebf552e3e81
+mtcaccumulated which=inclusion max=130 digest=ac2a8f989e44d99e399db448050ff5f19757df53cfb716aa81015d3955d8163f
+mtcaccumulated which=consistency max=130 digest=10fa99b37bf9bf9ffa26b412fbd98bd75363256d0b75d61bc4538b9c9c5a0a74
+mtcaccumulated which=covering max=130 digest=7fd9c8b926e9d2b5cf831560e8ce295a5ef97ad5c5ede4ea0dea28a8c8fc8bb0
+# Appendix C.2.1: subtree validity at large sizes
+mtcvalid start=0 end=140737488355329 result=true
+mtcvalid start=0 end=281474976710655 result=true
+mtcvalid start=0 end=4611686018427387905 result=true
+mtcvalid start=0 end=9223372036854775807 result=true
+mtcvalid start=0 end=9223372036854775809 result=true
+mtcvalid start=0 end=18446744073709551615 result=true
+mtcvalid start=70368744177664 end=140737488355329 result=false
+mtcvalid start=70368744177664 end=281474976710655 result=false
+mtcvalid start=2305843009213693952 end=4611686018427387905 result=false
+mtcvalid start=2305843009213693952 end=9223372036854775807 result=false
+mtcvalid start=4611686018427387904 end=9223372036854775809 result=false
+mtcvalid start=4611686018427387904 end=18446744073709551615 result=false
+# Appendix C.2.4: covering subtrees at large sizes
+mtccover start=0 end=140737488355328 left=0:70368744177664 right=70368744177664:140737488355328
+mtccover start=87960930222080 end=228698418577408 left=70368744177664:140737488355328 right=140737488355328:228698418577408
+mtccover start=140737488355327 end=140737488355329 left=140737488355327:140737488355328 right=140737488355328:140737488355329

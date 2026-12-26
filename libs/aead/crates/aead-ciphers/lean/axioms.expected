@@ -1,0 +1,2 @@
+axiom-audit: 377 declarations, none beyond propext, Classical.choice, Quot.sound
+'AeadCiphers.Ct.tags_equal_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

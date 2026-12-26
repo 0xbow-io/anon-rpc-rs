@@ -1,7 +1,3 @@
-//! `wire.g.ts`, for both the Node and the React Native package: the wire's
-//! types and their codecs. A union with bare alternatives is the matching
-//! JavaScript value; every other type is its JSON form.
-
 use std::fmt::Write as _;
 
 use anon_rpc_catalog::{
@@ -11,7 +7,7 @@ use anon_rpc_catalog::{
 
 use super::{NOTICE, comment, tags_only};
 
-pub fn render() -> String {
+pub fn render() -> Result<String, String> {
     let statuses: Vec<String> = NULL_BODY_STATUSES.iter().map(u16::to_string).collect();
     let mut out = format!(
         "// {NOTICE}\n\n\
@@ -57,14 +53,14 @@ pub fn render() -> String {
         out.push('\n');
         match def {
             Def::Enum(enumeration) => enum_type(&mut out, enumeration),
-            Def::Union(union) if tags_only(union) => tag_union(&mut out, union),
-            Def::Union(union) => value_union(&mut out, union),
+            Def::Union(union) if tags_only(union) => tag_union(&mut out, union)?,
+            Def::Union(union) => value_union(&mut out, union)?,
             Def::Record(record) => record_type(&mut out, record),
         }
     }
     out.push_str(HELPERS);
     round_trip(&mut out);
-    out
+    Ok(out)
 }
 
 fn doc(out: &mut String, text: &str, indent: &str) {
@@ -103,8 +99,7 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     );
 }
 
-/// A union with bare alternatives, as the JavaScript value it stands for.
-fn value_union(out: &mut String, union: &Union) {
+fn value_union(out: &mut String, union: &Union) -> Result<(), String> {
     let name = union.name;
     doc(out, union.doc, "");
     let members: Vec<String> = union
@@ -128,8 +123,12 @@ fn value_union(out: &mut String, union: &Union) {
         "export type {name} =\n  | {};\n",
         members.join("\n  | ")
     );
+    value_encoder(out, union)?;
+    value_decoder(out, union)
+}
 
-    // Encoding.
+fn value_encoder(out: &mut String, union: &Union) -> Result<(), String> {
+    let name = union.name;
     let _ = writeln!(
         out,
         "export function encode{name}(value: unknown): unknown {{"
@@ -157,7 +156,9 @@ fn value_union(out: &mut String, union: &Union) {
                 "  if (isPlainObject(value)) {{\n    \
                  return {{ {tag}: Object.entries(value).map(([key, item]) => [key, encode{name}(item)]) }};\n  }}"
             ),
-            Form::Text(_) | Form::Json(_) => unreachable!("a tag-only form in a value union"),
+            Form::Text(_) | Form::Json(_) => {
+                return Err("a tag-only form in a value union".to_owned());
+            }
         };
         out.push_str(&line);
         out.push('\n');
@@ -166,8 +167,11 @@ fn value_union(out: &mut String, union: &Union) {
         out,
         "  throw unsupported(`an unsupported {name}: ${{typeof value}}`);\n}}\n\n"
     );
+    Ok(())
+}
 
-    // Decoding.
+fn value_decoder(out: &mut String, union: &Union) -> Result<(), String> {
+    let name = union.name;
     let _ = writeln!(
         out,
         "export function decode{name}(json: unknown): {name} {{"
@@ -196,13 +200,15 @@ fn value_union(out: &mut String, union: &Union) {
             )),
             Form::Bytes(tag) => tagged.push((tag, format!("return bytes(content, \"{name}\");"))),
             Form::Buffer(tag) => {
-                tagged.push((tag, format!("return bytes(content, \"{name}\").buffer;")))
+                tagged.push((tag, format!("return bytes(content, \"{name}\").buffer;")));
             }
             Form::Entries(tag) => tagged.push((
                 tag,
                 format!("return Object.fromEntries(entries(content, \"{name}\", decode{name}));"),
             )),
-            Form::Text(_) | Form::Json(_) => unreachable!("a tag-only form in a value union"),
+            Form::Text(_) | Form::Json(_) => {
+                return Err("a tag-only form in a value union".to_owned());
+            }
         }
     }
     if !tagged.is_empty() {
@@ -216,10 +222,10 @@ fn value_union(out: &mut String, union: &Union) {
         out.push_str("  }\n");
     }
     let _ = writeln!(out, "  throw invalid(\"{name}\");\n}}");
+    Ok(())
 }
 
-/// A union of tag objects only, as its JSON form.
-fn tag_union(out: &mut String, union: &Union) {
+fn tag_union(out: &mut String, union: &Union) -> Result<(), String> {
     let name = union.name;
     doc(out, union.doc, "");
     let members: Vec<String> = union
@@ -231,11 +237,11 @@ fn tag_union(out: &mut String, union: &Union) {
                 Form::Bytes(tag) | Form::Buffer(tag) | Form::Text(tag) => (tag, "string"),
                 Form::Json(tag) => (tag, "unknown"),
                 Form::Entries(tag) => (tag, "[string, unknown][]"),
-                _ => unreachable!("a bare form in a tag union"),
+                _ => return Err("a bare form in a tag union".to_owned()),
             };
-            format!("{{ {tag}: {ty} }}")
+            Ok(format!("{{ {tag}: {ty} }}"))
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     let _ = writeln!(out, "export type {name} = {};\n", members.join(" | "));
     let _ = writeln!(
         out,
@@ -248,7 +254,7 @@ fn tag_union(out: &mut String, union: &Union) {
                 "    case \"{tag}\":\n      if (typeof content !== \"string\") throw invalid(\"{name}\");\n      return {{ {tag}: content }};"
             ),
             Form::Json(tag) => format!("    case \"{tag}\":\n      return {{ {tag}: content }};"),
-            _ => unimplemented!("a tag union with a {:?} alternative", variant.form),
+            _ => return Err(format!("a tag union with a {:?} alternative", variant.form)),
         };
         out.push_str(&line);
         out.push('\n');
@@ -259,9 +265,9 @@ fn tag_union(out: &mut String, union: &Union) {
          export function encode{name}(value: {name}): unknown {{\n  \
          return decode{name}(value);\n}}\n"
     );
+    Ok(())
 }
 
-/// The TypeScript type of a field.
 fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "string".into(),
@@ -274,7 +280,6 @@ fn field_type(ty: Ty) -> String {
     }
 }
 
-/// An expression decoding the JSON `value` as `ty`.
 fn decode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String => format!("string({value}, \"{what}\")"),
@@ -289,9 +294,6 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as JSON. A scalar is checked as
-/// its decoder checks it: `JSON.stringify` writes `NaN` and `Infinity` as
-/// `null`, which a decoder reads as absent.
 fn encode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::F64 | Ty::Pairs => decode(ty, value, what),
@@ -302,6 +304,12 @@ fn encode(ty: Ty, value: &str, what: &str) -> String {
 }
 
 fn record_type(out: &mut String, record: &Record) {
+    record_declaration(out, record);
+    record_decoder(out, record);
+    record_encoder(out, record);
+}
+
+fn record_declaration(out: &mut String, record: &Record) {
     let name = record.name;
     doc(out, record.doc, "");
     let _ = writeln!(out, "export type {name} = {{");
@@ -317,7 +325,10 @@ fn record_type(out: &mut String, record: &Record) {
         out.push('\n');
     }
     out.push_str("};\n\n");
+}
 
+fn record_decoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -371,7 +382,10 @@ fn record_type(out: &mut String, record: &Record) {
         out.push('\n');
     }
     out.push_str("  return value;\n}\n\n");
+}
 
+fn record_encoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let _ = writeln!(
         out,
         "export function encode{name}(value: {name}): unknown {{\n  \
@@ -515,35 +529,64 @@ function bytes(json: unknown, what: string): Uint8Array<ArrayBuffer> {
 }
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const LOOKUP = new Map([...ALPHABET].map((char, index) => [char, index]));
+const PAD = 61;
+const CHUNK = 8192;
+const ENCODE = new Uint8Array(64);
+const DECODE = new Uint8Array(256);
+for (let i = 0; i < 64; i++) {
+  ENCODE[i] = ALPHABET.charCodeAt(i);
+  DECODE[ENCODE[i]!] = i;
+}
 
 /** `bytes` in standard, padded base64. */
 export function encodeBase64(bytes: Uint8Array): string {
+  const length = bytes.length;
+  const codes = new Uint8Array(Math.ceil(length / 3) * 4);
+  const whole = length - (length % 3);
+  let at = 0;
+  for (let i = 0; i < whole; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    codes[at++] = ENCODE[n >> 18]!;
+    codes[at++] = ENCODE[(n >> 12) & 63]!;
+    codes[at++] = ENCODE[(n >> 6) & 63]!;
+    codes[at++] = ENCODE[n & 63]!;
+  }
+  if (whole < length) {
+    const two = whole + 1 < length;
+    const n = (bytes[whole]! << 16) | (two ? bytes[whole + 1]! << 8 : 0);
+    codes[at++] = ENCODE[n >> 18]!;
+    codes[at++] = ENCODE[(n >> 12) & 63]!;
+    codes[at++] = two ? ENCODE[(n >> 6) & 63]! : PAD;
+    codes[at++] = PAD;
+  }
   let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const [a, b = 0, c = 0] = [bytes[i]!, bytes[i + 1], bytes[i + 2]];
-    const n = (a << 16) | (b << 8) | c;
-    out += ALPHABET[(n >> 18) & 63]! + ALPHABET[(n >> 12) & 63]!;
-    out += i + 1 < bytes.length ? ALPHABET[(n >> 6) & 63] : "=";
-    out += i + 2 < bytes.length ? ALPHABET[n & 63] : "=";
+  for (let i = 0; i < codes.length; i += CHUNK) {
+    out += String.fromCharCode.apply(null, codes.subarray(i, i + CHUNK) as unknown as number[]);
   }
   return out;
 }
 
 /** The bytes of standard base64 `text`. */
 export function decodeBase64(text: string): Uint8Array<ArrayBuffer> {
-  const clean = text.replace(/=+$/, "");
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
-  let bits = 0;
-  let value = 0;
-  let index = 0;
-  for (const char of clean) {
-    value = (value << 6) | LOOKUP.get(char)!;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out[index++] = (value >> bits) & 255;
-    }
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === PAD) end--;
+  const out = new Uint8Array(Math.floor((end * 3) / 4));
+  const whole = end - (end % 4);
+  let at = 0;
+  for (let i = 0; i < whole; i += 4) {
+    const n =
+      (DECODE[text.charCodeAt(i)]! << 18) |
+      (DECODE[text.charCodeAt(i + 1)]! << 12) |
+      (DECODE[text.charCodeAt(i + 2)]! << 6) |
+      DECODE[text.charCodeAt(i + 3)]!;
+    out[at++] = n >> 16;
+    out[at++] = (n >> 8) & 255;
+    out[at++] = n & 255;
+  }
+  if (whole < end) {
+    const n = (DECODE[text.charCodeAt(whole)]! << 18) | (DECODE[text.charCodeAt(whole + 1)]! << 12);
+    if (end - whole > 1) out[at++] = n >> 16;
+    if (end - whole > 2) out[at++] = ((n | (DECODE[text.charCodeAt(whole + 2)]! << 6)) >> 8) & 255;
   }
   return out;
 }

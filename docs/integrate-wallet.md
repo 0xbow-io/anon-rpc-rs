@@ -18,8 +18,8 @@ The package and the harness core it depends on are assets of this repository's G
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-browser-harness-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-harness-core-0.5.0-beta.1.tgz
 ```
 
 In your `package.json` file, depend on the package's tar file. Then resolve its harness core dependency to its tar file with the override field your package manager reads: `overrides` for npm and Bun (shown in the following example), `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`):
@@ -27,10 +27,10 @@ In your `package.json` file, depend on the package's tar file. Then resolve its 
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.5.0-beta.1.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz"
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.5.0-beta.1.tgz"
   }
 }
 ```
@@ -167,7 +167,7 @@ try {
 ```
 
 Individual `fetch` calls reject with `RpcError`, which carries the worker's
-error `name` and `code`. A call you cancel through `init.signal` rejects
+error `name`, `code` and details (SPEC §8). A call you cancel through `init.signal` rejects
 with a standard `AbortError`, the same contract as the built-in `fetch`.
 
 Practical notes:
@@ -187,18 +187,16 @@ Practical notes:
   Sepolia and carries mainnet calls. When you set `specifierChainId` (or
   build the init with `knownWorkerInit`), the harness checks the
   `eth_chainId` of `rpcProvider` before reading the address, and fails with
-  a `SpecifierChainError` on any other chain. The native packages take the
-  same `specifierChainId` and fail `ready` with `protocol-error`.
+  a `SpecifierChainError` on any other chain.
 - A specifier's owner can change the code it pins. To run only the bundle
   you have reviewed, set `expectedWorkerHash` to its hash. The harness
   compares it with `workerHash()` before fetching anything, and when they
-  differ it fails with a `WorkerHashMismatchError` (`protocol-error` in the
-  native packages).
-- Workers of one specifier in one page share their boot. For the life of the
-  page, the harness runs the chain check and the specifier reads once per
-  `rpcProvider` object, and fetches and verifies the bundle once per hash. A
-  failed read is not kept. A worker started later sees a changed specifier
-  only through another provider object or after a reload.
+  differ it fails with a `WorkerHashMismatchError`.
+- Workers of one specifier that boot at the same time through one
+  `rpcProvider` object share the chain check and the specifier reads. A
+  worker that boots later, such as the next worker of a `ReplacingWorker`,
+  reads the specifier again and runs whatever it pins by then. The page fetches
+  and verifies each bundle once per hash. A failed read is not kept.
 
 ## Networks and runtimes
 
@@ -208,10 +206,10 @@ follows:
 
 | Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Runs |
-| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`); `tor()` uses Arti |
-| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `Worker`) |
-| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run (needs `WebAssembly`) |
+| passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Does not run |
+| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run; `tor()` uses the native Tor client |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
+| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
 
 Nym runs with `config` left undefined. Your app must handle the following
 behaviors, some specific to Nym and some shared by every worker:
@@ -253,29 +251,26 @@ streaming and any idle worker, and the worker boots again on next use. For
 details, see [Firefox](../impl/browser-extension-harness/README.md#firefox)
 in the extension harness README.
 
-Native packages run bundles in a QuickJS sandbox that lacks `WebAssembly`
-and `Worker`, so these workers fail `ready` there and don't run. On
-a native platform, `AnonRpcWorker.tor()` runs Arti, a separate Tor client
-that is not the tor-js worker. No package substitutes it for a worker you
-selected by address.
-
 ## Native platforms
 
-The Rust crate [`anon-rpc`](../crates/anon-rpc/) runs the hash-pinned worker
-bundle in an embedded sandbox, or sends requests over a native Tor client
-with `AnonRpcWorker.tor()`. Native apps get the same `AnonRpcWorker` from
+The Rust crate [`anon-rpc`](../crates/anon-rpc/) sends requests over a
+native Tor client with `AnonRpcWorker::tor`. Native packages run no worker
+bundles, so they have no address or bundle constructor. Their
+`AnonRpcWorker.tor()` runs the Tor client of `anon-rpc-tor-native`, which
+is not the tor-js worker, and `AnonRpcWorker.direct()` sends calls without
+anonymity, for tests. Native apps get the same `AnonRpcWorker` from
 packages over the crate:
 
 - [Swift](../packages/swift/) for iOS and macOS, and
   [Kotlin](../packages/kotlin/) for Android.
 - [React Native](../packages/react-native/), with the same API, name for
   name, on iOS and Android, and this harness on web.
-- [Flutter](../packages/flutter/), with a `package:http` client.
+- [Flutter](../packages/flutter/), with a `package:http` client in
+  [`anon_rpc_rs_http`](../packages/flutter_http/).
 - [Node](../packages/node/), with matching API names and streaming
   bodies.
 
-Each package's README starts from the same passthrough specifier as the
-[quick start](#quick-start).
+Each package's README starts a worker with `tor()`.
 
 ## Try it
 

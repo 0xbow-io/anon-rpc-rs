@@ -3,18 +3,14 @@ import Foundation
 
 /// The README quick start, compiled here so that it keeps compiling.
 func quickStart() async throws {
-    let worker = try AnonRpcWorker(
-        // The anonymizing network's specifier contract, on mainnet.
-        address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-        // Reads the specifier contract once; any JSON-RPC endpoint works.
-        rpcProvider: .url(URL(string: "https://ethereum-rpc.publicnode.com")!)
-    )
+    // Bootstraps Tor in the background.
+    let worker = try AnonRpcWorker.tor()
 
     // Optional: fetches made before readiness wait for it.
     // try await worker.ready()
 
-    // A standard URLRequest, routed through the sandboxed worker.
-    var request = URLRequest(url: URL(string: "https://rpc.example/")!)
+    // A standard URLRequest, routed over Tor.
+    var request = URLRequest(url: URL(string: "https://ethereum-rpc.publicnode.com")!)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "content-type")
     request.httpBody = Data(

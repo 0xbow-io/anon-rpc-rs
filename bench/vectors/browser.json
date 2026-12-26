@@ -1,0 +1,82 @@
+{
+  "devtools_port": [
+    {
+      "name": "Chrome's port file",
+      "text": "60123\n/devtools/browser/8c1f2d0e-0d5a-4a2e-9a55-5b3c1d7a9e10\n",
+      "url": "ws://127.0.0.1:60123/devtools/browser/8c1f2d0e-0d5a-4a2e-9a55-5b3c1d7a9e10"
+    },
+    {
+      "name": "a port with no path yet",
+      "text": "60123\n",
+      "url": null
+    }
+  ],
+  "bidi_line": [
+    {
+      "name": "Firefox's listening line",
+      "text": "*** You are running in headless mode.\nWebDriver BiDi listening on ws://127.0.0.1:60503\n",
+      "url": "ws://127.0.0.1:60503/session"
+    },
+    {
+      "name": "no listening line yet",
+      "text": "*** You are running in headless mode.\n",
+      "url": null
+    }
+  ],
+  "origin": [
+    {
+      "name": "a URL with a path and query",
+      "url": "http://127.0.0.1:9200/explore?x=1",
+      "origin": "http://127.0.0.1:9200"
+    },
+    {
+      "name": "a bare origin",
+      "url": "http://127.0.0.1:9200",
+      "origin": "http://127.0.0.1:9200"
+    },
+    {
+      "name": "about:blank has none",
+      "url": "about:blank",
+      "origin": null
+    }
+  ],
+  "response": [
+    {
+      "name": "a stated length ends the body",
+      "raw": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokEXTRA",
+      "body": "ok"
+    },
+    {
+      "name": "a chunked body ends at the last chunk",
+      "raw": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+      "body": "ok"
+    }
+  ],
+  "unchunk": [
+    {
+      "name": "chunks join",
+      "text": "3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n",
+      "body": "abcde"
+    }
+  ],
+  "response_cap": [
+    {
+      "name": "a response of exactly the cap reads whole",
+      "head": "HTTP/1.1 200 OK\r\nContent-Length: 16777171\r\n\r\n",
+      "fill_len": 16777171,
+      "body_len": 16777171
+    },
+    {
+      "name": "a response one byte past the cap is refused",
+      "head": "HTTP/1.1 200 OK\r\nContent-Length: 16777172\r\n\r\n",
+      "fill_len": 16777172,
+      "error": "HTTP response longer than 16777216 bytes"
+    },
+    {
+      "name": "a response past the cap with no head is refused",
+      "head": "",
+      "fill_len": 16777217,
+      "error": "HTTP response longer than 16777216 bytes"
+    }
+  ]
+}

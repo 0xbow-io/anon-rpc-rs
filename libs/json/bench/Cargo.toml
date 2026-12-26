@@ -1,0 +1,29 @@
+[package]
+name = "json-bench"
+version = "0.0.0"
+description = "Counts the instructions and peak memory of json's reads and writes against serde_json."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+json = { package = "provisional-json", path = "../crates/json" }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

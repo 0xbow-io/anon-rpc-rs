@@ -1,0 +1,11 @@
+[package]
+name = "poll-loop-loom-seam"
+version = "0.0.0"
+description = "The two poll-loop types that anon-rpc's body module names, without the loop."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "poll_loop"
+path = "lib.rs"

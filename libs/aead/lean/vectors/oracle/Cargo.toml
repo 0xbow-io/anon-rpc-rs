@@ -1,0 +1,20 @@
+[package]
+name = "aead-oracle"
+version = "0.0.0"
+description = "Writes the AEAD Lean spec's boundary vectors from RustCrypto and ring."
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Standalone: the oracle crates stay out of the SDK's dependency graph and lockfile.
+[workspace]
+
+[dependencies]
+# The hex codec.
+ct-hex = { path = "../../../../ct/crates/hex" }
+# hazmat: the 32- and 64-bit tags of SP 800-38D appendix C.
+aes-gcm = { version = "=0.11.1", features = ["hazmat"] }
+chacha20poly1305 = "=0.11.0"
+chacha20 = { version = "=0.10.2", features = ["cipher"] }
+poly1305 = "=0.9.1"
+ring = "=0.17.14"

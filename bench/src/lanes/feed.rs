@@ -1,13 +1,8 @@
-//! Does the statistics feed's retry recover from "worker closed"? The failure has
-//! to happen for this to say anything, so a run where it never showed is
-//! `BenchBroken`.
-
 use super::load;
 use crate::browser::Engine;
-use crate::env::{Env, Keyed};
+use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
-use serde_json::json;
-use std::sync::Mutex;
+use json::json;
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -20,7 +15,8 @@ pub struct Plan {
     pub origin: String,
 }
 
-/// Each load as (when "worker closed" showed, when APYs showed).
+const FEED_CAP: usize = 2;
+
 pub fn verdict(loads: &[(Option<f64>, Option<f64>)], broken: usize) -> (Verdict, String) {
     let closed: Vec<&(Option<f64>, Option<f64>)> = loads.iter().filter(|l| l.0.is_some()).collect();
     let recovered = closed
@@ -50,34 +46,32 @@ pub fn verdict(loads: &[(Option<f64>, Option<f64>)], broken: usize) -> (Verdict,
 
 pub fn run(env: &Env, plan: &Plan) -> Outcome {
     let began = Instant::now();
-    let loads = Mutex::new(Vec::new());
-    let broken = Mutex::new(0usize);
-    let tasks: Vec<Keyed<'_>> = (0..plan.samples)
-        .map(|sample| {
-            let (loads, broken) = (&loads, &broken);
-            Keyed { key: plan.provider.clone(), run: Box::new(move || {
-                let spec = load::Spec {
-                    engine: plan.engine,
-                    binary: plan.binary.as_deref(),
-                    origin: &plan.origin,
-                    config: &env.config,
-                    provider: &plan.provider,
-                    deadline: plan.deadline,
-                    capture: false,
-                    throttle: plan.throttle,
-                };
-                let started = Instant::now();
-                let result = load::run(&spec);
-                env.record("feed", &load::line(&result, json!({ "engine": plan.engine.name(), "binary": plan.binary, "provider": plan.provider, "sample": sample, "throttle": plan.throttle }), env.busy.since(started)));
-                match result {
-                    Ok(l) => loads.lock().unwrap().push((l.closed_s, l.full_s)),
-                    Err(_) => *broken.lock().unwrap() += 1,
-                }
-            }) }
-        })
-        .collect();
-    env.slots.run(&|_| 2, tasks);
-    let (verdict, reason) = verdict(&loads.into_inner().unwrap(), broken.into_inner().unwrap());
+    let results = gathered(|results| {
+        let tasks: Vec<Keyed<'_>> = (0..plan.samples)
+            .map(|sample| {
+                Keyed { key: plan.provider.clone(), run: Box::new(move || {
+                    let spec = load::Spec {
+                        engine: plan.engine,
+                        binary: plan.binary.as_deref(),
+                        origin: &plan.origin,
+                        config: &env.config,
+                        provider: &plan.provider,
+                        deadline: plan.deadline,
+                        capture: false,
+                        throttle: plan.throttle,
+                    };
+                    let started = Instant::now();
+                    let result = load::run(&spec);
+                    env.record("feed", &load::line(&result, json!({ "engine": plan.engine.name(), "binary": plan.binary, "provider": plan.provider, "sample": sample, "throttle": plan.throttle }), env.busy.since(started)));
+                    let _ = results.send(result.ok().map(|l| (l.closed_s, l.full_s)));
+                }) }
+            })
+            .collect();
+        env.slots.run(&|_| FEED_CAP, tasks);
+    });
+    let broken = results.iter().filter(|result| result.is_none()).count();
+    let loads: Vec<_> = results.into_iter().flatten().collect();
+    let (verdict, reason) = verdict(&loads, broken);
     Outcome {
         lane: "feed".into(),
         cell: format!("{} {}", plan.provider, plan.engine.name()),
@@ -89,31 +83,30 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use json::Value;
 
-    #[test]
-    fn says_nothing_without_the_failure() {
-        assert_eq!(verdict(&[(None, Some(5.0))], 0).0, Verdict::BenchBroken);
-    }
+    use super::verdict;
 
     #[test]
     fn recovery_counts_only_after_the_close() {
-        assert_eq!(verdict(&[(Some(10.0), Some(65.0))], 0).0, Verdict::Pass);
-        assert_eq!(verdict(&[(Some(10.0), None)], 0).0, Verdict::Fail);
-        assert_eq!(verdict(&[(Some(10.0), Some(5.0))], 0).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn every_closed_load_must_recover() {
-        let loads = [(Some(10.0), Some(65.0)), (Some(10.0), None)];
-        assert_eq!(verdict(&loads, 0).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn most_loads_missing_is_broken() {
-        assert_eq!(
-            verdict(&[(Some(10.0), Some(65.0))], 2).0,
-            Verdict::BenchBroken
-        );
+        let vectors: Value = json::from_str(include_str!("../../vectors/feed.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "feed.json has no verdict cases");
+        for case in cases {
+            let loads: Vec<(Option<f64>, Option<f64>)> = case["loads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|load| (load[0].as_f64(), load[1].as_f64()))
+                .collect();
+            let broken = usize::try_from(case["broken"].as_u64().unwrap()).unwrap();
+            let got = verdict(&loads, broken).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

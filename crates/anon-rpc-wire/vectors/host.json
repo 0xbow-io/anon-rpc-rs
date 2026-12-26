@@ -1,0 +1,49 @@
+{
+  "response_body": [
+    {
+      "name": "a body error repeats on every later read",
+      "frames": [{"data": "first"}, {"error": "broken"}],
+      "steps": ["read", "read", "read"],
+      "expect": [
+        {"chunk": "first"},
+        {"error": {"code": "network-error", "message": "request body stream failed"}},
+        {"error": {"code": "network-error", "message": "request body stream failed"}}
+      ]
+    },
+    {
+      "name": "a cancelled body fails every later read",
+      "frames": [{"data": "first"}, {"data": "second"}],
+      "steps": ["read", "cancel", "read", "read"],
+      "expect": [
+        {"chunk": "first"},
+        null,
+        {"error": {"code": "cancelled", "message": "operation cancelled"}},
+        {"error": {"code": "cancelled", "message": "operation cancelled"}}
+      ]
+    }
+  ],
+  "request_body": [
+    {
+      "name": "dropping an unfinished writer fails the body",
+      "steps": [{"write": "part"}, "drop"],
+      "body": {"error": true}
+    },
+    {
+      "name": "a finished writer that is then dropped ends the body",
+      "steps": ["finish", "drop"],
+      "body": {"data": ""}
+    }
+  ],
+  "operation": [
+    {
+      "name": "cancelling wins over a result that is ready",
+      "steps": ["cancel", "run", "finished", "take", "take"],
+      "expect": [null, null, null, {"error": "cancelled"}, null]
+    },
+    {
+      "name": "a result taken twice is there only the first time",
+      "steps": ["run", "finished", "take", "take"],
+      "expect": [null, null, {"ok": true}, null]
+    }
+  ]
+}

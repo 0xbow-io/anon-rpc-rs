@@ -1,0 +1,27 @@
+# Stream flow control known answers. The `mitigation` runs are Arti 0.49 tor-proto
+# stream/flow_ctrl/xon_xoff/state.rs `sidechannel_mitigation`, driven through a stream on a
+# congestion-controlled exit circuit; the byte counts are that test's limits worked out for
+# each parameter set (a peer XOFF limit of min(cc_xoff_client, cc_xoff_exit) * 488 / 2 bytes
+# and a peer XON limit of cc_xon_rate * 498 / 2 bytes). Every run starts a fresh stream.
+# `sent` sends DATA cells with that many payload bytes in total. `xon` carries an
+# unlimited rate. `ok` and `err` give the outcome.
+params cc_xoff_client=2 cc_xoff_exit=4 cc_xon_rate=8
+run xon err
+run xoff err
+run sent 487 ; xoff err
+run sent 488 ; xoff ok ; xoff err
+run sent 488 ; xoff ok ; sent 488 ; xoff err
+run sent 488 ; xoff ok ; xon ok ; sent 488 ; xoff ok
+run sent 1991 ; xon err
+run sent 5976 ; xon ok ; xon ok ; xon ok ; xon err
+run sent 1464 ; xoff ok ; xon ok ; xoff ok ; xon ok ; xoff ok ; xon ok ; xoff err
+params cc_xoff_client=8 cc_xoff_exit=4 cc_xon_rate=2
+run xon err
+run xoff err
+run sent 975 ; xoff err
+run sent 976 ; xoff ok ; xoff err
+run sent 976 ; xoff ok ; sent 976 ; xoff err
+run sent 976 ; xoff ok ; xon ok ; sent 976 ; xoff ok
+run sent 497 ; xon err
+run sent 1494 ; xon ok ; xon ok ; xon ok ; xon err
+run sent 2928 ; xoff ok ; xon ok ; xoff ok ; xon ok ; xoff ok ; xon ok ; xoff err

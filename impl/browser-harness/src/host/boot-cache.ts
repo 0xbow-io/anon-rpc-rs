@@ -9,10 +9,12 @@
 //
 // - The verified bundle is kept by workerHash for the life of the page. Any
 //   bytes matching the hash are equally acceptable (§4), whoever fetched them.
-// - Chain checks and specifier reads are kept per provider object, so a host
-//   that hands a worker a different provider gets that provider's answers. A
-//   specifier changed onchain takes effect for a new provider object or on the
-//   next page load.
+// - A chain check or specifier read is shared per provider object only while
+//   it is in flight, by the workers booting at that moment. A worker that
+//   boots after it settled reads again, so a specifier changed onchain takes
+//   effect for the next worker, such as the one a ReplacingWorker starts in
+//   place of a retired one. A host that hands a worker a different provider
+//   gets that provider's answers.
 //
 // A failure is never kept: the next boot tries again. Work in flight belongs
 // to every boot waiting on it, and is aborted only once all of them have.
@@ -24,12 +26,16 @@ type Entry<T> = { promise: Promise<T>; waiters: number; ac: AbortController; set
 const bundles = new Map<string, Entry<Uint8Array>>();
 const byProvider = new WeakMap<RpcProvider, Map<string, Entry<unknown>>>();
 
-/** `run`'s result for `key`, started once and shared until it fails. */
+/**
+ * `run`'s result for `key`, started once and shared until it fails, or, when
+ * `keep` is false, until it settles.
+ */
 function shared<T>(
   entries: Map<string, Entry<T>>,
   key: string,
   run: (signal: AbortSignal) => Promise<T>,
   signal: AbortSignal,
+  keep: boolean,
 ): Promise<T> {
   signal.throwIfAborted();
   let entry = entries.get(key);
@@ -40,6 +46,7 @@ function shared<T>(
     created.promise.then(
       () => {
         created.settled = true;
+        if (!keep && entries.get(key) === created) entries.delete(key);
       },
       () => {
         created.settled = true;
@@ -86,10 +93,10 @@ export function sharedBundle(
   run: (signal: AbortSignal) => Promise<Uint8Array>,
   signal: AbortSignal,
 ): Promise<Uint8Array> {
-  return shared(bundles, workerHash.toLowerCase(), run, signal);
+  return shared(bundles, workerHash.toLowerCase(), run, signal, true);
 }
 
-/** A boot read through `provider`, made once per provider and `key`. */
+/** A boot read through `provider`, shared by the boots that ask for `key` while it is in flight. */
 export function sharedRead<T>(
   provider: RpcProvider,
   key: string,
@@ -98,7 +105,7 @@ export function sharedRead<T>(
 ): Promise<T> {
   let entries = byProvider.get(provider);
   if (!entries) byProvider.set(provider, (entries = new Map()));
-  return shared(entries as Map<string, Entry<T>>, key, run, signal);
+  return shared(entries as Map<string, Entry<T>>, key, run, signal, false);
 }
 
 /** Forget every kept bundle. For tests: a page never needs to. */

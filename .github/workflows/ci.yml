@@ -13,14 +13,14 @@ on:
 permissions:
   contents: read
 
-# Line tables keep file and line numbers in panics and backtraces and drop
-# the rest of the debug info, which shrinks the test binaries, their link
-# time and the cached target directory.
+# Every job builds from scratch, so incremental compilation only adds work.
+# No Rust build is cached: the workspace has no third-party crates, the one
+# part of a build that a cache could reuse. Line tables keep file and line
+# numbers in panics and backtraces and drop the rest of the debug info, which
+# shrinks the test binaries and their link time.
 env:
+  CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-
-# The Rust caches are saved from main only. A pull request restores main's;
-# saving its own would push main's out of the repository's cache quota.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -45,8 +45,14 @@ jobs:
 
       - run: bun install --frozen-lockfile --cwd impl
 
-      # Builds every workspace, the site included, then type-checks them.
+      # Builds every workspace, then type-checks them.
       - run: npm --prefix impl run typecheck
+
+      # The site installs from its own lockfile and type-checks against the
+      # harness source.
+      - run: bun install --frozen-lockfile --cwd impl/site
+
+      - run: npm --prefix impl/site run typecheck
 
       # The browser-harness unit suite (node --test).
       - run: npm --prefix impl/browser-harness test
@@ -70,10 +76,6 @@ jobs:
           persist-credentials: false
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: cargo fmt --all --check
 
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -87,9 +89,8 @@ jobs:
           version: v1.8.6
 
       # Unit and doc tests over local servers; the live Tor tests are
-      # ignored here and run in tor-live.yml. The alloy feature only adds
-      # code, so one build with it covers every test.
-      - run: cargo test --workspace --features anon-rpc/alloy --locked
+      # ignored here and run in tor-live.yml. One run reports every failure.
+      - run: cargo test --workspace --locked --no-fail-fast
 
       - run: forge test --root crates/anon-rpc-specifier/contract
 
@@ -112,13 +113,21 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: bun install --frozen-lockfile --cwd packages/node
 
       - run: npm --prefix packages/node test
+
+      # The alloy and tower adapters sit in workspaces of their own, because
+      # they build on third-party crates and the root workspace has none. They
+      # run here because this job is short and the rust job is the longest.
+      - name: Check and test the alloy and tower adapters
+        run: |
+          for crate in anon-rpc-alloy anon-rpc-tower; do
+            manifest=crates/$crate/Cargo.toml
+            cargo fmt --manifest-path "$manifest" --check
+            cargo clippy --manifest-path "$manifest" --all-targets --all-features --locked -- -D warnings
+            cargo test --manifest-path "$manifest" --all-features --locked
+          done
 
   kotlin:
     runs-on: ubuntu-latest
@@ -137,11 +146,7 @@ jobs:
         with:
           gradle-version: "9.8.2"
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest
+      - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest
 
   flutter:
     runs-on: macos-latest
@@ -155,15 +160,17 @@ jobs:
         with:
           flutter-version: 3.47.8
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
 
       - run: flutter test
         working-directory: packages/flutter
+
+      - run: flutter pub get --enforce-lockfile
+        working-directory: packages/flutter_http
+
+      - run: flutter test
+        working-directory: packages/flutter_http
 
   # Advisories against every lockfile, from osv-scanner, with whether
   # `cargo update` or `bun audit fix` reaches each fix. dependency-audit.toml
@@ -184,10 +191,6 @@ jobs:
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
         with:
           tool: osv-scanner@2.7.0,zizmor@1.31.1
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: cargo xtask audit
 
@@ -235,10 +238,6 @@ jobs:
         with:
           version: v1.8.6
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: bun install --frozen-lockfile --cwd impl
 
       - run: flutter pub get --enforce-lockfile
@@ -247,9 +246,10 @@ jobs:
       - run: flutter analyze
         working-directory: packages/flutter
 
-      # cargo-about renders THIRD-PARTY-LICENSES.md.
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
-        with:
-          tool: cargo-about@0.9.3
+      - run: flutter pub get --enforce-lockfile
+        working-directory: packages/flutter_http
+
+      - run: flutter analyze
+        working-directory: packages/flutter_http
 
       - run: cargo xtask generate --check

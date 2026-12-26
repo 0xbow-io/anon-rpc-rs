@@ -10,22 +10,36 @@ license.workspace = true
 repository.workspace = true
 homepage = "https://0xbow-io.github.io/anon-rpc-rs/crates/anon-rpc-specifier/"
 
-[dependencies]
-alloy = { version = "2", default-features = false, features = ["std", "json-rpc", "network", "providers", "rpc-types", "signer-local", "sol-types"] }
-anon-rpc = { path = "../anon-rpc", default-features = false }
-bytes = "1"
-clap = { version = "4", features = ["derive"] }
-http = "1"
-http-body-util = "0.1"
-hyper = { version = "1", features = ["client", "http1"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-serde_json = { version = "1", features = ["raw_value"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-tower = "0.5"
-url = "2"
-webpki-roots = "1"
 
-[dev-dependencies]
-tempfile = "3"
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[lib]
+name = "anon_rpc_specifier"
+
+[[bin]]
+name = "anon-rpc-specifier"
+path = "src/main.rs"
+
+[dependencies]
+ct-hex = { path = "../../libs/ct/crates/hex" }
+ecc-k256 = { path = "../../libs/ecc/crates/k256" }
+http-url = { path = "../../libs/http-url/crates/http-url" }
+http1 = { path = "../../libs/http1/crates/http1" }
+json = { package = "provisional-json", path = "../../libs/json/crates/json" }
+keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac" }
+poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }
+tls-stream = { path = "../../libs/tls-stream/crates/tls-stream" }

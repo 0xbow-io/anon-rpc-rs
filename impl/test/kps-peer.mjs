@@ -6,11 +6,10 @@
 // browser dials WebRTC only, so where @infisical/quic has no native build
 // (anywhere but Linux) a peer serves WebRTC alone, and on Linux it serves both
 // behind the package's relay, whose binding responses the patch corrects so
-// that Firefox can connect through it. The native interop test
-// (kps-interop-peer.mjs) leaves the default, which requires QUIC.
+// that Firefox can connect through it.
 
 import { gzipSync } from "node:zlib";
-import { listen } from "@kpstreams/server";
+import { listen } from "../third_party/kpstreams-server/dist/index.js";
 
 const randomPort = () => 20000 + Math.floor(Math.random() * 20000);
 

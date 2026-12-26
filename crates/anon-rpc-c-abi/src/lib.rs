@@ -1,57 +1,53 @@
-//! The C ABI of `anon-rpc`: `AnonRpcWorker` and `WorkerPool` for Swift,
-//! Kotlin and any other caller that can link a C library.
-//!
-//! The header `include/anon_rpc.h` is generated from this crate by
-//! `cargo xtask generate`; [`c_abi_exports`] lists every export it declares.
-//! Metadata crosses the boundary as JSON and bodies as bytes, and every
-//! handle is an opaque `u64`. Nothing calls back into the caller: a caller
-//! waits for an operation with a blocking call on a dedicated thread.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::get_unwrap,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used,
+    )
+)]
 
-#![cfg_attr(not(test), deny(clippy::unwrap_used))]
-
+#[expect(
+    unsafe_code,
+    reason = "the C ABI exports read and write through caller-owned pointers"
+)]
 mod abi;
 mod error;
 mod handles;
 mod json;
+#[expect(
+    unsafe_code,
+    reason = "a response body is copied into a caller-owned buffer"
+)]
 mod operation;
-mod provider;
+mod queue;
 
 #[cfg(test)]
+#[expect(unsafe_code, reason = "the tests call the C ABI exports")]
 mod tests;
 
 pub use abi::*;
 pub use anon_rpc_catalog::c_abi::{CAbiExport, CallShape, Ownership, c_abi_exports};
 
-use std::sync::LazyLock;
+mod executor;
 
-use tokio::runtime::Runtime;
+pub(crate) use executor::block_on;
 
-/// The runtime every worker and operation runs on, created on first use.
-static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("anon-rpc")
-        .build()
-        .expect("start the anon-rpc Tokio runtime")
-});
+#[cfg(any(target_os = "ios", kani))]
+#[expect(
+    unsafe_code,
+    reason = "Core Foundation marks the directory excluded from backup"
+)]
+mod backup;
 
-/// On iOS, creates `dir`, a Tor state or worker storage directory a worker
-/// is about to use, and excludes it from iCloud and device backups: Tor
-/// state and worker storage belong to the device. A directory it cannot
-/// create or exclude fails the worker. The empty path, which a worker
-/// refuses, is left alone.
 #[cfg(target_os = "ios")]
 fn exclude_from_backup(dir: &std::path::Path) -> Result<(), error::AbiError> {
     use std::os::unix::fs::DirBuilderExt as _;
-
-    use core_foundation_sys::{
-        base::{CFIndex, CFRelease, kCFAllocatorDefault},
-        number::kCFBooleanTrue,
-        url::{
-            CFURLCreateFromFileSystemRepresentation, CFURLSetResourcePropertyForKey,
-            kCFURLIsExcludedFromBackupKey,
-        },
-    };
 
     if dir.as_os_str().is_empty() {
         return Ok(());
@@ -67,26 +63,7 @@ fn exclude_from_backup(dir: &std::path::Path) -> Result<(), error::AbiError> {
         .mode(0o700)
         .create(dir)
         .map_err(|_| failed())?;
-    let path = dir.as_os_str().as_encoded_bytes();
-    let len = CFIndex::try_from(path.len()).map_err(|_| failed())?;
-    // SAFETY: `path` is valid for `len` bytes, and the URL it makes is
-    // released once its property is set.
-    let excluded = unsafe {
-        let url =
-            CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, path.as_ptr(), len, 1);
-        if url.is_null() {
-            return Err(failed());
-        }
-        let excluded = CFURLSetResourcePropertyForKey(
-            url,
-            kCFURLIsExcludedFromBackupKey,
-            kCFBooleanTrue.cast(),
-            std::ptr::null_mut(),
-        );
-        CFRelease(url.cast());
-        excluded
-    };
-    if excluded == 0 {
+    if !backup::exclude(dir.as_os_str().as_encoded_bytes()) {
         return Err(failed());
     }
     Ok(())

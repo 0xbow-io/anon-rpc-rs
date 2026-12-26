@@ -1,13 +1,10 @@
-//! Does `/explore` show APYs, and does the page send only what it may send
-//! directly?
-
 use super::{load, load_deadline, median, provider_cap};
 use crate::browser::Engine;
-use crate::env::{Env, Keyed};
+use crate::env::{Env, Keyed, gathered};
 use crate::verdict::{Outcome, Verdict};
-use serde_json::json;
+use json::json;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::mpsc::SyncSender;
 use std::time::Instant;
 
 pub struct Plan {
@@ -23,16 +20,19 @@ struct Cell {
     loads: Vec<Result<load::Load, String>>,
 }
 
-/// The least loads of `samples` that must fill for a cell to pass. A per-change
-/// pass catches large regressions, and Nym draws a dead worker about one time in
-/// eight.
+const MIN_FULL_PERCENT_NYM: usize = 60;
+const MIN_FULL_PERCENT_OTHER: usize = 85;
+const DIRECT_URL_CHARS_MAX: usize = 80;
+
 pub fn min_full(provider: &str, samples: usize) -> usize {
-    let share = if provider == "nym" { 0.6 } else { 0.85 };
-    (((samples as f64) * share).floor() as usize).max(1)
+    let percent = if provider == "nym" {
+        MIN_FULL_PERCENT_NYM
+    } else {
+        MIN_FULL_PERCENT_OTHER
+    };
+    (samples * percent / 100).max(1)
 }
 
-/// A cell's verdict from its loads and the direct requests the config doesn't
-/// allow.
 pub fn verdict(
     provider: &str,
     loads: &[Result<load::Load, String>],
@@ -85,14 +85,13 @@ pub fn verdict(
     (Verdict::Pass, summary)
 }
 
-pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
-    let began = Instant::now();
-    let cells: Mutex<HashMap<(String, &'static str), Cell>> = Mutex::new(HashMap::new());
-    let mut tasks: Vec<Keyed<'_>> = Vec::new();
+type Loaded = ((String, &'static str), Result<load::Load, String>);
+
+fn tasks<'a>(env: &'a Env, plan: &'a Plan, loaded: &'a SyncSender<Loaded>) -> Vec<Keyed<'a>> {
+    let mut tasks: Vec<Keyed<'a>> = Vec::new();
     for sample in 0..plan.samples {
         for provider in &plan.providers {
             for &engine in &plan.engines {
-                let cells = &cells;
                 tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
                     let spec = load::Spec {
                         engine,
@@ -113,44 +112,57 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                         env.busy.since(started),
                     );
                     env.record("explore", &line);
-                    cells.lock().unwrap().entry((provider.clone(), engine.name())).or_default().loads.push(result);
+                    let _ = loaded.send(((provider.clone(), engine.name()), result));
                 }) });
             }
         }
     }
-    env.slots.run(&provider_cap, tasks);
-    let cells = cells.into_inner().unwrap();
+    tasks
+}
+
+fn not_allowed(env: &Env, plan: &Plan, cell: &Cell) -> Vec<String> {
+    let mut not_allowed: Vec<String> = cell
+        .loads
+        .iter()
+        .filter_map(|l| l.as_ref().ok())
+        .flat_map(|l| l.direct.iter())
+        .filter(|d| {
+            !d.url.starts_with(&plan.origin)
+                && !d.url.starts_with("data:")
+                && !d.url.starts_with("blob:")
+                && !d.url.starts_with("about:")
+        })
+        .filter(|d| {
+            !env.config
+                .direct_allowed(&d.method, &d.url, d.body.as_deref())
+        })
+        .map(|d| {
+            format!(
+                "{} {}",
+                d.method,
+                d.url.chars().take(DIRECT_URL_CHARS_MAX).collect::<String>()
+            )
+        })
+        .collect();
+    not_allowed.sort();
+    not_allowed.dedup();
+    not_allowed
+}
+
+pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
+    let began = Instant::now();
+    let loaded = gathered(|loaded| env.slots.run(&provider_cap, tasks(env, plan, loaded)));
+    let mut cells: HashMap<(String, &'static str), Cell> = HashMap::new();
+    for (key, result) in loaded {
+        cells.entry(key).or_default().loads.push(result);
+    }
     let mut outcomes = Vec::new();
     for provider in &plan.providers {
         for &engine in &plan.engines {
             let Some(cell) = cells.get(&(provider.clone(), engine.name())) else {
                 continue;
             };
-            let mut not_allowed: Vec<String> = cell
-                .loads
-                .iter()
-                .filter_map(|l| l.as_ref().ok())
-                .flat_map(|l| l.direct.iter())
-                .filter(|d| {
-                    !d.url.starts_with(&plan.origin)
-                        && !d.url.starts_with("data:")
-                        && !d.url.starts_with("blob:")
-                        && !d.url.starts_with("about:")
-                })
-                .filter(|d| {
-                    !env.config
-                        .direct_allowed(&d.method, &d.url, d.body.as_deref())
-                })
-                .map(|d| {
-                    format!(
-                        "{} {}",
-                        d.method,
-                        d.url.chars().take(80).collect::<String>()
-                    )
-                })
-                .collect();
-            not_allowed.sort();
-            not_allowed.dedup();
+            let not_allowed = not_allowed(env, plan, cell);
             let (verdict, mut reason) = verdict(provider, &cell.loads, &not_allowed);
             if engine == Engine::IosSafari {
                 reason.push_str(
@@ -171,60 +183,50 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use json::Value;
 
-    fn full(seconds: f64) -> Result<load::Load, String> {
+    use super::{load, verdict};
+
+    fn strings(value: &Value) -> Vec<String> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|line| line.as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn run(value: &Value) -> Result<load::Load, String> {
+        if let Some(error) = value["err"].as_str() {
+            return Err(error.to_owned());
+        }
+        let ran = &value["ok"];
         Ok(load::Load {
-            fill_s: Some(seconds),
-            full_s: Some(seconds),
+            fill_s: ran["fill_s"].as_f64(),
+            full_s: ran["full_s"].as_f64(),
+            console: strings(&ran["console"]),
             ..load::Load::default()
         })
     }
 
     #[test]
-    fn one_load_must_fill() {
-        assert_eq!(verdict("nox", &[empty()], &[]).0, Verdict::Fail);
-    }
-
-    // A real line from the 2026-11-05 per-change pass, when the gateway stopped
-    // answering.
-    #[test]
-    fn a_dead_gateway_is_not_the_apps_failure() {
-        let down = Ok(load::Load {
-            console: vec!["warn: [worker] [11.170] [tor_js] Fast bootstrap failed (continuing normally): JsValue(Error: all gateways failed for /bootstrap.zip.zst: 152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ: peer connection failed".to_owned()],
-            ..load::Load::default()
-        });
-        assert_eq!(verdict("tor-js", &[down], &[]).0, Verdict::BenchBroken);
-    }
-
-    fn empty() -> Result<load::Load, String> {
-        Ok(load::Load::default())
-    }
-
-    #[test]
-    fn a_missing_report_is_broken_not_passed() {
-        assert_eq!(verdict("nox", &[], &[]).0, Verdict::BenchBroken);
-        let broken = vec![
-            Err("no browser".to_owned()),
-            Err("no browser".to_owned()),
-            full(1.0),
-        ];
-        assert_eq!(verdict("nox", &broken, &[]).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn direct_traffic_fails_even_when_full() {
-        let loads = vec![full(1.0), full(2.0)];
-        let (verdict, reason) = verdict("nox", &loads, &["POST https://x/".to_owned()]);
-        assert_eq!(verdict, Verdict::Fail);
-        assert!(reason.contains("POST https://x/"));
-    }
-
-    #[test]
-    fn nym_is_allowed_its_dead_workers_and_others_are_not() {
-        let mut loads: Vec<_> = (0..5).map(|_| full(1.0)).collect();
-        loads.extend((0..3).map(|_| empty()));
-        assert_eq!(verdict("nym", &loads, &[]).0, Verdict::Pass);
-        assert_eq!(verdict("nox", &loads, &[]).0, Verdict::Fail);
+    fn judges_explore_loads() {
+        let vectors: Value = json::from_str(include_str!("../../vectors/explore.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "explore.json has no verdict cases");
+        for case in cases {
+            let loads: Vec<_> = case["loads"].as_array().unwrap().iter().map(run).collect();
+            let provider = case["provider"].as_str().unwrap();
+            let (got, reason) = verdict(provider, &loads, &strings(&case["not_allowed"]));
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+            if let Some(part) = case["reason_contains"].as_str() {
+                assert!(reason.contains(part), "{}: {reason}", case["name"]);
+            }
+        }
     }
 }

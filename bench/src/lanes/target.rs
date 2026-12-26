@@ -1,19 +1,10 @@
-//! Does a provider meet a production target: at least `target` of loads show APYs
-//! within `deadline`, at 95% confidence?
-//!
-//! The plan is fixed before the first load: the failures allowed, and the fewest
-//! loads that prove the target with that many. A run stops at the first failure
-//! over the allowance, since it can't pass from there, and never on a run of
-//! passes. Loads at once share one window of time, so a result covers that window.
-
-use super::load;
+use super::{insert, load};
 use crate::browser::Engine;
-use crate::env::{Env, at_once};
+use crate::env::{Env, at_once, owned};
 use crate::plan::samples_for;
 use crate::verdict::{Outcome, Verdict};
-use serde_json::json;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use json::{Value, json};
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 pub struct Plan {
@@ -25,9 +16,11 @@ pub struct Plan {
     pub at_once: usize,
     pub origin: String,
     pub build: String,
-    /// Run exactly this many and give no verdict on the target.
     pub loads: Option<u64>,
 }
+
+const BROKEN_SHARE_DIVISOR: u64 = 20;
+const GATEWAY_DOWN_LOADS_STOP: u64 = 4;
 
 #[derive(Default, Debug)]
 pub struct Tally {
@@ -35,22 +28,17 @@ pub struct Tally {
     pub failed: u64,
     pub rate_limited: u64,
     pub broken: u64,
-    /// Failed loads whose console shows KPS anchor failures. These are also in `failed`.
     pub anchors: u64,
-    /// Loads where no gateway connected. They count neither way, so they void a claim.
     pub gateway: u64,
 }
 
-/// A run's verdict. A failure with a rate limit in its text is the endpoint's,
-/// counted apart, and it voids the run rather than failing the app. Too many
-/// loads that couldn't run void it too.
 pub fn verdict(tally: &Tally, planned: u64, allowed: u64) -> (Verdict, String) {
     let done = tally.filled + tally.failed + tally.rate_limited;
     let summary = format!(
         "{} of {done} filled in plan of {planned} allowing {allowed}; {} failed ({} with anchor failures), {} rate limited, {} gateway down, {} could not run",
         tally.filled, tally.failed, tally.anchors, tally.rate_limited, tally.gateway, tally.broken
     );
-    if tally.broken * 20 > planned.max(1)
+    if tally.broken * BROKEN_SHARE_DIVISOR > planned.max(1)
         || tally.rate_limited > 0 && tally.failed <= allowed && done < planned
     {
         return (Verdict::BenchBroken, summary);
@@ -70,7 +58,6 @@ pub fn verdict(tally: &Tally, planned: u64, allowed: u64) -> (Verdict, String) {
     (Verdict::Pass, summary)
 }
 
-/// A fixed count's verdict: it makes no claim, so it passes once every load has run.
 pub fn fixed_count(tally: &Tally, planned: u64) -> (Verdict, String) {
     let done = tally.filled + tally.failed + tally.rate_limited;
     let reason = format!(
@@ -81,6 +68,85 @@ pub fn fixed_count(tally: &Tally, planned: u64) -> (Verdict, String) {
         return (Verdict::BenchBroken, reason);
     }
     (Verdict::Pass, reason)
+}
+
+fn count_load(state: &mut Tally, result: &Result<load::Load, String>, line: &mut Value) {
+    match result {
+        Ok(load) if load.full_s.is_some() => state.filled += 1,
+        Ok(load) if load::rate_limited(&load.text, &load.console) => {
+            state.rate_limited += 1;
+            insert(line, "rate_limited", json!(true));
+        }
+        Ok(load) if load::gateway_failed(&load.console) => {
+            state.gateway += 1;
+            insert(line, "gateway_down", json!(true));
+        }
+        Ok(load) => {
+            state.failed += 1;
+            if load::anchors_failed(&load.console) {
+                state.anchors += 1;
+                insert(line, "anchors_failed", json!(true));
+            }
+        }
+        Err(_) => state.broken += 1,
+    }
+}
+
+enum Note {
+    Go(SyncSender<bool>),
+    Loaded(Box<(Result<load::Load, String>, Value)>),
+}
+
+#[derive(Default)]
+struct Progress {
+    tally: Tally,
+    stop: bool,
+}
+
+impl Progress {
+    fn note(&mut self, env: &Env, plan: &Plan, note: Note) {
+        match note {
+            Note::Go(reply) => {
+                let _ = reply.send(!self.stop);
+            }
+            Note::Loaded(loaded) => {
+                let (result, mut line) = *loaded;
+                count_load(&mut self.tally, &result, &mut line);
+                if self.tally.gateway >= GATEWAY_DOWN_LOADS_STOP
+                    || plan.loads.is_none() && self.tally.failed > plan.failures
+                {
+                    self.stop = true;
+                }
+                env.record("target", &line);
+            }
+        }
+    }
+}
+
+fn one_load(env: &Env, plan: &Plan, sample: u64, progress: &SyncSender<Note>) {
+    let (reply, answer) = sync_channel(1);
+    let go = progress.send(Note::Go(reply)).is_ok() && answer.recv().unwrap_or(false);
+    if !go {
+        return;
+    }
+    let spec = load::Spec {
+        engine: plan.engine,
+        binary: None,
+        origin: &plan.origin,
+        config: &env.config,
+        provider: &plan.provider,
+        deadline: plan.deadline,
+        capture: false,
+        throttle: None,
+    };
+    let started = Instant::now();
+    let result = load::run(&spec);
+    let line = load::line(
+        &result,
+        json!({ "build": plan.build, "provider": plan.provider, "engine": plan.engine.name(), "sample": sample, "deadline": plan.deadline.as_secs(), "at_once": plan.at_once }),
+        env.busy.since(started),
+    );
+    let _ = progress.send(Note::Loaded(Box::new((result, line))));
 }
 
 pub fn run(env: &Env, plan: &Plan) -> Outcome {
@@ -97,62 +163,16 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
         plan.failures,
         plan.at_once
     );
-    let tally = Mutex::new(Tally::default());
-    let stop = AtomicBool::new(false);
-    let tasks: Vec<Box<dyn FnOnce() + Send + '_>> = (0..planned)
-        .map(|sample| {
-            let (tally, stop) = (&tally, &stop);
-            Box::new(move || {
-                if stop.load(Ordering::SeqCst) {
-                    return;
-                }
-                let spec = load::Spec {
-                    engine: plan.engine,
-                    binary: None,
-                    origin: &plan.origin,
-                    config: &env.config,
-                    provider: &plan.provider,
-                    deadline: plan.deadline,
-                    capture: false,
-                    throttle: None,
-                };
-                let started = Instant::now();
-                let result = load::run(&spec);
-                let mut line = load::line(
-                    &result,
-                    json!({ "build": plan.build, "provider": plan.provider, "engine": plan.engine.name(), "sample": sample, "deadline": plan.deadline.as_secs(), "at_once": plan.at_once }),
-                    env.busy.since(started),
-                );
-                let mut state = tally.lock().unwrap();
-                match &result {
-                    Ok(load) if load.full_s.is_some() => state.filled += 1,
-                    Ok(load) if load::rate_limited(&load.text, &load.console) => {
-                        state.rate_limited += 1;
-                        line["rate_limited"] = json!(true);
-                    }
-                    Ok(load) if load::gateway_failed(&load.console) => {
-                        state.gateway += 1;
-                        line["gateway_down"] = json!(true);
-                    }
-                    Ok(load) => {
-                        state.failed += 1;
-                        if load::anchors_failed(&load.console) {
-                            state.anchors += 1;
-                            line["anchors_failed"] = json!(true);
-                        }
-                    }
-                    Err(_) => state.broken += 1,
-                }
-                if state.gateway >= 4 || plan.loads.is_none() && state.failed > plan.failures {
-                    stop.store(true, Ordering::SeqCst);
-                }
-                drop(state);
-                env.record("target", &line);
-            }) as Box<dyn FnOnce() + Send + '_>
-        })
-        .collect();
-    at_once(plan.at_once, tasks);
-    let tally = tally.into_inner().unwrap();
+    let apply = |progress: &mut Progress, note| progress.note(env, plan, note);
+    let Progress { tally, .. } = owned(Progress::default(), apply, |progress| {
+        let tasks: Vec<Box<dyn FnOnce() + Send + '_>> = (0..planned)
+            .map(|sample| {
+                Box::new(move || one_load(env, plan, sample, progress))
+                    as Box<dyn FnOnce() + Send + '_>
+            })
+            .collect();
+        at_once(plan.at_once, tasks);
+    });
     let (verdict, reason) = if plan.loads.is_some() {
         fixed_count(&tally, planned)
     } else {
@@ -175,14 +195,26 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use json::Value;
 
-    fn tally(filled: u64, failed: u64, rate_limited: u64, broken: u64) -> Tally {
+    use super::{Tally, fixed_count, verdict};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "target.json has no {key} cases");
+        cases
+    }
+
+    fn number(case: &Value, key: &str) -> u64 {
+        case[key].as_u64().unwrap()
+    }
+
+    fn tally(value: &Value) -> Tally {
         Tally {
-            filled,
-            failed,
-            rate_limited,
-            broken,
+            filled: number(value, "filled"),
+            failed: number(value, "failed"),
+            rate_limited: number(value, "rate_limited"),
+            broken: number(value, "broken"),
             anchors: 0,
             gateway: 0,
         }
@@ -190,39 +222,25 @@ mod tests {
 
     #[test]
     fn passes_only_a_finished_plan() {
-        assert_eq!(verdict(&tally(299, 0, 0, 0), 299, 0).0, Verdict::Pass);
-        assert_eq!(verdict(&tally(472, 1, 0, 0), 473, 1).0, Verdict::Pass);
-        assert_eq!(
-            verdict(&tally(100, 0, 0, 0), 299, 0).0,
-            Verdict::BenchBroken
-        );
-    }
-
-    #[test]
-    fn a_fixed_count_passes_only_when_every_load_ran() {
-        assert_eq!(fixed_count(&tally(8, 2, 0, 0), 10).0, Verdict::Pass);
-        assert_eq!(fixed_count(&tally(0, 0, 0, 10), 10).0, Verdict::BenchBroken);
-        assert_eq!(fixed_count(&tally(0, 0, 0, 0), 0).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn fails_past_the_allowance() {
-        assert_eq!(verdict(&tally(10, 2, 0, 0), 473, 1).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn a_rate_limit_voids_rather_than_fails_the_app() {
-        assert_eq!(
-            verdict(&tally(290, 0, 9, 0), 299, 0).0,
-            Verdict::BenchBroken
-        );
-    }
-
-    #[test]
-    fn loads_that_could_not_run_void_the_run() {
-        assert_eq!(
-            verdict(&tally(299, 0, 0, 20), 299, 0).0,
-            Verdict::BenchBroken
-        );
+        let vectors: Value = json::from_str(include_str!("../../vectors/target.json")).unwrap();
+        for case in cases(&vectors, "verdict") {
+            let (planned, allowed) = (number(case, "planned"), number(case, "allowed"));
+            let got = verdict(&tally(&case["tally"]), planned, allowed).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+        for case in cases(&vectors, "fixed_count") {
+            let got = fixed_count(&tally(&case["tally"]), number(case, "planned")).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

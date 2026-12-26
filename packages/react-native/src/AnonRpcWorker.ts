@@ -1,8 +1,6 @@
 // The browser harness's `AnonRpcWorker` API over the Swift and Kotlin SDKs.
 
-import { NativeEventEmitter, Platform, type EventSubscription } from "react-native";
-
-import native, { type ProviderRequest } from "./NativeAnonRpc";
+import native from "./NativeAnonRpc";
 import {
   NULL_BODY_STATUSES,
   decodeAnonRpcValue,
@@ -11,30 +9,16 @@ import {
   decodeFailure,
   decodeLogEntry,
   encodeBase64,
-  encodeProviderResponse,
   encodeBufferedRequest,
-  encodeSpecifierInit,
   encodeTorInit,
-  encodeWorkerSettings,
   failureError,
   type AnonRpcValue,
   type LogEntry,
-  type ProviderResponse,
-  type WorkerStart as WireWorkerStart,
 } from "./wire.g";
 import { abortReason, copyForwardedEntries, type AnonFetch } from "./plain-values";
-import { startParts, type BundleInit, type RpcProvider, type TorConfig, type WorkerInit, type WorkerStart } from "./start";
+import { wireStart, type TorConfig } from "./start";
 
 export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g";
-
-/**
- * `start` as the native modules take it: its wire form, its bundle as
- * base64, and the provider a specifier start reads through.
- */
-export function nativeStart(start: WorkerStart): [WireWorkerStart, string | null, RpcProvider | undefined] {
-  const [wire, bundle, provider] = startParts(start);
-  return [wire, bundle ? encodeBase64(bundle) : null, provider];
-}
 
 /** Throw the failure a synchronous native call returned, if it returned one. */
 export function created(failure: string | null): void {
@@ -63,7 +47,6 @@ function rejectionDetails(error: Error): AnonRpcValue | undefined {
 }
 
 let nextId = 1;
-const providers = new Map<number, RpcProvider>();
 
 /** A new number for a native worker, pool or call, within the Java `int` Android reads it as. */
 export function nextNativeId(): number {
@@ -71,74 +54,102 @@ export function nextNativeId(): number {
   return nextId++;
 }
 
-/**
- * Create native worker or pool `id` with `make`, serving `provider` to it;
- * the creation's failure is thrown.
- */
-export function create(id: number, provider: RpcProvider | undefined, make: (id: number) => string | null): void {
-  if (provider) {
-    providers.set(id, provider);
-    serveProviders();
-  }
-  try {
-    created(make(id));
-  } catch (error) {
-    forgetProvider(id);
-    throw error;
-  }
-}
+/** A request body as it crosses: text when it is a well-formed string, bytes otherwise. */
+type RequestBody = { text: string } | { bytes: Uint8Array } | null;
 
-/** Stop answering the provider requests of native worker or pool `id`. */
-export function forgetProvider(id: number): void {
-  providers.delete(id);
-}
-let subscription: EventSubscription | undefined;
+/** A code unit of a surrogate pair without its partner, which UTF-8 cannot carry. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-/**
- * Subscribe to the native provider requests. Only the New Architecture
- * gives the module its codegen event emitter; on the legacy architecture
- * the module sends them as device events, which iOS counts the listeners of
- * through the module itself.
- */
-function onProviderRequest(listener: (request: ProviderRequest) => void): EventSubscription {
-  if (typeof native.onProviderRequest === "function") return native.onProviderRequest(listener);
-  type EmitterModule = ConstructorParameters<typeof NativeEventEmitter>[0];
-  const emitter = new NativeEventEmitter(Platform.OS === "ios" ? (native as unknown as EmitterModule) : undefined);
-  return emitter.addListener("onProviderRequest", (request) => listener(request as ProviderRequest));
-}
+let encoder: TextEncoder | undefined;
 
-/** Answer the native provider requests with each worker's JavaScript provider. */
-function serveProviders(): void {
-  subscription ??= onProviderRequest(async ({ workerId, requestId, method, params }) => {
-    let response: ProviderResponse;
-    try {
-      const provider = providers.get(workerId);
-      if (!provider) throw new Error("the worker has no provider");
-      response = { result: (await provider.request({ method, params: JSON.parse(params) })) ?? null };
-    } catch (error) {
-      response = { error: error instanceof Error ? error.message : String(error) };
-    }
-    native.respondProvider(workerId, requestId, JSON.stringify(encodeProviderResponse(response)));
-  });
+/** The UTF-8 bytes of `text`, which holds no lone surrogate. */
+function utf8(text: string): Uint8Array {
+  encoder ??= new TextEncoder();
+  return encoder.encode(text);
 }
 
 /**
- * The bytes of a request's body, or `null` without one. React Native's
- * `Request` has no `body` stream, and reads every body, an empty one
- * included, through a native `Blob` whose data can be released before the
- * read completes, so string and byte bodies are copied directly.
+ * A request's body, or `null` without one. React Native's `Request` has no
+ * `body` stream, and reads every body, an empty one included, through a
+ * native `Blob` whose data can be released before the read completes, so
+ * string and byte bodies are copied directly, without a promise. A string
+ * crosses as text unless it holds a lone surrogate, which `TextEncoder`
+ * replaces as before. Any other body is read from `request`.
  */
-async function requestBody(
+function requestBody(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   request: Request,
-): Promise<Uint8Array | null> {
+): RequestBody | Promise<RequestBody> {
   const body = init?.body;
-  if (body == null) return input instanceof Request ? new Uint8Array(await request.arrayBuffer()) : null;
-  if (typeof body === "string") return new TextEncoder().encode(body);
-  if (body instanceof ArrayBuffer) return new Uint8Array(body.slice(0));
-  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
-  return new Uint8Array(await request.arrayBuffer());
+  if (body == null) return input instanceof Request ? readBody(request) : null;
+  if (typeof body === "string") return LONE_SURROGATE.test(body) ? { bytes: utf8(body) } : { text: body };
+  if (body instanceof ArrayBuffer) return { bytes: new Uint8Array(body.slice(0)) };
+  if (ArrayBuffer.isView(body)) {
+    return { bytes: new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)) };
+  }
+  return readBody(request);
+}
+
+async function readBody(request: Request): Promise<RequestBody> {
+  return { bytes: new Uint8Array(await request.arrayBuffer()) };
+}
+
+/** Whether `headers` has a `Content-Type`; pairs are read without building a `Headers`. */
+function typed(headers: HeadersInit | undefined): boolean {
+  if (!Array.isArray(headers)) return new Headers(headers).has("content-type");
+  for (const [name] of headers) if (name.toLowerCase() === "content-type") return true;
+  return false;
+}
+
+/** The body text of a `TextResponse`, under a key that no listing shows. */
+const TEXT = Symbol("text");
+
+type TextResponseClass = new (text: string, init: ResponseInit & { url: string }) => Response;
+
+let textBase: typeof Response | undefined;
+let textClass: TextResponseClass | undefined;
+
+/**
+ * A `Response` over a body that arrived as text, as a subclass of the
+ * platform's `Response`, made again when the platform's changes.
+ * `text()` and `json()` read the string without a pass over its bytes, a
+ * leading byte order mark dropped as UTF-8 decoding drops it;
+ * `arrayBuffer()` encodes the string, so the bytes are the body's own. A
+ * string body would add a `Content-Type` that the response lacked, so it is
+ * removed, and `clone()` builds the same kind of response.
+ */
+function textResponse(text: string, init: ResponseInit & { url: string }): Response {
+  if (textBase !== Response || textClass === undefined) {
+    textBase = Response;
+    textClass = class TextResponse extends Response {
+      [TEXT]: string;
+      constructor(body: string, options: ResponseInit & { url: string }) {
+        super(body, options);
+        this[TEXT] = body;
+        if (!typed(options.headers)) this.headers.delete("content-type");
+      }
+      override text(): Promise<string> {
+        const body = this[TEXT];
+        return super.text().then(() => (body.charCodeAt(0) === 0xfeff ? body.slice(1) : body));
+      }
+      override json(): Promise<unknown> {
+        return this.text().then((decoded) => JSON.parse(decoded) as unknown);
+      }
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        const body = this[TEXT];
+        return super.text().then(() => {
+          const bytes = utf8(body);
+          return (bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer) as ArrayBuffer;
+        });
+      }
+      override clone(): Response {
+        super.clone();
+        return textResponse(this[TEXT], { status: this.status, headers: this.headers, url: this.url });
+      }
+    } as unknown as TextResponseClass;
+  }
+  return new textClass(text, init);
 }
 
 /**
@@ -146,18 +157,18 @@ async function requestBody(
  * `signal` aborts, the call is cancelled and the promise rejects at once with
  * the abort reason.
  */
-function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, start: () => Promise<T>): Promise<T> {
-  if (signal?.aborted) return Promise.reject(abortReason(signal));
+function cancellable<T>(callId: number, signal: AbortSignal, start: () => Promise<T>): Promise<T> {
+  if (signal.aborted) return Promise.reject(abortReason(signal));
   const call = start();
   return new Promise<T>((resolve, reject) => {
     const cancel = () => {
       native.cancel(callId);
-      reject(abortReason(signal!));
+      reject(abortReason(signal));
     };
-    signal?.addEventListener("abort", cancel);
+    signal.addEventListener("abort", cancel);
     call
       .then(resolve, (error: unknown) => reject(rpcError(error)))
-      .finally(() => signal?.removeEventListener("abort", cancel));
+      .finally(() => signal.removeEventListener("abort", cancel));
   });
 }
 
@@ -171,43 +182,50 @@ export async function fetchThrough(
   // entries, only init does, and one that is not plain rejects the fetch.
   const fields = copyForwardedEntries(init);
   const request = new Request(input as RequestInfo, init);
-  const signal = init?.signal ?? request.signal;
+  // A Request made from a string has a signal of its own that never aborts.
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
   if (signal?.aborted) throw abortReason(signal);
-  const body = await requestBody(input, init, request);
+  const pending = requestBody(input, init, request);
+  const body = pending instanceof Promise ? await pending : pending;
+  const sent: [string, string][] = [];
+  request.headers.forEach((value, name) => sent.push([name, value]));
   const buffered = JSON.stringify(
     encodeBufferedRequest({
       head: {
         method: request.method,
         url: request.url,
-        headers: [...(request.headers as unknown as Iterable<[string, string]>)],
+        headers: sent,
         redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined),
         fields,
       },
-      body: body ? encodeBase64(body) : undefined,
+      body: body && "bytes" in body ? encodeBase64(body.bytes) : undefined,
+      text: body && "text" in body ? body.text : undefined,
+      text_response: true,
     }),
   );
   const callId = nextNativeId();
-  const response = decodeBufferedResponse(
-    JSON.parse(await cancellable(callId, signal, () => native.fetch(id, callId, buffered))),
-  );
-  const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
-  const { url } = response;
+  let json: string;
+  if (signal == null) {
+    const call = native.fetch(id, callId, buffered);
+    try {
+      json = await call;
+    } catch (error) {
+      throw rpcError(error);
+    }
+  } else {
+    json = await cancellable(callId, signal, () => native.fetch(id, callId, buffered));
+  }
+  const response = decodeBufferedResponse(JSON.parse(json));
+  const { status, headers, url } = response;
   // React Native's `Response` takes its `url` as an option.
-  const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
+  const options = { status, headers, url } as ResponseInit & { url: string };
+  const empty = NULL_BODY_STATUSES.includes(status);
+  const result =
+    !empty && response.text !== undefined
+      ? textResponse(response.text, options)
+      : new Response(empty ? null : decodeBase64(response.body), options);
   if (result.url !== url) Object.defineProperty(result, "url", { value: url });
   return result;
-}
-
-// The native creation a factory hands to the constructor.
-let adopting: ((id: number) => string | null) | undefined;
-
-function adopt(create: (id: number) => string | null): AnonRpcWorker {
-  adopting = create;
-  try {
-    return new AnonRpcWorker(undefined as never);
-  } finally {
-    adopting = undefined;
-  }
 }
 
 export class AnonRpcWorker {
@@ -219,26 +237,24 @@ export class AnonRpcWorker {
 
   /** A worker that sends its traffic over the native Tor client. */
   static tor(config: TorConfig = {}): AnonRpcWorker {
-    const [start] = nativeStart({ tor: config });
-    const json = JSON.stringify(encodeTorInit(start.tor!));
-    return adopt((id) => native.createTor(id, json));
+    const json = JSON.stringify(encodeTorInit(wireStart({ tor: config }).tor!));
+    return new AnonRpcWorker((id) => native.createTor(id, json));
   }
 
-  /** A worker from bundle bytes already in hand. */
-  static bundle(bundle: Uint8Array, init: BundleInit = {}): AnonRpcWorker {
-    const [start, bytes] = nativeStart({ bundle, init });
-    const json = JSON.stringify(encodeWorkerSettings(start.bundle!));
-    return adopt((id) => native.createFromBundle(id, bytes!, json));
+  /**
+   * A worker that sends every request straight from this device, without
+   * Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. It is
+   * for tests: run your code against local servers without bootstrapping
+   * Tor. Its requests reach loopback and private networks, and it
+   * anonymizes nothing.
+   */
+  static direct(): AnonRpcWorker {
+    return new AnonRpcWorker((id) => native.createDirect(id));
   }
 
-  constructor(init: WorkerInit) {
-    if (adopting) {
-      create(this.#id, undefined, adopting);
-    } else {
-      const [start, , provider] = nativeStart({ specifier: init });
-      const json = JSON.stringify(encodeSpecifierInit(start.specifier!));
-      create(this.#id, provider, (id) => native.createFromAddress(id, json));
-    }
+  /** Create native worker `#id` with `create`, which returns its failure or `null`. */
+  private constructor(create: (id: number) => string | null) {
+    created(create(this.#id));
     this.ready = native.ready(this.#id, nextNativeId()).catch((error) => {
       throw rpcError(error);
     });
@@ -274,7 +290,6 @@ export class AnonRpcWorker {
 
   /** Stop the worker; pending and later calls fail with `closed`. */
   close(): void {
-    forgetProvider(this.#id);
     native.close(this.#id);
   }
 }

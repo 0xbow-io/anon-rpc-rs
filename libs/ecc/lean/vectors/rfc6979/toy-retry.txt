@@ -1,0 +1,20 @@
+# RFC 6979 section 3.4 retries: deterministic ECDSA on a toy curve where the first RFC 6979
+# candidate k gives r = 0 or s = 0, so the signer continues step h's loop (K = HMAC_K(V || 0x00),
+# V = HMAC_K(V)) and signs with a later candidate. No standard curve reaches this branch (about
+# 2^-256 a draw), so the curve is small enough that it is likely.
+#
+# The curve: y^2 = x^3 + a x + b over F_p, prime order n, cofactor 1, base point (gx, gy). Its
+# order was counted by brute force. Every message is hashed with SHA-256 and every candidate drawn
+# with HMAC-SHA-256 (hlen = 32, qlen = 10).
+# curve <p> <a> <b> <n> <gx> <gy>
+curve 1019 1016 15 977 0 228
+#
+# toy <d> <Qx> <Qy> <message (hex)> <first in-range candidate k> <r or s, the zero it gives> <r> <s>
+# Decimal integers. Expected values from noble-curves 2.2.0 (ecdsa(weierstrass(...), sha256,
+# { lowS: false }).sign, with @noble/hashes 2.2.0), whose HMAC-DRBG reseeds as step h.3 does when
+# its predicate rejects a candidate for r = 0 or s = 0; noble also verified each signature. The
+# first candidate and its zero come from noble's createHmacDrbg with a range-only predicate. The
+# generator is the curves-spec lane's scratch script, not part of the repository.
+toy 2 153 611 746f792032203933 976 r 71 957
+toy 37 930 589 746f7920333720313733 925 s 2 248
+toy 107 978 389 746f792031303720323836 885 s 608 598

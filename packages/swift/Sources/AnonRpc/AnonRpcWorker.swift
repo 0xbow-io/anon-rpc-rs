@@ -2,37 +2,31 @@ import AnonRpcC
 import Foundation
 
 /// An anon-rpc worker's `fetch` for Swift applications, backed by the Rust
-/// `anon-rpc` crate: Tor-anonymized from `tor(config:)`, or served by a
-/// sandboxed worker bundle from `init(address:...)` or `init(bundle:...)`.
+/// `anon-rpc` crate: Tor-anonymized from `tor(config:)`, or sent straight
+/// from the device by `direct()`, for tests.
 ///
 /// Each Tor worker is its own isolation group: its requests never share a
 /// Tor circuit or an HTTP connection with another worker's. Releasing the
 /// worker closes it.
 public final class AnonRpcWorker: Sendable {
     let handle: UInt64
-    /// The RPC provider of a worker started from its specifier, or 0.
-    let provider: UInt64
     /// The pool of a pool's group, which the group keeps open.
     let pool: WorkerPool?
 
-    init(handle: UInt64, provider: UInt64 = 0, pool: WorkerPool? = nil) {
+    init(handle: UInt64, pool: WorkerPool? = nil) {
         self.handle = handle
-        self.provider = provider
         self.pool = pool
     }
 
     deinit {
         anon_rpc_worker_free(handle)
-        if provider != 0 {
-            anon_rpc_provider_free(provider)
-        }
     }
 
     /// Start a worker over a native Tor client and begin bootstrapping in the
     /// background. Returns at once; throws if the client cannot be made, as
     /// the Kotlin package does.
     public static func tor(config: TorConfig = .default) throws -> AnonRpcWorker {
-        try tor(wire: Start.tor(config).wire().0.tor!)
+        try tor(wire: Start.tor(config).wire().tor!)
     }
 
     /// `tor(config:)` from its wire document. Directories it leaves out are
@@ -47,87 +41,17 @@ public final class AnonRpcWorker: Sendable {
         return AnonRpcWorker(handle: worker)
     }
 
-    /// Start a worker from its specifier contract and return at once, as the
-    /// JavaScript `new AnonRpcWorker({ address, preExisting: { rpcProvider } })`
-    /// does.
-    ///
-    /// The worker reads the contract's `workerHash()` and `workerResolvers()`
-    /// through `rpcProvider`, fetches the bundle from the first resolver that
-    /// serves bytes with that hash, and runs it in a sandbox; `ready` fails if
-    /// none does. `config` reaches the worker as `anonRpcWorker.config`.
-    /// Storage defaults to `Library/Application Support/anon-rpc/worker-storage`,
-    /// which on iOS is excluded from backup.
-    /// The worker's own `fetch` refuses loopback and private networks unless
-    /// `allowPrivateNetworks` is set. When `specifierChainId` is set, the
-    /// worker first asks `rpcProvider` for `eth_chainId`, and `ready` fails
-    /// with `protocolError` on any chain but the one the specifier is
-    /// published on. When `expectedWorkerHash` (`0x` and 64 hex digits) is
-    /// set, `ready` fails with `protocolError`, before any bundle is fetched,
-    /// when the specifier pins another hash. Throws `unsupported` for a
-    /// malformed address, config or hash.
-    public convenience init(
-        address: String,
-        config: AnonRpcValue? = nil,
-        rpcProvider: any RpcProvider,
-        specifierChainId: UInt64? = nil,
-        expectedWorkerHash: String? = nil,
-        storageDirectory: URL? = nil,
-        allowPrivateNetworks: Bool = false
-    ) throws {
-        let start = Start.specifier(
-            address: address, config: config, rpcProvider: rpcProvider,
-            specifierChainId: specifierChainId, expectedWorkerHash: expectedWorkerHash,
-            storageDirectory: storageDirectory, allowPrivateNetworks: allowPrivateNetworks)
-        try self.init(wire: start.wire().0.specifier!, rpcProvider: rpcProvider)
-    }
-
-    /// `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`
-    /// from its wire document. A storage directory it leaves out is this
-    /// device's.
-    @_spi(AnonRpcWire) public convenience init(wire document: SpecifierInit, rpcProvider: any RpcProvider) throws {
+    /// Start a worker that sends every call straight from this device,
+    /// without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests`
+    /// does. It is for tests: run your code against local servers without
+    /// bootstrapping Tor. Its fetches reach loopback and private networks,
+    /// and it anonymizes nothing. Throws as `tor(config:)` does.
+    public static func direct() throws -> AnonRpcWorker {
         requireMatchingLibrary()
-        let json = try WorkerStart(specifier: document).specifier!.wire()
-        var worker: UInt64 = 0
-        var provider: UInt64 = 0
-        var error = AnonRpcBuffer()
-        let status = withBytes(of: json) {
-            anon_rpc_worker_new($0, $1, &worker, &provider, &error)
-        }
-        try check(status, error)
-        self.init(handle: worker, provider: provider)
-        serve(rpcProvider, handle: provider)
-    }
-
-    /// Start a worker from `bundle`, whose keccak256 hash is its identity,
-    /// and return at once. The options are those of
-    /// `init(address:config:rpcProvider:specifierChainId:expectedWorkerHash:storageDirectory:allowPrivateNetworks:)`.
-    public convenience init(
-        bundle: Data,
-        config: AnonRpcValue? = nil,
-        storageDirectory: URL? = nil,
-        allowPrivateNetworks: Bool = false
-    ) throws {
-        let start = Start.bundle(
-            bundle, config: config, storageDirectory: storageDirectory,
-            allowPrivateNetworks: allowPrivateNetworks)
-        try self.init(wire: start.wire().0.bundle!, bundle: bundle)
-    }
-
-    /// `init(bundle:config:storageDirectory:allowPrivateNetworks:)` from its
-    /// wire document. A storage directory it leaves out is this device's.
-    @_spi(AnonRpcWire) public convenience init(wire settings: WorkerSettings, bundle: Data) throws {
-        requireMatchingLibrary()
-        let json = try WorkerStart(bundle: settings).bundle!.wire()
         var worker: UInt64 = 0
         var error = AnonRpcBuffer()
-        let status = withBytes(of: bundle) { bundle, bundleLength in
-            withBytes(of: json) { settings, settingsLength in
-                anon_rpc_worker_from_bundle(
-                    bundle, bundleLength, settings, settingsLength, &worker, &error)
-            }
-        }
-        try check(status, error)
-        self.init(handle: worker, provider: 0)
+        try check(anon_rpc_worker_direct(&worker, &error), error)
+        return AnonRpcWorker(handle: worker)
     }
 
     /// Wait until the worker is ready for traffic. After a failure every caller
@@ -178,12 +102,16 @@ public final class AnonRpcWorker: Sendable {
         for request: AnonRpcRequest,
         redirect: Redirect = .follow
     ) async throws -> (Body, HTTPResponse) {
-        let head = try RequestHead(
-            method: request.method, url: request.url.absoluteString, headers: request.headers,
-            redirect: redirect,
-            fields: request.fields.isEmpty
-                ? nil : .map(request.fields.map { (key: $0.name, value: $0.value) })
-        ).wire()
+        let url = request.url.absoluteString
+        let urlBytes = Data(url.utf8)
+        let head =
+            request.fields.isEmpty
+            ? HeadCodec.requestHead(
+                method: request.method, url: urlBytes, headers: request.headers, redirect: redirect)
+            : try RequestHead(
+                method: request.method, url: url, headers: request.headers, redirect: redirect,
+                fields: .map(request.fields.map { (key: $0.name, value: $0.value) })
+            ).wire()
         nonisolated(unsafe) var stream: InputStream?
         var bytes = Data()
         let kind: Int32
@@ -214,11 +142,21 @@ public final class AnonRpcWorker: Sendable {
             }
         }
 
-        let decoded = try ResponseHead(wire: json)
+        let decoded: HeadCodec.Response
+        if let fast = HeadCodec.responseHead(json) {
+            decoded = fast
+        } else {
+            let head = try ResponseHead(wire: json)
+            decoded = HeadCodec.Response(
+                status: head.status, headers: head.headers, url: head.url, urlBytes: nil, body: head.body)
+        }
         let body = Body(handle: decoded.body, worker: self)
+        let responseURL =
+            decoded.urlBytes == urlBytes && request.url.baseURL == nil
+            ? request.url : URL(string: decoded.url) ?? request.url
         guard
             let response = HTTPResponse(
-                url: URL(string: decoded.url) ?? request.url,
+                url: responseURL,
                 statusCode: Int(decoded.status),
                 headerFieldList: decoded.headers
             )

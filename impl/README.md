@@ -1,7 +1,8 @@
 # anon-rpc reference implementation
 
 A working [anon-rpc](../SPEC.md) harness for browsers and conforming workers,
-in eight npm workspaces:
+in seven npm workspaces, with the documentation site and a patched KPS server
+beside them:
 
 - [harness-core/](harness-core/): the harness code that does not depend on
   where a harness runs (spec types, §4 verification, the call and log
@@ -23,11 +24,23 @@ in eight npm workspaces:
   `@0xbow/anon-rpc-rs-browser-extension-harness`.
 - [demo-extension/](demo-extension/): the balance-watcher demo built as an
   MV3 extension on that package.
+- [tor-worker/](tor-worker/): the Tor worker, the first-party Tor client in
+  WebAssembly behind the §3.2 worker interface. `build.sh` builds it
+  reproducibly.
 - [site/](site/): the Vocs documentation site, with a live
-  balance-watcher demo of the browser harness.
+  balance-watcher demo of the browser harness. It isn't a workspace: it
+  installs from its own `bun.lock`, and resolves the browser harness from
+  the workspaces' install.
 - [third_party/kpstreams-server/](third_party/kpstreams-server/): the patched
-  copy of `@kpstreams/server` that the end-to-end test's KPS peers run on.
-  It isn't published.
+  copy of `@kpstreams/server` that the tests' KPS peers run on. It isn't a
+  workspace or published: it installs from its own `bun.lock`, and the tests
+  import it by path.
+
+The release installs only the workspaces, so it installs neither the site's
+packages nor the KPS server's. It installs them with `--production`, which
+takes the `dependencies` of `impl/package.json` (esbuild, TypeScript and the
+Node types that the harness builds use) and leaves out every
+`devDependencies` entry, the test engines and oracles among them.
 
 [crates/anon-rpc-specifier](../crates/anon-rpc-specifier/) holds the onchain
 half of §4: the `WorkerSpecifier` reference contract and the
@@ -118,27 +131,37 @@ The workspaces need the following:
 
 Run the commands in this section from the `impl/` directory unless a step
 gives another directory. To install, build, type-check, and test every
-workspace, run the following:
+workspace, the site and the KPS server, run the following:
 
 ```sh
 bun install
+bun install --cwd site
+bun install --cwd third_party/kpstreams-server
 npm run build
 npm run typecheck
+npm --prefix site run typecheck
+npm --prefix site run build
 npm test
+npm --prefix third_party/kpstreams-server test
+npm --prefix site test
 npm run test:e2e
 ```
 
 The commands do the following:
 
-- `bun install` installs every workspace from `bun.lock`.
-- `npm run build` builds every workspace: the harnesses, the worker bundles,
-  the demo extension, and the site.
+- `bun install` installs every workspace from `bun.lock`. The site and the
+  KPS server install from their own `bun.lock` files.
+- `npm run build` builds every workspace: the harnesses, the passthrough and
+  test workers, and the demo extension. The site's build comes after it,
+  because the site carries the browser harness and the demo extension.
 - `npm run typecheck` builds every workspace, then runs `tsc --noEmit` in each
-  TypeScript workspace.
-- `npm test` runs each workspace's tests: the unit tests of the harness core,
-  the browser harness, and the patched KPS server (`node --test`); the unit
-  and browser tests of the browser extension harness; the demo extension's
-  Chromium test; and the site smoke test.
+  TypeScript workspace. The site's `typecheck` checks it against the browser
+  harness's source.
+- `npm test` runs each workspace's tests. They are the unit tests of the
+  harness core and the browser harness (`node --test`), the unit and browser
+  tests of the browser extension harness, and the demo extension's Chromium
+  test. The KPS server's `test` runs its unit tests (`node --test`), and the
+  site's runs the site smoke test.
 - `npm run test:e2e` builds every workspace, starts the in-process KPS peers,
   and drives headless Chromium and Firefox (`BROWSERS` narrows the list).
 
@@ -151,12 +174,6 @@ MB/s with no pass or fail. WebKit also needs
 lists the variables that size the runs.
 
 The KPS peers run on this repository's patched copy of `@kpstreams/server` ([`third_party/kpstreams-server`](third_party/kpstreams-server), described in [`third_party/PATCHES.md`](../third_party/PATCHES.md)), so the test runs on any OS. Where `@infisical/quic` has a native build (Linux), each peer serves WebRTC and QUIC on one port behind the package's relay. Elsewhere it serves WebRTC alone, which is all a browser dials. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
-
-The same peers, serving QUIC, also test the KPS client in the `anon-rpc` crate (quinn) against the Node server's QUIC (quiche). The tests cover streams, datagrams, a pin mismatch, and every §4.2 bundle route. They need QUIC, so they run on Linux only. To run them, install the workspaces with `bun install` in `impl/`, then run the following from the repository root:
-
-```sh
-cargo test -p anon-rpc --lib kps_interop -- --ignored
-```
 
 Among its checks, the end-to-end test ([`test/run-e2e.mjs`](test/run-e2e.mjs)) asserts the following:
 

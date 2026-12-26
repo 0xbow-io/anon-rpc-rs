@@ -1,0 +1,22 @@
+[package]
+name = "channel-loom"
+version = "0.0.0"
+description = "Runs the channel crate's loom models over every interleaving of its two ends."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "channel"
+path = "../crates/channel/src/lib.rs"
+
+[target.'cfg(loom)'.dev-dependencies]
+loom = { version = "=0.7.3", features = ["futures"] }
+
+[workspace]
+
+[profile.test]
+opt-level = 3
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }

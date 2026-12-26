@@ -1,21 +1,11 @@
-//! Every JSON document that crosses a native binding, described once.
-//! `cargo xtask generate` renders each lane's types and codecs from
-//! [`CATALOG`], and the tests of the `anon-rpc-wire` crate hold its serde
-//! types to it.
-
-/// A named type of the wire.
 #[derive(Clone, Copy, Debug)]
 pub enum Def {
-    /// A JSON object with fixed fields.
     Record(Record),
-    /// A string from a fixed set.
     Enum(Enum),
-    /// A recursive value whose JSON objects are tags.
     Union(Union),
 }
 
 impl Def {
-    /// The type's name, in `PascalCase`.
     pub fn name(&self) -> &'static str {
         match self {
             Def::Record(record) => record.name,
@@ -24,7 +14,6 @@ impl Def {
         }
     }
 
-    /// Who may use the type.
     pub fn visibility(&self) -> Visibility {
         match self {
             Def::Record(record) => record.visibility,
@@ -34,17 +23,12 @@ impl Def {
     }
 }
 
-/// Who may use a type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {
-    /// Applications, as part of each lane's public API.
     Public,
-    /// The bindings only, including the React Native module built on the
-    /// Swift and Kotlin packages.
     Binding,
 }
 
-/// A JSON object with fixed fields. Unknown fields are refused.
 #[derive(Clone, Copy, Debug)]
 pub struct Record {
     pub name: &'static str,
@@ -53,56 +37,35 @@ pub struct Record {
     pub fields: &'static [Field],
 }
 
-/// One field of a [`Record`].
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
-    /// The field's JSON name, in `snake_case`.
     pub name: &'static str,
     pub doc: &'static str,
     pub ty: Ty,
     pub presence: Presence,
 }
 
-/// Whether a field may be absent or null.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presence {
-    /// Present, and not null.
     Required,
-    /// May be absent. An encoder omits it; a decoder reads `null` as
-    /// absent.
     Optional,
-    /// May be null. An encoder always writes it; a decoder reads an absent
-    /// field as `null`.
     Nullable,
-    /// May be absent, which differs from `null`: absence is JavaScript's
-    /// `undefined`.
     Undefinable,
 }
 
-/// The type of a [`Field`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
     String,
     Bool,
     U16,
-    /// A handle or an id: an integer below 2^53, which every lane's JSON
-    /// numbers hold exactly.
     U64,
-    /// A finite number, fractions included. NaN and the infinities, which
-    /// JSON cannot carry, are refused when encoded.
     F64,
-    /// Any JSON value, carried as it is.
     Json,
-    /// `[[name, value], ...]` of strings: header fields in order, with
-    /// repeats kept apart.
     Pairs,
-    /// An array of the named type.
     List(&'static str),
-    /// The named type.
     Named(&'static str),
 }
 
-/// A string from a fixed set.
 #[derive(Clone, Copy, Debug)]
 pub struct Enum {
     pub name: &'static str,
@@ -111,17 +74,12 @@ pub struct Enum {
     pub variants: &'static [EnumVariant],
 }
 
-/// One member of an [`Enum`].
 #[derive(Clone, Copy, Debug)]
 pub struct EnumVariant {
-    /// The member's JSON spelling, in lowercase.
     pub name: &'static str,
     pub doc: &'static str,
 }
 
-/// A recursive value. JSON scalars and arrays stand for themselves, and
-/// every JSON object is a tag: an object with one field, whose name says
-/// what its content is, so that no map key is reserved.
 #[derive(Clone, Copy, Debug)]
 pub struct Union {
     pub name: &'static str,
@@ -130,46 +88,29 @@ pub struct Union {
     pub variants: &'static [Variant],
 }
 
-/// One alternative of a [`Union`].
 #[derive(Clone, Copy, Debug)]
 pub struct Variant {
-    /// The alternative's name, in lowercase.
     pub name: &'static str,
     pub doc: &'static str,
     pub form: Form,
 }
 
-/// How a [`Variant`] is written in JSON.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// `null`.
     Null,
-    /// A JSON boolean.
     Bool,
-    /// A JSON string.
     String,
-    /// A finite number is a JSON number; NaN, the infinities and negative
-    /// zero are `{tag: "NaN"}`, `"Infinity"`, `"-Infinity"` or `"-0"`.
     Number(&'static str),
-    /// A JSON array of the union.
     List,
-    /// `{tag: true}`, which carries nothing.
     Unit(&'static str),
-    /// `{tag: base64}`.
     Bytes(&'static str),
-    /// `{tag: base64}`, bytes that stand for a buffer rather than a view of
-    /// one: an `ArrayBuffer` in JavaScript.
     Buffer(&'static str),
-    /// `{tag: [[key, value], ...]}`, values of the union in order.
     Entries(&'static str),
-    /// `{tag: string}`.
     Text(&'static str),
-    /// `{tag: value}`, any JSON value carried as it is.
     Json(&'static str),
 }
 
 impl Form {
-    /// The tag of a tagged form.
     pub fn tag(self) -> Option<&'static str> {
         match self {
             Form::Unit(tag)
@@ -184,7 +125,6 @@ impl Form {
     }
 }
 
-/// The wire's named types, each defined before any type that names it.
 pub const CATALOG: &[Def] = &[
     Def::Enum(Enum {
         name: "Redirect",
@@ -374,13 +314,13 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "WorkerSettings",
-        doc: "The configuration of `anon_rpc_worker_from_bundle`.",
+        doc: "The settings of a worker started from bundle bytes, which only a browser lane runs.",
         visibility: Visibility::Binding,
         fields: &[CONFIG, STORAGE_DIR, DATA_ROOT, ALLOW_PRIVATE_NETWORKS],
     }),
     Def::Record(Record {
         name: "SpecifierInit",
-        doc: "The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.",
+        doc: "The configuration of a worker that reads its specifier contract, which only a browser lane runs.",
         visibility: Visibility::Binding,
         fields: &[
             Field {
@@ -409,7 +349,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "WorkerStart",
-        doc: "How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes it.",
+        doc: "How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes it. A `direct` of false names no start.",
         visibility: Visibility::Binding,
         fields: &[
             Field {
@@ -420,14 +360,20 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "specifier",
-                doc: "Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading through one provider.",
+                doc: "Start each worker from its specifier contract, every one reading through one provider. A native build refuses it with `unsupported`.",
                 ty: Ty::Named("SpecifierInit"),
                 presence: Presence::Optional,
             },
             Field {
                 name: "bundle",
-                doc: "Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.",
+                doc: "Start each worker from bundle bytes. A native build refuses it with `unsupported`.",
                 ty: Ty::Named("WorkerSettings"),
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "direct",
+                doc: "When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every call goes straight from this device.",
+                ty: Ty::Bool,
                 presence: Presence::Optional,
             },
         ],
@@ -546,8 +492,20 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "body",
-                doc: "The whole body, in base64; none when absent.",
+                doc: "The whole body, in base64; none when absent or when `text` holds it.",
                 ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "text",
+                doc: "The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body` holds it. A request can't carry both.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "text_response",
+                doc: "When true, a response body that is valid UTF-8 comes back in `text`, and any other body in `body`; false when absent.",
+                ty: Ty::Bool,
                 presence: Presence::Optional,
             },
         ],
@@ -562,9 +520,15 @@ pub const CATALOG: &[Def] = &[
             RESPONSE_URL,
             Field {
                 name: "body",
-                doc: "The whole body, in base64.",
+                doc: "The whole body, in base64; empty when `text` holds it.",
                 ty: Ty::String,
                 presence: Presence::Required,
+            },
+            Field {
+                name: "text",
+                doc: "The whole body as a string, when the request set `text_response` and the body is valid UTF-8; none otherwise.",
+                ty: Ty::String,
+                presence: Presence::Optional,
             },
         ],
     }),
@@ -602,7 +566,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "HttpProviderInit",
-        doc: "The configuration of `anon_rpc_http_provider_new`.",
+        doc: "The configuration of an RPC provider that posts JSON-RPC to a URL.",
         visibility: Visibility::Binding,
         fields: &[Field {
             name: "url",
@@ -613,7 +577,7 @@ pub const CATALOG: &[Def] = &[
     }),
     Def::Record(Record {
         name: "RpcCall",
-        doc: "One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands it to a JavaScript provider.",
+        doc: "One JSON-RPC request to an RPC provider.",
         visibility: Visibility::Binding,
         fields: &[METHOD, PARAMS],
     }),
@@ -741,11 +705,8 @@ const PARAMS: Field = Field {
     presence: Presence::Required,
 };
 
-/// The Fetch standard's null body statuses from 200 on, the least status a
-/// response can have: a response with one of them has no body.
 pub const NULL_BODY_STATUSES: &[u16] = &[204, 205, 304];
 
-/// The named type `name`.
 pub fn def(name: &str) -> Option<&'static Def> {
     CATALOG.iter().find(|def| def.name() == name)
 }

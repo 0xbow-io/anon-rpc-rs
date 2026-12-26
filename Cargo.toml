@@ -6,62 +6,116 @@ members = [
     "crates/anon-rpc-catalog",
     "crates/anon-rpc-node",
     "crates/anon-rpc-specifier",
+    "crates/anon-rpc-tor",
+    "crates/anon-rpc-tor-native",
+    "crates/anon-rpc-tor-sim",
+    "crates/anon-rpc-tor-wasm",
     "crates/anon-rpc-wire",
+    "libs/channel/crates/channel",
+    "libs/ct/crates/base64",
+    "libs/http-url/crates/http-url",
+    "libs/http1/crates/http1",
+    "libs/http2/crates/http2",
+    "libs/host-glue/crates/node-api",
+    "libs/inflate",
+    "libs/os-entropy/crates/os-entropy",
+    "libs/platform-dirs/crates/platform-dirs",
+    "libs/poll-loop/crates/poll-loop",
+    "libs/tls-stream/crates/tls-stream",
     "bench",
     "xtask",
 ]
-exclude = ["third_party/arti-client"]
 
 [workspace.package]
-version = "0.4.0-beta.3"
+version = "0.5.0-beta.1"
 edition = "2024"
 rust-version = "1.94.1"
 license = "MIT"
 repository = "https://github.com/0xbow-io/anon-rpc-rs"
 
-[patch.crates-io]
-arti-client = { path = "third_party/arti-client" }
+[workspace.metadata.kani.unstable]
+stubbing = true
 
-# Arti parses and verifies the Tor directory in Rust. Unoptimized, a warm
-# bootstrap takes about ten times as long.
-[profile.dev.package."*"]
-opt-level = 1
+# The simulators run whole handshakes and connections for each seed, so
+# their tests take minutes without optimization.
+[profile.dev.package]
+aead-ciphers = { opt-level = 1 }
+anon-rpc-tor = { opt-level = 1 }
+anon-rpc-tor-sim = { opt-level = 1 }
+ct-base64 = { opt-level = 1 }
+ecc-25519 = { opt-level = 1 }
+ecc-field = { opt-level = 1 }
+inflate-decoder = { opt-level = 1 }
+keccak-kmac = { opt-level = 1 }
+poll-loop = { opt-level = 1 }
+provisional-aes-gcm = { opt-level = 1 }
+provisional-ed25519 = { opt-level = 1 }
+provisional-x25519 = { opt-level = 1 }
+rsa-verify = { opt-level = 1 }
+sha1-digest = { opt-level = 1 }
+sha2-hmac = { opt-level = 1 }
+zstd-decoder = { opt-level = 1 }
 
-# Whole-program optimization: a bootstrap spends less CPU time on the
-# directory, and the native library is about a fifth smaller.
+# Whole-program optimization: one LTO pass over every crate. The package
+# rows below set each crate's pass before the merge, and a crate at `z` or
+# `s` keeps its functions marked for size in the merged pass.
 [profile.release]
 lto = true
 codegen-units = 1
-# Optimize for size, except where a bootstrap and a worker spend their
-# CPU time: Tor directory parsing and validation, its signature checks,
-# SQLite, and the QuickJS guest interpreter. At `z` throughout, a warm
-# bootstrap and a CPU-bound guest entry take twice as long; at the default
-# throughout, the library is a quarter larger.
+# Optimize for size, except the crates where a bootstrap, a Tor circuit and
+# an HTTPS request spend their CPU time: the worker's fetch path, the wire
+# codec of the native hosts, the Tor client and its directory decoders, the
+# relay-cell digest, JSON, the HTTP/1.1, HTTP/2 and URL codecs, the TLS
+# stream and its poll loop, the TLS handshake and record crypto. Each row
+# cut instructions on its crate's benchmark or on calls through the C ABI
+# library for a small share of the library; docs/release-profile.md has
+# the measurements.
 opt-level = "z"
 
 [profile.release.package]
-tor-netdoc = { opt-level = 3 }
-tor-dirmgr = { opt-level = 3 }
-tor-llcrypto = { opt-level = 3 }
-tor-cert = { opt-level = 3 }
-tor-checkable = { opt-level = 3 }
-tor-consdiff = { opt-level = 3 }
-tor-bytes = { opt-level = 3 }
-curve25519-dalek = { opt-level = 3 }
-ed25519-dalek = { opt-level = 3 }
-rsa = { opt-level = 3 }
-num-bigint-dig = { opt-level = 3 }
-sha1 = { opt-level = 3 }
-sha2 = { opt-level = 3 }
-sha3 = { opt-level = 3 }
-digest = { opt-level = 3 }
-keccak = { opt-level = 3 }
-base64ct = { opt-level = 3 }
-memchr = { opt-level = 3 }
-regex-automata = { opt-level = 3 }
-regex-syntax = { opt-level = 3 }
-rusqlite = { opt-level = 3 }
-libsqlite3-sys = { opt-level = 3 }
-rquickjs = { opt-level = 3 }
-rquickjs-core = { opt-level = 3 }
-rquickjs-sys = { opt-level = 3 }
+aead-ciphers = { opt-level = 3 }
+anon-rpc = { opt-level = 3 }
+# The final crates set the level of the LTO pass. cargo builds every other
+# crate as bitcode for that pass, and rustc leaves vectorization, unrolling
+# and inlining across crates to it, so at `z` no row above gets them. The
+# browser module's build script sets 3 throughout.
+anon-rpc-c-abi = { opt-level = 3 }
+anon-rpc-node = { opt-level = 3 }
+anon-rpc-tor = { opt-level = 3 }
+anon-rpc-tor-native = { opt-level = 3 }
+anon-rpc-wire = { opt-level = 3 }
+ct-base64 = { opt-level = 3 }
+ecc-25519 = { opt-level = 3 }
+ecc-ecdsa = { opt-level = 3 }
+ecc-field = { opt-level = 3 }
+ecc-p256 = { opt-level = 3 }
+ecc-p384 = { opt-level = 3 }
+http-url = { opt-level = 3 }
+http1 = { opt-level = 3 }
+http2 = { opt-level = 3 }
+inflate-decoder = { opt-level = 3 }
+keccak-kmac = { opt-level = 3 }
+ml-dsa-verify = { opt-level = 3 }
+poll-loop = { opt-level = 3 }
+provisional-aes-gcm = { opt-level = 3 }
+provisional-chacha20-poly1305 = { opt-level = 3 }
+provisional-ed25519 = { opt-level = 3 }
+provisional-json = { opt-level = 3 }
+provisional-ml-kem = { opt-level = 3 }
+provisional-x25519 = { opt-level = 3 }
+rsa-verify = { opt-level = 3 }
+sha1-digest = { opt-level = 3 }
+sha2-hmac = { opt-level = 3 }
+tls-client = { opt-level = 3 }
+tls-client-floor = { opt-level = 3 }
+tls-stream = { opt-level = 3 }
+x509-verify = { opt-level = 3 }
+zstd-decoder = { opt-level = 3 }
+# The hash, MAC and cipher kernels size their stack wipes from the frames
+# they take when inlined. At `z` they stay out of line and spill state the
+# wipes don't reach, so the ct-wipe residue example fails; these rows and
+# the sha2-hmac, keccak-kmac, AES-GCM and ChaCha20-Poly1305 rows keep them
+# inlined.
+ct-choice = { opt-level = 3 }
+ct-wipe = { opt-level = 3 }
+provisional-hkdf = { opt-level = 3 }

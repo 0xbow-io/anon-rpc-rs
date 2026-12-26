@@ -1,0 +1,58 @@
+# The codec's bans: the root rules, one owner per state (no locks, shared atomics or process
+# statics), no clock or randomness, and pre-allocation only under a named maximum.
+disallowed-methods = [
+    { path = "std::panic::panic_any", reason = "panics in production code" },
+    { path = "std::panic::resume_unwind", reason = "panics in production code" },
+    { path = "core::option::Option::unwrap_unchecked", reason = "undefined behavior when the value is absent" },
+    { path = "core::result::Result::unwrap_unchecked", reason = "undefined behavior when the value is an error" },
+    { path = "slice::get_unchecked", reason = "undefined behavior when the index is out of bounds" },
+    { path = "str::get_unchecked", reason = "undefined behavior when the range is out of bounds" },
+    { path = "std::time::SystemTime::now", reason = "read time through the context's Clock" },
+    { path = "std::time::Instant::now", reason = "read time through the context's Clock" },
+    { path = "js_sys::Date::now", reason = "read time through the context's Clock", allow-invalid = true },
+    { path = "getrandom::fill", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "getrandom::fill_uninit", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "getrandom::u32", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "getrandom::u64", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "os_entropy::fill_entropy", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "rand::thread_rng", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "rand::rng", reason = "draw randomness through the context's Entropy", allow-invalid = true },
+    { path = "std::thread::LocalKey::with", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "std::thread::LocalKey::try_with", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "std::thread::LocalKey::with_borrow", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "std::thread::LocalKey::with_borrow_mut", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "std::thread::LocalKey::set", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "std::thread::LocalKey::get", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "std::thread::LocalKey::take", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "std::thread::LocalKey::replace", reason = "the codec keeps one owner per state: no thread-local state" },
+    { path = "alloc::vec::Vec::with_capacity", reason = "pre-allocate through the bounded module under a named maximum (design 3.9)" },
+]
+
+disallowed-types = [
+    { path = "std::sync::Mutex", reason = "the codec keeps one owner per state: no locks" },
+    { path = "std::sync::RwLock", reason = "the codec keeps one owner per state: no locks" },
+    { path = "std::sync::Condvar", reason = "the codec keeps one owner per state: no locks" },
+    { path = "std::sync::Barrier", reason = "the codec keeps one owner per state: no locks" },
+    { path = "std::sync::OnceLock", reason = "the codec keeps one owner per state: no process statics" },
+    { path = "std::sync::LazyLock", reason = "the codec keeps one owner per state: no process statics" },
+    { path = "std::sync::Once", reason = "the codec keeps one owner per state: no process statics" },
+    { path = "core::sync::atomic::AtomicBool", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicU8", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicU16", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicU32", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicU64", reason = "the codec keeps one owner per state: no shared atomics", allow-invalid = true },
+    { path = "core::sync::atomic::AtomicUsize", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicI8", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicI16", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicI32", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicI64", reason = "the codec keeps one owner per state: no shared atomics", allow-invalid = true },
+    { path = "core::sync::atomic::AtomicIsize", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "core::sync::atomic::AtomicPtr", reason = "the codec keeps one owner per state: no shared atomics" },
+    { path = "std::collections::HashMap", reason = "iteration order can reach output; use a BTree collection (design 3.5)" },
+    { path = "std::collections::HashSet", reason = "iteration order can reach output; use a BTree collection (design 3.5)" },
+]
+
+doc-valid-idents = ["FluidKey", "UniversalResolver", ".."]
+
+# Design 3.9: at most 70 lines per function.
+too-many-lines-threshold = 70

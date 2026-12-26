@@ -1,51 +1,34 @@
-//! Checks of a constructor's JSON, against the constructor's result.
-
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ADDRESS, ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING, ANON_RPC_INIT_TOR, ANON_RPC_STATUS_OK,
+    ANON_RPC_STATUS_UNSUPPORTED, AnonRpcStatus, Value, anon_rpc_init_check, anon_rpc_pool_new,
+    anon_rpc_worker_replacing, anon_rpc_worker_tor, empty, json, json_create, tor_start,
+};
 
 fn check(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
     let mut error = empty();
-    let status = unsafe { anon_rpc_init_check(kind, init.as_ptr(), init.len(), &mut error) };
+    let status = unsafe { anon_rpc_init_check(kind, init.as_ptr(), init.len(), &raw mut error) };
     (status, json(error))
 }
 
-/// What the constructor that `kind` selects returns for `init`.
 fn construct(kind: u32, init: &str) -> (AnonRpcStatus, Value) {
-    match kind {
-        ANON_RPC_INIT_TOR => {
-            let (mut worker, mut error) = (0, empty());
-            let status =
-                unsafe { anon_rpc_worker_tor(init.as_ptr(), init.len(), &mut worker, &mut error) };
-            (status, json(error))
-        }
-        ANON_RPC_INIT_SPECIFIER => {
-            let (status, _, _, error) = new_worker(init);
-            (status, error)
-        }
-        ANON_RPC_INIT_BUNDLE => {
-            let (status, _, error) = from_bundle(PASSTHROUGH, init);
-            (status, error)
-        }
-        _ => {
-            let create = if kind == ANON_RPC_INIT_POOL {
-                anon_rpc_pool_new
-            } else {
-                anon_rpc_worker_replacing
-            };
-            let (status, _, _, error) = start_create(create, "", init);
-            (status, error)
-        }
-    }
+    let create = match kind {
+        ANON_RPC_INIT_TOR => anon_rpc_worker_tor,
+        ANON_RPC_INIT_POOL => anon_rpc_pool_new,
+        _ => anon_rpc_worker_replacing,
+    };
+    let (status, _, error) = json_create(create, init);
+    (status, error)
 }
 
 #[test]
 fn a_check_fails_as_its_constructor_does() {
-    let hash = format!(r#"{{"address":"{ADDRESS}","expected_worker_hash":"0x12"}}"#);
+    let specifier = format!(r#"{{"address":"{ADDRESS}","specifier_chain_id":1}}"#);
+    let pinned = format!(r#"{{"start":{{"specifier":{specifier}}},"max_workers":2}}"#);
+    let bundle = r#"{"start":{"bundle":{}}}"#;
     for (kind, init) in [
         (ANON_RPC_INIT_TOR, r#"{"state":"/"}"#),
-        (ANON_RPC_INIT_SPECIFIER, r#"{"address":"0x12"}"#),
-        (ANON_RPC_INIT_SPECIFIER, &hash),
-        (ANON_RPC_INIT_BUNDLE, r#"{"config":{"number":"one"}}"#),
+        (ANON_RPC_INIT_REPLACING, bundle),
+        (ANON_RPC_INIT_POOL, &pinned),
         (ANON_RPC_INIT_REPLACING, r#"{"start":{}}"#),
         (
             ANON_RPC_INIT_REPLACING,
@@ -76,22 +59,16 @@ fn a_check_fails_as_its_constructor_does() {
 
 #[test]
 fn a_check_passes_what_its_constructor_takes_and_starts_nothing() {
-    let specifier = format!(r#"{{"address":"{ADDRESS}","specifier_chain_id":1}}"#);
-    let bundle = bundle_start();
+    let tor = tor_start();
     for (kind, init) in [
         (ANON_RPC_INIT_TOR, "{}".to_owned()),
-        (ANON_RPC_INIT_SPECIFIER, specifier.clone()),
-        (
-            ANON_RPC_INIT_BUNDLE,
-            r#"{"config":{"undefined":true}}"#.to_owned(),
-        ),
         (
             ANON_RPC_INIT_REPLACING,
-            format!(r#"{{"start":{bundle},"call_timeout_ms":0.5}}"#),
+            format!(r#"{{"start":{tor},"call_timeout_ms":0.5}}"#),
         ),
         (
             ANON_RPC_INIT_POOL,
-            format!(r#"{{"start":{{"specifier":{specifier}}},"max_workers":2,"spare":2}}"#),
+            format!(r#"{{"start":{tor},"max_workers":2,"spare":2}}"#),
         ),
     ] {
         assert_eq!(
@@ -104,7 +81,56 @@ fn a_check_passes_what_its_constructor_takes_and_starts_nothing() {
 
 #[test]
 fn a_check_refuses_an_unknown_kind() {
-    let (status, error) = check(5, "{}");
-    assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);
-    assert_eq!(error["message"], "unknown init kind");
+    for kind in [1, 2, 5] {
+        let (status, error) = check(kind, "{}");
+        assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED, "{kind}");
+        assert_eq!(error["message"], "unknown init kind", "{kind}");
+    }
+}
+
+#[test]
+fn every_tor_failure_reaches_c_with_the_code_and_kind_it_had() {
+    use anon_rpc::{ErrorCode, vectors::failure_error};
+    use anon_rpc_tor::kind::Kind;
+    use anon_rpc_tor_native::Failure;
+
+    let storage = [
+        Kind::FsPermissions,
+        Kind::PersistentStateAccessFailed,
+        Kind::PersistentStateCorrupted,
+        Kind::CacheAccessFailed,
+        Kind::CacheCorrupted,
+    ];
+    let mut cases: Vec<(Failure, ErrorCode, Option<&str>)> = Kind::ALL
+        .iter()
+        .map(|&kind| {
+            let code = if storage.contains(&kind) {
+                ErrorCode::PermissionDenied
+            } else {
+                ErrorCode::NetworkError
+            };
+            let failure = Failure::Tor {
+                kind,
+                detail: "detail".into(),
+            };
+            (failure, code, Some(kind.name()))
+        })
+        .collect();
+    cases.extend([
+        (Failure::Closed, ErrorCode::Closed, None),
+        (Failure::Full("STREAMS_MAX"), ErrorCode::QueueFull, None),
+        (Failure::NoDirectory, ErrorCode::PermissionDenied, None),
+        (
+            Failure::Net(poll_loop::NetError::Refused),
+            ErrorCode::NetworkError,
+            None,
+        ),
+    ]);
+    for (failure, code, kind) in cases {
+        let rendered = crate::error::AbiError::from(failure_error(&failure)).json();
+        let value: Value = json::from_slice(&rendered).unwrap();
+        assert_eq!(value["code"], code.as_str(), "{failure:?}");
+        let details = kind.map(|kind| json::json!({ "map": [["torKind", kind]] }));
+        assert_eq!(value.get("details").cloned(), details, "{failure:?}");
+    }
 }

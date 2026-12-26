@@ -1,6 +1,6 @@
 name: dependency-audit
 
-# Runs `cargo xtask audit` and zizmor on main every six hours, because
+# Runs `cargo xtask audit` and zizmor on main once a day, because
 # advisories against locked packages and pinned actions are published
 # without any change to this repository. While an advisory needs action,
 # one issue labelled dependency-audit holds the report; it is updated when
@@ -8,7 +8,7 @@ name: dependency-audit
 # and a failure to run, posts to Slack.
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -41,8 +41,6 @@ jobs:
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
         with:
           tool: osv-scanner@2.7.0,zizmor@1.31.1
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # zizmor's known-vulnerable-actions audit checks each pinned action
       # release against GitHub's advisory database. Exit status 10 to 14
@@ -126,12 +124,20 @@ jobs:
               break
             fi
           done
-          title="Dependency audit: advisories need action"
+          # The Kotlin, Flutter, Alloy and Tower packages have third-party
+          # dependencies of their own. The title says "dev/test only" when no
+          # finding is in a released package's lockfile.
+          scope=""
+          if [ "$(jq -r .dev_only "$state")" = true ]; then
+            scope="dev/test only"
+          fi
           severity_label=""
+          title="Dependency audit"
           if [ "$severity" != none ]; then
-            title="$title ($severity)"
+            scope="${scope:+$scope, }$severity"
             severity_label="severity: $severity"
           fi
+          title="$title${scope:+ ($scope)}"
           # Anyone with triage access can label an issue, so only issues the
           # Actions bot opened count.
           issue=$(gh issue list --label "$label" --author 'github-actions[bot]' --state open \

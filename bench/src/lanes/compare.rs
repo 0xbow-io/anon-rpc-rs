@@ -1,15 +1,10 @@
-//! Did a change help or hurt? Two builds, each pair queued together with the order
-//! alternating, so failures that cluster in time tend to land on both. The queue
-//! starts a pair's arms as slots free up, so they can start apart.
-
 use super::{load, load_deadline, median, provider_cap};
 use crate::browser::Engine;
-use crate::env::{Env, Keyed};
+use crate::env::{Env, Keyed, gathered};
 use crate::plan::sign_test;
 use crate::verdict::{Outcome, Verdict};
-use serde_json::json;
+use json::json;
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::Instant;
 
 pub struct Plan {
@@ -18,15 +13,14 @@ pub struct Plan {
     pub pairs: usize,
     pub base: String,
     pub tip: String,
+    pub throttle: Option<f64>,
 }
 
-/// One pair's two times, `None` where the load didn't fill.
 pub type Pair = (Option<f64>, Option<f64>);
 
-/// `Fail` when the tip fills clearly less often than the base, or is slower with
-/// a split a sign test finds unlikely by chance. The two thresholds are fixed
-/// before the first sample. `BenchBroken` when most of the `requested` pairs
-/// couldn't run.
+const LOST_FRACTION_DIVISOR: usize = 4;
+const SLOWER_P_MAX: f64 = 0.01;
+
 pub fn verdict(pairs: &[Pair], requested: usize) -> (Verdict, String) {
     if pairs.is_empty() || pairs.len() * 2 < requested {
         return (
@@ -48,7 +42,6 @@ pub fn verdict(pairs: &[Pair], requested: usize) -> (Verdict, String) {
             format!("neither build filled in any of {n} pairs, so nothing was compared"),
         );
     }
-    // A load that didn't fill counts as slower than one that did.
     let (mut tip_slower, mut tip_faster) = (0u64, 0u64);
     for (b, t) in pairs {
         match (b, t) {
@@ -68,62 +61,63 @@ pub fn verdict(pairs: &[Pair], requested: usize) -> (Verdict, String) {
         median(&tip).unwrap_or(f64::NAN),
     );
     let lost = base.len().saturating_sub(tip.len());
-    if lost * 4 > n || (p < 0.01 && tip_slower > tip_faster) {
+    if lost * LOST_FRACTION_DIVISOR > n || (p < SLOWER_P_MAX && tip_slower > tip_faster) {
         return (Verdict::Fail, reason);
     }
     (Verdict::Pass, reason)
 }
 
-/// Provider, engine, and pair index.
 type PairKey = (String, &'static str, usize);
-/// `None` until the load ends, then its all-rows fill time, if it filled.
 type Arm = Option<Option<f64>>;
 
 pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
     let began = Instant::now();
-    let times: Mutex<HashMap<PairKey, [Arm; 2]>> = Mutex::new(HashMap::new());
-    let mut tasks: Vec<Keyed<'_>> = Vec::new();
-    for pair in 0..plan.pairs {
-        for provider in &plan.providers {
-            for &engine in &plan.engines {
-                // The order alternates, so neither arm always starts first.
-                let arms = if pair % 2 == 0 { [0, 1] } else { [1, 0] };
-                for arm in arms {
-                    let times = &times;
-                    tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
-                        let origin = if arm == 0 { &plan.base } else { &plan.tip };
-                        let spec = load::Spec {
-                            engine,
-                            binary: None,
-                            origin,
-                            config: &env.config,
-                            provider,
-                            deadline: load_deadline(provider),
-                            capture: false,
-                            throttle: None,
-                        };
-                        let started = Instant::now();
-                        let result = load::run(&spec);
-                        let line = load::line(
-                            &result,
-                            json!({ "arm": if arm == 0 { "base" } else { "tip" }, "pair": pair, "provider": provider, "engine": engine.name() }),
-                            env.busy.since(started),
-                        );
-                        env.record("compare", &line);
-                        if let Ok(load) = result {
-                            times.lock().unwrap().entry((provider.clone(), engine.name(), pair)).or_default()[arm] = Some(load.full_s);
-                        }
-                    }) });
+    let loaded: Vec<(PairKey, usize, Option<f64>)> = gathered(|loaded| {
+        let mut tasks: Vec<Keyed<'_>> = Vec::new();
+        for pair in 0..plan.pairs {
+            for provider in &plan.providers {
+                for &engine in &plan.engines {
+                    let arms = if pair % 2 == 0 { [0, 1] } else { [1, 0] };
+                    for arm in arms {
+                        tasks.push(Keyed { key: provider.clone(), run: Box::new(move || {
+                            let origin = if arm == 0 { &plan.base } else { &plan.tip };
+                            let spec = load::Spec {
+                                engine,
+                                binary: None,
+                                origin,
+                                config: &env.config,
+                                provider,
+                                deadline: load_deadline(provider),
+                                capture: false,
+                                throttle: plan.throttle,
+                            };
+                            let started = Instant::now();
+                            let result = load::run(&spec);
+                            let line = load::line(
+                                &result,
+                                json!({ "arm": if arm == 0 { "base" } else { "tip" }, "pair": pair, "provider": provider, "engine": engine.name(), "throttle": plan.throttle }),
+                                env.busy.since(started),
+                            );
+                            env.record("compare", &line);
+                            if let Ok(load) = result {
+                                let _ = loaded.send(((provider.clone(), engine.name(), pair), arm, load.full_s));
+                            }
+                        }) });
+                    }
                 }
             }
         }
+        env.slots.run(&provider_cap, tasks);
+    });
+    let mut times: HashMap<PairKey, [Arm; 2]> = HashMap::new();
+    for (key, arm, full_s) in loaded {
+        if let Some(slot) = times.entry(key).or_default().get_mut(arm) {
+            *slot = Some(full_s);
+        }
     }
-    env.slots.run(&provider_cap, tasks);
-    let times = times.into_inner().unwrap();
     let mut outcomes = Vec::new();
     for provider in &plan.providers {
         for &engine in &plan.engines {
-            // A pair with an arm that could not run says nothing.
             let pairs: Vec<Pair> = (0..plan.pairs)
                 .filter_map(|pair| {
                     let arms = times.get(&(provider.clone(), engine.name(), pair))?;
@@ -145,42 +139,30 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use json::Value;
+
+    use super::{Pair, verdict};
 
     #[test]
-    fn close_results_pass() {
-        let pairs: Vec<Pair> = (0..8)
-            .map(|i| (Some(10.0), Some(if i % 2 == 0 { 9.0 } else { 11.0 })))
-            .collect();
-        assert_eq!(verdict(&pairs, 8).0, Verdict::Pass);
-    }
-
-    #[test]
-    fn a_clearly_slower_tip_fails() {
-        let pairs: Vec<Pair> = (0..10).map(|_| (Some(10.0), Some(20.0))).collect();
-        assert_eq!(verdict(&pairs, 10).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn a_tip_that_stops_filling_fails() {
-        let pairs: Vec<Pair> = (0..8)
-            .map(|i| (Some(10.0), if i < 3 { None } else { Some(10.0) }))
-            .collect();
-        assert_eq!(verdict(&pairs, 8).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn nothing_filling_compares_nothing() {
-        let pairs: Vec<Pair> = (0..8).map(|_| (None, None)).collect();
-        assert_eq!(verdict(&pairs, 8).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn most_pairs_missing_is_broken() {
-        assert_eq!(verdict(&[], 8).0, Verdict::BenchBroken);
-        assert_eq!(
-            verdict(&[(Some(10.0), Some(9.0))], 8).0,
-            Verdict::BenchBroken
-        );
+    fn compares_pairs_of_loads() {
+        let vectors: Value = json::from_str(include_str!("../../vectors/compare.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "compare.json has no verdict cases");
+        for case in cases {
+            let pairs: Vec<Pair> = case["pairs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pair| (pair[0].as_f64(), pair[1].as_f64()))
+                .collect();
+            let requested = usize::try_from(case["requested"].as_u64().unwrap()).unwrap();
+            let got = verdict(&pairs, requested).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

@@ -31,8 +31,8 @@ The package and the harness core it depends on are assets of this repository's G
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-browser-harness-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-harness-core-0.5.0-beta.1.tgz
 ```
 
 Then depend on the package's tar file, and resolve its harness core dependency from its tar file. Use the override field your package manager reads: `overrides` for npm and Bun, `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`). For npm and Bun:
@@ -40,10 +40,10 @@ Then depend on the package's tar file, and resolve its harness core dependency f
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.5.0-beta.1.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz"
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.5.0-beta.1.tgz"
   }
 }
 ```
@@ -103,9 +103,8 @@ so it also checks that `rpcProvider` answers for mainnet (see
 [The specifier's chain](#the-specifiers-chain)). The gateway in the example is
 a demonstration relay with limited capacity; for production traffic, run a
 gateway you operate. The Rust crate and the Swift, Kotlin, React Native (on iOS
-and Android), Flutter, and Node packages run workers in a sandbox without
-WebAssembly, so tor-js doesn't run there. Their `tor` constructor uses the Arti
-Tor client instead.
+and Android), Flutter, and Node packages run no worker bundles, so tor-js
+doesn't run there. Their `tor` constructor uses the native Tor client instead.
 
 ### Nym, Nox, and the other published workers
 
@@ -150,12 +149,13 @@ only the specifier reads, and the worker's fetches can reach any chain.
 `specifierChainId` is an extension of this harness that SPEC.md §5 does not
 define. When it's unset, the harness skips the `eth_chainId` request.
 
-Workers of one specifier in one page share this boot work for the life of the
-page. The chain check and the specifier reads run once per `rpcProvider`
-object, and the harness keeps the verified bundle by its hash. It discards a
-failed read or download, and work in flight stops only after every worker
-waiting on it has closed. A worker started later sees a changed specifier only through
-a different provider object or after a page reload.
+Workers of one specifier that boot at the same time through one
+`rpcProvider` object share the chain check and the specifier reads. A worker
+that boots after those reads settled, such as the one a `ReplacingWorker`
+starts in place of a retired worker, reads the specifier again, so it runs
+whatever the specifier pins by then. The harness keeps the verified bundle by
+its hash for the life of the page. It discards a failed read or download, and
+work in flight stops only after every worker waiting on it has closed.
 
 #### The expected bundle hash
 

@@ -1,0 +1,57 @@
+[package]
+name = "http2-fuzz"
+version = "0.0.0"
+description = "Compares http2's frame reader and HPACK decoder with the h2 crate's codec, and checks its connection against splits of its input."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+bytes = "=1.12.2"
+futures-core = "=0.3.34"
+h2 = { version = "=0.4.21", features = ["unstable"] }
+http = "=1.6.0"
+http2 = { path = "../crates/http2" }
+tokio = { version = "=1.55.0", default-features = false }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libfuzzer-sys = "=0.4.13"
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "hpack"
+path = "fuzz_targets/hpack.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frames"
+path = "fuzz_targets/frames.rs"
+test = false
+doc = false
+bench = false

@@ -22,6 +22,21 @@ external int anon_rpc_body_free(int body);
 @ffi.Native<
   AnonRpcStatus Function(
     ffi.Uint64,
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_body_notify(
+  int body,
+  int queue,
+  int token,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
     ffi.Pointer<ffi.Size>,
@@ -36,43 +51,30 @@ external int anon_rpc_body_read(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
-@ffi.Native<ffi.Void Function(AnonRpcBuffer)>()
-external void anon_rpc_buffer_free(AnonRpcBuffer buffer);
-
-@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
-external int anon_rpc_http_provider_free(int provider);
-
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_http_provider_new(
-  ffi.Pointer<ffi.Uint8> init,
-  int init_len,
-  ffi.Pointer<ffi.Uint64> out_provider,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
 @ffi.Native<
   AnonRpcStatus Function(
     ffi.Uint64,
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<ffi.Size>,
+    ffi.Pointer<ffi.Uint32>,
     ffi.Pointer<AnonRpcBuffer>,
   )
 >()
-external int anon_rpc_http_provider_request(
-  int provider,
-  ffi.Pointer<ffi.Uint8> call,
-  int call_len,
-  ffi.Pointer<ffi.Uint64> out_operation,
+external int anon_rpc_body_try_read(
+  int body,
+  ffi.Pointer<ffi.Uint8> buffer,
+  int capacity,
+  ffi.Pointer<ffi.Size> out_len,
+  ffi.Pointer<ffi.Uint32> out_ready,
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
+
+@ffi.Native<ffi.Void Function(AnonRpcBuffer)>()
+external void anon_rpc_buffer_free(AnonRpcBuffer buffer);
+
+@ffi.Native<ffi.Pointer<AnonRpcFunctions> Function()>()
+external ffi.Pointer<AnonRpcFunctions> anon_rpc_functions();
 
 @ffi.Native<
   AnonRpcStatus Function(
@@ -94,6 +96,21 @@ external int anon_rpc_operation_cancel(int operation);
 
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_operation_free(int operation);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_operation_notify(
+  int operation,
+  int queue,
+  int token,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
 
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<AnonRpcBuffer>)>()
 external int anon_rpc_operation_wait(
@@ -128,46 +145,47 @@ external int anon_rpc_pool_group(
   AnonRpcStatus Function(
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<AnonRpcBuffer>,
   )
 >()
 external int anon_rpc_pool_new(
-  ffi.Pointer<ffi.Uint8> bundle,
-  int bundle_len,
   ffi.Pointer<ffi.Uint8> init,
   int init_len,
   ffi.Pointer<ffi.Uint64> out_pool,
-  ffi.Pointer<ffi.Uint64> out_provider,
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
-external int anon_rpc_provider_free(int provider);
+external int anon_rpc_queue_close(int queue);
 
-@ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)>()
-external int anon_rpc_provider_next(
-  int provider,
-  ffi.Pointer<ffi.Uint64> out_operation,
+@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
+external int anon_rpc_queue_free(int queue);
+
+@ffi.Native<
+  AnonRpcStatus Function(ffi.Pointer<ffi.Uint64>, ffi.Pointer<AnonRpcBuffer>)
+>()
+external int anon_rpc_queue_new(
+  ffi.Pointer<ffi.Uint64> out_queue,
+  ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
 @ffi.Native<
   AnonRpcStatus Function(
     ffi.Uint64,
-    ffi.Uint64,
-    ffi.Pointer<ffi.Uint8>,
+    ffi.Pointer<ffi.Uint64>,
     ffi.Size,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Size>,
     ffi.Pointer<AnonRpcBuffer>,
   )
 >()
-external int anon_rpc_provider_respond(
-  int provider,
-  int id,
-  ffi.Pointer<ffi.Uint8> response,
-  int response_len,
+external int anon_rpc_queue_wait(
+  int queue,
+  ffi.Pointer<ffi.Uint64> tokens,
+  int capacity,
+  int timeout_ms,
+  ffi.Pointer<ffi.Size> out_len,
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
@@ -200,6 +218,14 @@ external int anon_rpc_worker_accept_log(
 
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_worker_close(int worker);
+
+@ffi.Native<
+  AnonRpcStatus Function(ffi.Pointer<ffi.Uint64>, ffi.Pointer<AnonRpcBuffer>)
+>()
+external int anon_rpc_worker_direct(
+  ffi.Pointer<ffi.Uint64> out_worker,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
 
 @ffi.Native<
   AnonRpcStatus Function(
@@ -246,42 +272,6 @@ external int anon_rpc_worker_fetch_buffered(
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_worker_free(int worker);
 
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_worker_from_bundle(
-  ffi.Pointer<ffi.Uint8> bundle,
-  int bundle_len,
-  ffi.Pointer<ffi.Uint8> init,
-  int init_len,
-  ffi.Pointer<ffi.Uint64> out_worker,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
-@ffi.Native<
-  AnonRpcStatus Function(
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<ffi.Uint64>,
-    ffi.Pointer<AnonRpcBuffer>,
-  )
->()
-external int anon_rpc_worker_new(
-  ffi.Pointer<ffi.Uint8> init,
-  int init_len,
-  ffi.Pointer<ffi.Uint64> out_worker,
-  ffi.Pointer<ffi.Uint64> out_provider,
-  ffi.Pointer<AnonRpcBuffer> out_error,
-);
-
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)>()
 external int anon_rpc_worker_ready(
   int worker,
@@ -292,20 +282,14 @@ external int anon_rpc_worker_ready(
   AnonRpcStatus Function(
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Size,
-    ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<ffi.Uint64>,
     ffi.Pointer<AnonRpcBuffer>,
   )
 >()
 external int anon_rpc_worker_replacing(
-  ffi.Pointer<ffi.Uint8> bundle,
-  int bundle_len,
   ffi.Pointer<ffi.Uint8> init,
   int init_len,
   ffi.Pointer<ffi.Uint64> out_worker,
-  ffi.Pointer<ffi.Uint64> out_provider,
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
@@ -324,7 +308,7 @@ external int anon_rpc_worker_tor(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
-const int ANON_RPC_ABI_VERSION = 1;
+const int ANON_RPC_ABI_VERSION = 4;
 
 const int ANON_RPC_BODY_BYTES = 1;
 
@@ -332,13 +316,9 @@ const int ANON_RPC_BODY_NONE = 0;
 
 const int ANON_RPC_BODY_STREAM = 2;
 
-const int ANON_RPC_INIT_BUNDLE = 2;
-
 const int ANON_RPC_INIT_POOL = 4;
 
 const int ANON_RPC_INIT_REPLACING = 3;
-
-const int ANON_RPC_INIT_SPECIFIER = 1;
 
 const int ANON_RPC_INIT_TOR = 0;
 
@@ -381,6 +361,522 @@ final class AnonRpcBuffer extends ffi.Struct {
   }) => $allocator<AnonRpcBuffer>()
     ..ref.ptr = ptr
     ..ref.len = len;
+}
+
+final class AnonRpcFunctions extends ffi.Struct {
+  @ffi.Uint32()
+  external int size;
+
+  @ffi.Uint32()
+  external int version;
+
+  external ffi.Pointer<ffi.NativeFunction<ffi.Uint32 Function()>> abi_version;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  worker_tor;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  worker_direct;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  worker_replacing;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)
+    >
+  >
+  worker_ready;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)
+    >
+  >
+  worker_accept_log;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Uint32,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  worker_fetch;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  worker_fetch_buffered;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  worker_close;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  worker_free;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<AnonRpcBuffer>)
+    >
+  >
+  operation_wait;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  operation_cancel;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  operation_free;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Size>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  body_read;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Size>,
+        ffi.Pointer<ffi.Uint32>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  body_try_read;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  body_cancel;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  body_free;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  request_body_write;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  request_body_finish;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  request_body_free;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  queue_new;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Size,
+        ffi.Uint32,
+        ffi.Pointer<ffi.Size>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  queue_wait;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Uint64,
+        ffi.Uint64,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  operation_notify;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Uint64,
+        ffi.Uint64,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  body_notify;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  queue_close;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  queue_free;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  pool_new;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint64,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  pool_group;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  pool_close;
+
+  external ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+  pool_free;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Uint32,
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  init_check;
+
+  external ffi.Pointer<ffi.NativeFunction<ffi.Void Function(AnonRpcBuffer)>>
+  buffer_free;
+
+  static ffi.Pointer<AnonRpcFunctions> $allocate(
+    ffi.Allocator $allocator, {
+    required int size,
+    required int version,
+    required ffi.Pointer<ffi.NativeFunction<ffi.Uint32 Function()>> abi_version,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    worker_tor,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    worker_direct,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    worker_replacing,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)
+      >
+    >
+    worker_ready,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)
+      >
+    >
+    worker_accept_log,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Uint32,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    worker_fetch,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    worker_fetch_buffered,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    worker_close,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    worker_free,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<AnonRpcBuffer>)
+      >
+    >
+    operation_wait,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    operation_cancel,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    operation_free,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    body_read,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<ffi.Uint32>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    body_try_read,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    body_cancel,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    body_free,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    request_body_write,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    request_body_finish,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    request_body_free,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    queue_new,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Size,
+          ffi.Uint32,
+          ffi.Pointer<ffi.Size>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    queue_wait,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Uint64,
+          ffi.Uint64,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    operation_notify,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Uint64,
+          ffi.Uint64,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    body_notify,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    queue_close,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    queue_free,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    pool_new,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    pool_group,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    pool_close,
+    required ffi.Pointer<ffi.NativeFunction<AnonRpcStatus Function(ffi.Uint64)>>
+    pool_free,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Uint32,
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    init_check,
+    required ffi.Pointer<ffi.NativeFunction<ffi.Void Function(AnonRpcBuffer)>>
+    buffer_free,
+  }) => $allocator<AnonRpcFunctions>()
+    ..ref.size = size
+    ..ref.version = version
+    ..ref.abi_version = abi_version
+    ..ref.worker_tor = worker_tor
+    ..ref.worker_direct = worker_direct
+    ..ref.worker_replacing = worker_replacing
+    ..ref.worker_ready = worker_ready
+    ..ref.worker_accept_log = worker_accept_log
+    ..ref.worker_fetch = worker_fetch
+    ..ref.worker_fetch_buffered = worker_fetch_buffered
+    ..ref.worker_close = worker_close
+    ..ref.worker_free = worker_free
+    ..ref.operation_wait = operation_wait
+    ..ref.operation_cancel = operation_cancel
+    ..ref.operation_free = operation_free
+    ..ref.body_read = body_read
+    ..ref.body_try_read = body_try_read
+    ..ref.body_cancel = body_cancel
+    ..ref.body_free = body_free
+    ..ref.request_body_write = request_body_write
+    ..ref.request_body_finish = request_body_finish
+    ..ref.request_body_free = request_body_free
+    ..ref.queue_new = queue_new
+    ..ref.queue_wait = queue_wait
+    ..ref.operation_notify = operation_notify
+    ..ref.body_notify = body_notify
+    ..ref.queue_close = queue_close
+    ..ref.queue_free = queue_free
+    ..ref.pool_new = pool_new
+    ..ref.pool_group = pool_group
+    ..ref.pool_close = pool_close
+    ..ref.pool_free = pool_free
+    ..ref.init_check = init_check
+    ..ref.buffer_free = buffer_free;
 }
 
 typedef AnonRpcStatus = ffi.Int32;

@@ -1,0 +1,43 @@
+[package]
+name = "zstd-decoder-bench"
+version = "0.0.0"
+description = "Times zstd-decoder against libzstd, in microseconds per frame, and reports one component's peak heap."
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Its own workspace, so the root workspace resolves no third-party crate.
+[workspace]
+
+# The release profile anon-rpc ships zstd-decoder with.
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+
+[[bin]]
+name = "decode"
+path = "src/main.rs"
+
+[dependencies]
+zstd-decoder = { path = ".." }
+# The encoder of the frames the benchmark decodes, and its incumbent.
+zstd = "0.14.3"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

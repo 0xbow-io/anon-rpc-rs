@@ -1,134 +1,216 @@
-//! One browser's debugging connection. CDP and WebDriver BiDi both send JSON
-//! with an `id` for a reply and no `id` for an event, so one reader thread
-//! serves both, and any number of sample threads can call at once.
-
 use crate::ws;
-use serde_json::{Value, json};
+use json::{Value, json};
 use std::collections::HashMap;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::Duration;
 
-type Waiter = Sender<Result<Value, String>>;
-type OnEvent = Box<dyn Fn(&Conn, Value) + Send + Sync>;
+const CLOSED: &str = "the browser closed the connection";
+const CONN_MAILBOX_CAPACITY: usize = 256;
+const REPLY_MAILBOX_CAPACITY: usize = 2;
+type OnEvent = Box<dyn Fn(&Conn, Value) + Send>;
 
-pub struct Conn {
-    writer: Mutex<ws::Writer>,
-    next: AtomicU64,
-    pending: Mutex<HashMap<u64, Waiter>>,
-    closed: AtomicBool,
-    on_event: OnEvent,
+enum Command {
+    Call {
+        method: String,
+        params: Value,
+        session: Option<String>,
+        reply: Option<SyncSender<Reply>>,
+    },
+    Cancel(u64),
+    Answer {
+        id: u64,
+        result: Result<Value, String>,
+    },
+    Pong(Vec<u8>),
+    Closed,
+}
+
+enum Reply {
+    Sent(Result<u64, String>),
+    Done(Result<Value, String>),
+}
+
+#[derive(Clone)]
+pub(crate) struct Conn {
+    mailbox: SyncSender<Command>,
+}
+
+struct Owner {
+    writer: ws::Writer,
+    next_id: u64,
+    pending: HashMap<u64, SyncSender<Reply>>,
+    closed: bool,
 }
 
 impl Conn {
-    pub fn connect(url: &str, on_event: OnEvent) -> io::Result<Arc<Self>> {
+    pub(crate) fn connect(url: &str, on_event: OnEvent) -> io::Result<Self> {
         let (mut reader, writer) = ws::connect(url)?;
-        let conn = Arc::new(Self {
-            writer: Mutex::new(writer),
-            next: AtomicU64::new(1),
-            pending: Mutex::new(HashMap::new()),
-            closed: AtomicBool::new(false),
-            on_event,
-        });
+        let (mailbox, inbox) = sync_channel(CONN_MAILBOX_CAPACITY);
+        let owner = Owner {
+            writer,
+            next_id: 1,
+            pending: HashMap::new(),
+            closed: false,
+        };
+        std::thread::spawn(move || owner.serve(inbox));
+        let conn = Self { mailbox };
         let serving = conn.clone();
         std::thread::spawn(move || {
+            // Bound: ends when the browser closes the socket: a Close frame, EOF or a read error.
             while let Ok(message) = reader.next() {
                 match message {
-                    ws::Message::Text(text) => serving.dispatch(&text),
-                    ws::Message::Ping(payload) => {
-                        let _ = serving.writer.lock().unwrap().pong(&payload);
-                    }
+                    ws::Message::Text(text) => serving.dispatch(&text, &on_event),
+                    ws::Message::Ping(payload) => serving.tell(Command::Pong(payload)),
                     ws::Message::Close => break,
                 }
             }
-            serving.closed.store(true, Ordering::SeqCst);
-            for (_, waiter) in serving.pending.lock().unwrap().drain() {
-                let _ = waiter.send(Err("the browser closed the connection".into()));
-            }
+            serving.tell(Command::Closed);
         });
         Ok(conn)
     }
 
-    fn dispatch(&self, text: &str) {
-        let Ok(value) = serde_json::from_str::<Value>(text) else {
+    fn tell(&self, command: Command) {
+        let _ = self.mailbox.send(command);
+    }
+
+    fn dispatch(&self, text: &str, on_event: &OnEvent) {
+        let Ok(value) = json::from_str::<Value>(text) else {
             return;
         };
         match value.get("id").and_then(Value::as_u64) {
-            Some(id) => {
-                if let Some(waiter) = self.pending.lock().unwrap().remove(&id) {
-                    let _ = waiter.send(reply(value));
-                }
-            }
-            None => (self.on_event)(self, value),
+            Some(id) => self.tell(Command::Answer {
+                id,
+                result: reply(&value),
+            }),
+            None => on_event(self, value),
         }
     }
 
-    /// Sends a command and waits for its reply. `session` is CDP's flat-mode
-    /// session; BiDi passes none.
-    pub fn call(
+    pub(crate) fn call(
         &self,
         method: &str,
         params: Value,
         session: Option<&str>,
         timeout: Duration,
     ) -> Result<Value, String> {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err("the browser closed the connection".into());
-        }
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = channel();
-        self.pending.lock().unwrap().insert(id, tx);
-        self.send(id, method, params, session)?;
-        match rx.recv_timeout(timeout) {
-            Ok(result) => result,
-            Err(_) => {
-                self.pending.lock().unwrap().remove(&id);
+        let (reply, replies) = sync_channel(REPLY_MAILBOX_CAPACITY);
+        let call = Command::Call {
+            method: method.to_owned(),
+            params,
+            session: session.map(str::to_owned),
+            reply: Some(reply),
+        };
+        self.mailbox.send(call).map_err(|_| CLOSED.to_owned())?;
+        let id = match replies.recv() {
+            Ok(Reply::Sent(sent)) => sent?,
+            Ok(Reply::Done(_)) | Err(_) => return Err(CLOSED.into()),
+        };
+        match replies.recv_timeout(timeout) {
+            Ok(Reply::Done(result)) => result,
+            Ok(Reply::Sent(_)) | Err(RecvTimeoutError::Disconnected) => Err(CLOSED.into()),
+            Err(RecvTimeoutError::Timeout) => {
+                self.tell(Command::Cancel(id));
                 Err(format!("{method}: no reply in {} s", timeout.as_secs()))
             }
         }
     }
 
-    /// Sends a command without waiting. The reader thread uses this, since it
-    /// is the thread a reply would arrive on.
-    pub fn post(&self, method: &str, params: Value, session: Option<&str>) {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let _ = self.send(id, method, params, session);
-    }
-
-    fn send(
-        &self,
-        id: u64,
-        method: &str,
-        params: Value,
-        session: Option<&str>,
-    ) -> Result<(), String> {
-        let mut message = json!({ "id": id, "method": method, "params": params });
-        if let Some(session) = session {
-            message["sessionId"] = json!(session);
-        }
-        self.writer
-            .lock()
-            .unwrap()
-            .text(&message.to_string())
-            .map_err(|e| format!("{method}: {e}"))
+    pub(crate) fn post(&self, method: &str, params: Value, session: Option<&str>) {
+        self.tell(Command::Call {
+            method: method.to_owned(),
+            params,
+            session: session.map(str::to_owned),
+            reply: None,
+        });
     }
 }
 
-/// A reply's result or error, in CDP's shape (`error.message`) or BiDi's
-/// (`type: "error"`, `error`, `message`).
-fn reply(value: Value) -> Result<Value, String> {
+impl Owner {
+    fn serve(mut self, inbox: Receiver<Command>) {
+        for command in inbox {
+            match command {
+                Command::Call {
+                    method,
+                    params,
+                    session,
+                    reply,
+                } => self.call(&method, params, session.as_deref(), reply),
+                Command::Cancel(id) => {
+                    self.pending.remove(&id);
+                }
+                Command::Answer { id, result } => {
+                    if let Some(waiter) = self.pending.remove(&id) {
+                        let _ = waiter.send(Reply::Done(result));
+                    }
+                }
+                Command::Pong(payload) => {
+                    let _ = self.writer.pong(&payload);
+                }
+                Command::Closed => {
+                    self.closed = true;
+                    for (_, waiter) in self.pending.drain() {
+                        let _ = waiter.send(Reply::Done(Err(CLOSED.into())));
+                    }
+                }
+            }
+        }
+    }
+
+    fn call(
+        &mut self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+        reply: Option<SyncSender<Reply>>,
+    ) {
+        let sent = if self.closed {
+            Err(CLOSED.to_owned())
+        } else {
+            let id = self.next_id;
+            self.next_id += 1;
+            let text = message(id, method, params, session);
+            self.writer
+                .text(&text)
+                .map(|()| id)
+                .map_err(|e| format!("{method}: {e}"))
+        };
+        let Some(reply) = reply else {
+            return;
+        };
+        if let Ok(id) = sent {
+            self.pending.insert(id, reply.clone());
+        }
+        let _ = reply.send(Reply::Sent(sent));
+    }
+}
+
+fn message(id: u64, method: &str, params: Value, session: Option<&str>) -> String {
+    let mut message = json::Map::new();
+    message.insert("id".to_owned(), json!(id));
+    message.insert("method".to_owned(), json!(method));
+    message.insert("params".to_owned(), params);
+    if let Some(session) = session {
+        message.insert("sessionId".to_owned(), json!(session));
+    }
+    Value::Object(message).to_string()
+}
+
+fn reply(value: &Value) -> Result<Value, String> {
     if value.get("type").and_then(Value::as_str) == Some("error") {
         return Err(format!(
             "{}: {}",
-            value["error"].as_str().unwrap_or("error"),
-            value["message"].as_str().unwrap_or("")
+            value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("error"),
+            value.get("message").and_then(Value::as_str).unwrap_or("")
         ));
     }
     if let Some(error) = value.get("error") {
-        return Err(error["message"]
-            .as_str()
+        return Err(error
+            .get("message")
+            .and_then(Value::as_str)
             .map_or_else(|| error.to_string(), str::to_owned));
     }
     Ok(value.get("result").cloned().unwrap_or(Value::Null))
@@ -136,17 +218,20 @@ fn reply(value: Value) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use json::Value;
+
+    use super::reply;
 
     #[test]
     fn reads_both_protocols_replies() {
-        let cdp_ok = json!({"id":1,"result":{"a":1}});
-        assert_eq!(reply(cdp_ok).unwrap(), json!({"a":1}));
-        let cdp_err = json!({"id":1,"error":{"code":-32000,"message":"No target"}});
-        assert_eq!(reply(cdp_err).unwrap_err(), "No target");
-        let bidi_ok = json!({"type":"success","id":1,"result":{"b":2}});
-        assert_eq!(reply(bidi_ok).unwrap(), json!({"b":2}));
-        let bidi_err = json!({"type":"error","id":1,"error":"unknown command","message":"nope"});
-        assert_eq!(reply(bidi_err).unwrap_err(), "unknown command: nope");
+        let vectors: Value = json::from_str(include_str!("../vectors/conn.json")).unwrap();
+        let cases = vectors["reply"].as_array().unwrap();
+        assert!(!cases.is_empty(), "conn.json has no reply cases");
+        for case in cases {
+            let got = reply(&case["message"]);
+            let result = case.get("result").ok_or_else(|| case["error"].as_str());
+            let got = got.as_ref().map_err(|error| Some(error.as_str()));
+            assert_eq!(got, result, "{}", case["name"]);
+        }
     }
 }

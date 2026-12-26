@@ -2,19 +2,9 @@
 
 This repository carries patched copies of the following third-party packages. Each entry names the upstream release and its checksum, why the patch exists, the files it touches, and when to remove it.
 
-## arti-client 0.49.0
-
-`arti-client/` is `arti-client-0.49.0.crate` from crates.io (SHA-256 `47b3624d7bee91f821b04fe5412f561671e5500677781d3f070a2fa101a128b0`), unpacked unchanged apart from the files listed in this entry. The published crate carries no license files; its `Cargo.toml` declares `MIT OR Apache-2.0`. The root `Cargo.toml` points `arti-client` at this directory through `[patch.crates-io]`.
-
-**Purpose.** When a Tor consensus lists a protocol this release lacks as required for clients, upstream's protocol-recommendation monitor calls `std::process::exit(1)` ([tpo/core/arti#1932](https://gitlab.torproject.org/tpo/core/arti/-/issues/1932)). A library embedded in a wallet must not end its host process. The patch records the error in the client instead. Every later bootstrap or connection attempt on that client, its isolated clients included, fails with it (`ErrorKind::SoftwareDeprecated`), and `anon-rpc` turns that into a terminal `unsupported` failure for each worker on the client. The patch adds no public API, so `anon-rpc` builds unchanged against upstream.
-
-**Files touched.** `src/client.rs`.
-
-**Removal.** Delete this directory, this entry and the `[patch.crates-io]` entry after an arti-client release handles this condition without exiting the process.
-
 ## @kpstreams/webrtc-client 0.2.1
 
-`impl/browser-harness/src/host/kps-client/` holds `src/connection.ts`, `src/open-stream.ts` and `src/index.ts` from `kpstreams-webrtc-client-0.2.1.tgz` on npm (SHA-256 `c1fa6a30b79aa4ad1cd0703f24e7f86fbc6d61f420352af01b61adb6f76a7c80`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles this copy into `dist/host.js` and depends on `@kpstreams/core` directly, so its consumers run the patched client.
+`impl/browser-harness/src/host/kps-client/` holds `src/connection.ts`, `src/open-stream.ts` and `src/index.ts` from `kpstreams-webrtc-client-0.2.1.tgz` on npm (SHA-256 `c1fa6a30b79aa4ad1cd0703f24e7f86fbc6d61f420352af01b61adb6f76a7c80`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles this copy into `dist/host.js` with the copy of `@kpstreams/core` below, so its consumers run the patched client and install no KPS package.
 
 **Purpose.** Upstream `dial` checks its signal once on entry and registers its `abort` listener only after it sets up the offer and answer. A signal fires `abort` one time, so an `abort` event during that setup goes unseen: the dial keeps its `RTCPeerConnection` open until the handshake completes or fails (up to 15 s, or 11 s in Firefox), and a harness that closes a worker mid-download leaves that connection behind. A failure in that setup also leaves the peer connection open. The patch watches the signal from the moment the peer connection exists, races each setup step against it (a step in flight on a closed peer connection need never settle), checks it before the handshake wait, and closes the peer connection on any failure.
 
@@ -22,9 +12,19 @@ This repository carries patched copies of the following third-party packages. Ea
 
 **Removal.** Delete the directory, this entry and its test (`impl/browser-harness/test/kps-client.test.ts`), and depend on `@kpstreams/webrtc-client` again, after a release handles an `abort` event during dial setup.
 
+## @kpstreams/core 0.2.1
+
+`impl/browser-harness/src/host/kps-core/` holds every file of `src/` from `kpstreams-core-0.2.1.tgz` on npm (integrity `sha512-cx82IpcAG2OoteTrUbHECIm2jc5rJ0+O8qB7cKAXdvkN5oje4aOIiF8nb7nEk+LSMISz8Zz7znrj+gzSXEBKuw==`), each under a header naming its origin, with the package's MIT `LICENSE` beside them. A `package.json` there names the package, so the harness's build lists it in `dist/THIRD-PARTY-LICENSES.md`. The harness bundles it into `dist/host.js`; the KPS client above imports it by relative path.
+
+**Purpose.** The browser harness has no runtime dependency outside the repository. The copy is unchanged: the repository maintains it from here.
+
+**Files touched.** None; each file gains only its origin header.
+
+**Removal.** None planned. To take an upstream release, replace the directory's files with that release's `src/` and update the version here and in the directory's `package.json`.
+
 ## @kpstreams/server 0.2.1
 
-`impl/third_party/kpstreams-server/` is `kpstreams-server-0.2.1.tgz` from npm (SHA-256 `6c4d06ea590950cd69866eca3a1441abf35cb62da72e610fcaa7e5bef79036a3`): its `dist/` JavaScript and type declarations without source maps, its `LICENSE` (MIT) and `README.md`, and a `package.json` made private, with its build scripts replaced by a test script. It is an `impl` workspace, so the end-to-end test's `@kpstreams/server` resolves to it. Nothing here is published.
+`impl/third_party/kpstreams-server/` is `kpstreams-server-0.2.1.tgz` from npm (SHA-256 `6c4d06ea590950cd69866eca3a1441abf35cb62da72e610fcaa7e5bef79036a3`): its `dist/` JavaScript and type declarations without source maps, its `LICENSE` (MIT) and `README.md`, and a `package.json` made private, with its build scripts replaced by a test script. It installs its dependencies from its own `bun.lock`, outside the `impl` workspaces, so the release doesn't install them, and the tests that start KPS peers import it by path. Nothing here is published.
 
 **Purpose.** Upstream has two defects that keep the end-to-end test off Firefox and off every OS except Linux:
 
@@ -33,7 +33,7 @@ This repository carries patched copies of the following third-party packages. Ea
 
 **Files touched.** `dist/stun-rewrite.js` and its declarations (added), `dist/demux.js`, `dist/demux.d.ts`, `dist/listener.js`, `dist/listener.d.ts`, `package.json`; `test/stun-rewrite.test.mjs` and `test/demux.test.mjs` (added). Each change is marked "anon-rpc-rs patch".
 
-**Removal.** Delete the directory, this entry, its entry in the `workspaces` list of the `impl/package.json` file and the negation in `.gitignore`, and depend on `@kpstreams/server` from npm again, after a release reports each client's real address in binding responses and loads QUIC only when used.
+**Removal.** Delete the directory, this entry, the negation in `.gitignore` and its lockfile in the `LOCKFILES` list of `xtask/src/audit/osv.rs`. Then import `@kpstreams/server` from npm, installed outside the `impl` workspaces. Do so after a release reports each client's real address in binding responses and loads QUIC only when used.
 
 ## @expo/cli 54.0.28
 

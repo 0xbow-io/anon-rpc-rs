@@ -1,0 +1,3 @@
+/bench/target
+/fuzz/target
+/crates/*/target

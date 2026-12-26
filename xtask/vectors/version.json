@@ -1,0 +1,111 @@
+{
+  "rewrite": [
+    {
+      "name": "a bun.lock moves only the workspace packages' versions",
+      "path": "bun.lock",
+      "input": "{\n  \"name\": \"@0xbow/anon-rpc-rs-react-native\",\n  \"version\": \"0.1.0\",\n  \"packages\": {\n    \"\": {\n      \"name\": \"@0xbow/anon-rpc-rs-react-native\",\n      \"version\": \"0.1.0\",\n      \"dependencies\": {\n        \"@0xbow/anon-rpc-rs-browser-harness\": \"file:../../impl/browser-harness\"\n      }\n    },\n    \"../../impl/browser-harness\": {\n      \"name\": \"@0xbow/anon-rpc-rs-browser-harness\",\n      \"version\": \"0.1.0\",\n      \"dependencies\": {\n        \"@kpstreams/webrtc-client\": \"^0.2.1\"\n      }\n    },\n    \"node_modules/@kpstreams/webrtc-client\": {\n      \"version\": \"0.2.1\"\n    }\n  }\n}\n",
+      "version": "1.2.3",
+      "output": "{\n  \"name\": \"@0xbow/anon-rpc-rs-react-native\",\n  \"version\": \"1.2.3\",\n  \"packages\": {\n    \"\": {\n      \"name\": \"@0xbow/anon-rpc-rs-react-native\",\n      \"version\": \"1.2.3\",\n      \"dependencies\": {\n        \"@0xbow/anon-rpc-rs-browser-harness\": \"file:../../impl/browser-harness\"\n      }\n    },\n    \"../../impl/browser-harness\": {\n      \"name\": \"@0xbow/anon-rpc-rs-browser-harness\",\n      \"version\": \"1.2.3\",\n      \"dependencies\": {\n        \"@kpstreams/webrtc-client\": \"^0.2.1\"\n      }\n    },\n    \"node_modules/@kpstreams/webrtc-client\": {\n      \"version\": \"0.2.1\"\n    }\n  }\n}\n"
+    },
+    {
+      "name": "an exact dependency on a harness moves",
+      "path": "package.json",
+      "input": "{\n  \"name\": \"@0xbow/anon-rpc-rs-browser-extension-harness\",\n  \"version\": \"0.1.0\",\n  \"dependencies\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"0.1.0\"\n  }\n}\n",
+      "version": "1.2.3",
+      "output": "{\n  \"name\": \"@0xbow/anon-rpc-rs-browser-extension-harness\",\n  \"version\": \"1.2.3\",\n  \"dependencies\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"1.2.3\"\n  }\n}\n"
+    },
+    {
+      "name": "a range on a harness names no release",
+      "path": "package.json",
+      "input": "{\n  \"name\": \"anon-rpc-site\",\n  \"version\": \"0.0.0\",\n  \"dependencies\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"*\"\n  }\n}\n",
+      "version": "1.2.3",
+      "output": null
+    },
+    {
+      "name": "the platform packages and the dependencies on them move",
+      "path": "package.json",
+      "input": "{\n  \"name\": \"@0xbow/anon-rpc-rs-node\",\n  \"version\": \"0.1.0\",\n  \"optionalDependencies\": {\n    \"@0xbow/anon-rpc-rs-node-darwin-arm64\": \"0.1.0\",\n    \"@0xbow/anon-rpc-rs-node-win32-x64-msvc\": \"0.1.0\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"^5.6.0\"\n  }\n}\n",
+      "version": "1.2.3",
+      "output": "{\n  \"name\": \"@0xbow/anon-rpc-rs-node\",\n  \"version\": \"1.2.3\",\n  \"optionalDependencies\": {\n    \"@0xbow/anon-rpc-rs-node-darwin-arm64\": \"1.2.3\",\n    \"@0xbow/anon-rpc-rs-node-win32-x64-msvc\": \"1.2.3\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"^5.6.0\"\n  }\n}\n"
+    },
+    {
+      "name": "a platform package moves",
+      "path": "package.json",
+      "input": "{\n  \"name\": \"@0xbow/anon-rpc-rs-node-linux-x64-gnu\",\n  \"version\": \"0.1.0\",\n  \"os\": [\"linux\"]\n}\n",
+      "version": "1.2.3",
+      "output": "{\n  \"name\": \"@0xbow/anon-rpc-rs-node-linux-x64-gnu\",\n  \"version\": \"1.2.3\",\n  \"os\": [\"linux\"]\n}\n"
+    },
+    {
+      "name": "a pubspec moves",
+      "path": "pubspec.yaml",
+      "input": "name: anon_rpc_rs\nversion: 0.1.0\nenvironment:\n  sdk: ^3.13.0\n",
+      "version": "1.2.3",
+      "output": "name: anon_rpc_rs\nversion: 1.2.3\nenvironment:\n  sdk: ^3.13.0\n"
+    },
+    {
+      "name": "a pubspec lockfile moves only the package's own entry",
+      "path": "pubspec.lock",
+      "input": "packages:\n  anon_rpc_rs:\n    source: path\n    version: \"0.1.0\"\n  args:\n    source: hosted\n    version: \"2.7.0\"\n",
+      "version": "1.2.3",
+      "output": "packages:\n  anon_rpc_rs:\n    source: path\n    version: \"1.2.3\"\n  args:\n    source: hosted\n    version: \"2.7.0\"\n"
+    },
+    {
+      "name": "a podspec moves",
+      "path": "AnonRpc.podspec",
+      "input": "Pod::Spec.new do |s|\n  s.version = \"0.1.0\"\n  s.swift_version = \"6.0\"\nend\n",
+      "version": "1.2.3",
+      "output": "Pod::Spec.new do |s|\n  s.version = \"1.2.3\"\n  s.swift_version = \"6.0\"\nend\n"
+    },
+    {
+      "name": "a manifest without a version is an error",
+      "path": "pubspec.yaml",
+      "input": "name: anon_rpc_rs\n",
+      "version": "1.2.3",
+      "output": null
+    },
+    {
+      "name": "a side workspace's manifest moves only its package version",
+      "path": "crates/anon-rpc-alloy/Cargo.toml",
+      "input": "[package]\nname = \"anon-rpc-alloy\"\nversion = \"0.1.0\"\n\n[dependencies]\nanon-rpc = { path = \"../anon-rpc\", version = \"0.1.0\" }\nserde_json = \"1\"\n\n[workspace]\n",
+      "version": "1.2.3",
+      "output": "[package]\nname = \"anon-rpc-alloy\"\nversion = \"1.2.3\"\n\n[dependencies]\nanon-rpc = { path = \"../anon-rpc\", version = \"0.1.0\" }\nserde_json = \"1\"\n\n[workspace]\n"
+    },
+    {
+      "name": "a side workspace's lockfile moves only the release crates",
+      "path": "crates/anon-rpc-alloy/Cargo.lock",
+      "input": "version = 4\n\n[[package]]\nname = \"anon-rpc\"\nversion = \"0.1.0\"\ndependencies = [\n \"http1\",\n]\n\n[[package]]\nname = \"anon-rpc-alloy\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"http1\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"serde_json\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+      "version": "1.2.3",
+      "output": "version = 4\n\n[[package]]\nname = \"anon-rpc\"\nversion = \"1.2.3\"\ndependencies = [\n \"http1\",\n]\n\n[[package]]\nname = \"anon-rpc-alloy\"\nversion = \"1.2.3\"\n\n[[package]]\nname = \"http1\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"serde_json\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+    },
+    {
+      "name": "a lockfile without a release crate is an error",
+      "path": "libs/json/fuzz/Cargo.lock",
+      "input": "version = 4\n\n[[package]]\nname = \"json-fuzz\"\nversion = \"0.0.0\"\n",
+      "version": "1.2.3",
+      "output": null
+    },
+    {
+      "name": "a document's release references move and nothing else",
+      "path": "README.md",
+      "doc": true,
+      "input": "Requires Node 24.21.0 and glibc 2.28.\n\n```sh\ngh release download v0.3.9 --repo 0xbow-io/anon-rpc-rs --pattern 'anon-rpc-rs-specifier-0.3.9-x86_64-pc-windows-msvc.zip'\ngh release download v0.3.9-rc.2 --repo 0xbow-io/anon-rpc-rs --pattern '0xbow-anon-rpc-rs-node-darwin-arm64-0.3.9-rc.2.tgz'\n```\n\nanon-rpc = { git = \"https://github.com/0xbow-io/anon-rpc-rs\", tag = \"v0.3.9\" }\n    implementation(\"io.0xbow:anon-rpc-rs:0.3.9\")\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"^0.3.9\", \"anon-rpc-rs-flutter-0.3.9.1\"\n",
+      "version": "1.2.3-alpha.1",
+      "output": "Requires Node 24.21.0 and glibc 2.28.\n\n```sh\ngh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern 'anon-rpc-rs-specifier-1.2.3-alpha.1-x86_64-pc-windows-msvc.zip'\ngh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern '0xbow-anon-rpc-rs-node-darwin-arm64-1.2.3-alpha.1.tgz'\n```\n\nanon-rpc = { git = \"https://github.com/0xbow-io/anon-rpc-rs\", tag = \"v1.2.3-alpha.1\" }\n    implementation(\"io.0xbow:anon-rpc-rs:1.2.3-alpha.1\")\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"^0.3.9\", \"anon-rpc-rs-flutter-0.3.9.1\"\n"
+    },
+    {
+      "name": "a crate manifest moves its release dependencies' versions and leaves the rest",
+      "path": "crates/anon-rpc/Cargo.toml",
+      "input": "[package]\nname = \"anon-rpc\"\nversion.workspace = true\n\n[dependencies]\nanon-rpc-tor-native = { path = \"../anon-rpc-tor-native\", version = \"0.4.0-beta.4\", optional = true }\nchannel = { path = \"../../libs/channel/crates/channel\", version = \"0.1.0-alpha.0\" }\n\n[dev-dependencies]\nanon-rpc-tor = { path = \"../anon-rpc-tor\" }\n",
+      "version": "1.2.3",
+      "output": "[package]\nname = \"anon-rpc\"\nversion.workspace = true\n\n[dependencies]\nanon-rpc-tor-native = { path = \"../anon-rpc-tor-native\", version = \"1.2.3\", optional = true }\nchannel = { path = \"../../libs/channel/crates/channel\", version = \"0.1.0-alpha.0\" }\n\n[dev-dependencies]\nanon-rpc-tor = { path = \"../anon-rpc-tor\" }\n"
+    },
+    {
+      "name": "a document that names no release is an error",
+      "path": "README.md",
+      "doc": true,
+      "input": "Node 24.21.0\n",
+      "version": "1.2.3",
+      "output": null
+    }
+  ]
+}

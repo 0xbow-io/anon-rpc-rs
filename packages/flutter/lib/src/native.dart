@@ -8,24 +8,22 @@ import 'package:ffi/ffi.dart';
 import 'bindings.g.dart';
 import 'error.dart';
 import 'error_code.g.dart';
+import 'functions.g.dart';
 import 'wire.g.dart';
 
 /// Throws when the linked library is not the one these bindings were
 /// generated for, before any handle is made: every call would otherwise
 /// cross a mismatched ABI.
-void requireMatchingLibrary() {
-  if (!_libraryMatches) {
-    throw StateError('the anon-rpc native library does not match this package; rebuild it');
-  }
-}
+void requireMatchingLibrary() => abi;
 
-final bool _libraryMatches = anon_rpc_abi_version() == ANON_RPC_ABI_VERSION;
+/// The library's exports, bound on first use.
+final Exports abi = bindExports();
 
 /// The bytes of a buffer the library returned, which this frees.
 Uint8List take(AnonRpcBuffer buffer) {
   if (buffer.ptr == nullptr) return Uint8List(0);
   final bytes = Uint8List.fromList(buffer.ptr.asTypedList(buffer.len));
-  anon_rpc_buffer_free(buffer);
+  abi.anon_rpc_buffer_free(buffer);
   return bytes;
 }
 
@@ -98,30 +96,159 @@ Future<Uint8List> runOperation(int Function(Pointer<Uint64>) start) {
   }
 }
 
-/// Waits for [operation]'s JSON result on an isolate of its own, then frees
+/// Waits for [operation]'s JSON result on the completion queue, then frees
 /// the operation.
 Future<Uint8List> finishOperation(int operation) async {
   try {
-    final (status, json) = await Isolate.run(() => _wait(operation));
+    await completions.ready((queue, token, error) => abi.anon_rpc_operation_notify(operation, queue, token, error));
+    final (status, json) = _wait(operation);
     check(status, json);
     return json;
   } finally {
-    anon_rpc_operation_free(operation);
+    abi.anon_rpc_operation_free(operation);
   }
 }
 
 (int, Uint8List) _wait(int operation) {
   final json = calloc<AnonRpcBuffer>();
   try {
-    final status = anon_rpc_operation_wait(operation, json);
+    final status = abi.anon_rpc_operation_wait(operation, json);
     return (status, take(json.ref));
   } finally {
     calloc.free(json);
   }
 }
 
-/// The blocking reads or writes of one body, run one at a time on an
-/// isolate that lasts as long as the body, into one native buffer.
+/// The completion queue of this isolate. One helper isolate waits on it
+/// for every pending operation and body read, and ends [_lingerMs] after
+/// the last one finishes, when the queue is freed.
+final completions = Completions._();
+
+class Completions {
+  Completions._();
+
+  /// How long the helper stays after the last wait finishes.
+  static const _lingerMs = 1000;
+
+  int? _queue;
+  int _nextToken = 0;
+  final _waiting = <int, Completer<void>>{};
+  Timer? _linger;
+
+  /// Calls [notify] with the queue, a new token and an error buffer, and
+  /// completes when the library posts the token. A notify that fails throws
+  /// its failure and posts nothing.
+  Future<void> ready(int Function(int queue, int token, Pointer<AnonRpcBuffer> error) notify) {
+    _linger?.cancel();
+    _linger = null;
+    final queue = _queue ?? _start();
+    final token = _nextToken++;
+    final ready = Completer<void>();
+    _waiting[token] = ready;
+    try {
+      checked((error) => notify(queue, token, error));
+    } catch (_) {
+      _waiting.remove(token);
+      _idle();
+      rethrow;
+    }
+    return ready.future;
+  }
+
+  int _start() {
+    final out = calloc<Uint64>();
+    final int queue;
+    try {
+      checked((error) => abi.anon_rpc_queue_new(out, error));
+      queue = out.value;
+    } finally {
+      calloc.free(out);
+    }
+    _queue = queue;
+    final replies = ReceivePort();
+    replies.listen((message) {
+      switch (message) {
+        case final Uint64List tokens:
+          for (final token in tokens) {
+            _waiting.remove(token)?.complete();
+          }
+          _idle();
+        case (final int status, final Uint8List error):
+          replies.close();
+          if (_queue == queue) {
+            _queue = null;
+            abi.anon_rpc_queue_free(queue);
+            _failAll(status, error);
+          }
+        default:
+          replies.close();
+      }
+    });
+    Isolate.spawn(_serveQueue, (queue, replies.sendPort)).catchError((Object error) {
+      replies.close();
+      if (_queue == queue) {
+        _queue = null;
+        abi.anon_rpc_queue_free(queue);
+        _failAll(ANON_RPC_STATUS_INTERNAL_ERROR, Uint8List(0));
+      }
+      return Isolate.current;
+    });
+    return queue;
+  }
+
+  void _failAll(int status, Uint8List error) {
+    final failed = _waiting.values.toList();
+    _waiting.clear();
+    for (final waiter in failed) {
+      try {
+        check(status == ANON_RPC_STATUS_OK ? ANON_RPC_STATUS_INTERNAL_ERROR : status, error);
+      } catch (failure, stack) {
+        waiter.completeError(failure, stack);
+      }
+    }
+  }
+
+  /// Frees the queue [_lingerMs] after the last wait finishes, which ends
+  /// the helper's wait.
+  void _idle() {
+    if (_waiting.isNotEmpty || _queue == null || _linger != null) return;
+    _linger = Timer(const Duration(milliseconds: _lingerMs), () {
+      _linger = null;
+      final queue = _queue;
+      if (_waiting.isNotEmpty || queue == null) return;
+      _queue = null;
+      abi.anon_rpc_queue_free(queue);
+    });
+  }
+}
+
+/// The helper isolate's loop: waits on [queue] without a timeout and sends
+/// each batch of tokens, until the queue is closed or freed.
+void _serveQueue((int, SendPort) start) {
+  final (queue, replies) = start;
+  const batchMax = 64;
+  const forever = 0xFFFFFFFF;
+  final tokens = malloc<Uint64>(batchMax);
+  final count = calloc<Size>();
+  final error = calloc<AnonRpcBuffer>();
+  try {
+    for (;;) {
+      final status = abi.anon_rpc_queue_wait(queue, tokens, batchMax, forever, count, error);
+      if (status != ANON_RPC_STATUS_OK) {
+        replies.send((status, take(error.ref)));
+        return;
+      }
+      replies.send(Uint64List.fromList(tokens.asTypedList(count.value)));
+    }
+  } finally {
+    malloc.free(tokens);
+    calloc.free(count);
+    calloc.free(error);
+  }
+}
+
+/// The blocking writes of one request body, run one at a time on an
+/// isolate that lasts as long as the body.
 class BodyIsolate {
   BodyIsolate._(this._requests, this._replies);
 
@@ -147,13 +274,6 @@ class BodyIsolate {
     return _replies.current;
   }
 
-  /// Waits until bytes of [body] arrive; an empty list marks the end.
-  Future<Uint8List> read(int body) async {
-    final (status, bytes, error) = await _ask(body) as (int, TransferableTypedData, Uint8List);
-    check(status, error);
-    return bytes.materialize().asUint8List();
-  }
-
   /// Waits until the request body [requestBody] takes [data].
   Future<void> write(int requestBody, List<int> data) async {
     final bytes = TransferableTypedData.fromList([data is Uint8List ? data : Uint8List.fromList(data)]);
@@ -169,9 +289,6 @@ class BodyIsolate {
 }
 
 void _serve(SendPort replies) {
-  const capacity = 64 * 1024;
-  final buffer = malloc<Uint8>(capacity);
-  final count = calloc<Size>();
   final error = calloc<AnonRpcBuffer>();
   final requests = ReceivePort();
   replies.send(requests.sendPort);
@@ -181,21 +298,57 @@ void _serve(SendPort replies) {
       ..ptr = nullptr
       ..len = 0;
     switch (message) {
-      case final int body:
-        final status = anon_rpc_body_read(body, buffer, capacity, count, error);
-        final bytes = TransferableTypedData.fromList([buffer.asTypedList(count.value)]);
-        replies.send((status, bytes, take(error.ref)));
       case (final int requestBody, final TransferableTypedData data):
         final status = withBytes(
           data.materialize().asUint8List(),
-          (pointer, length) => anon_rpc_request_body_write(requestBody, pointer, length, error),
+          (pointer, length) => abi.anon_rpc_request_body_write(requestBody, pointer, length, error),
         );
         replies.send((status, take(error.ref)));
       default:
         requests.close();
-        malloc.free(buffer);
-        calloc.free(count);
         calloc.free(error);
     }
   });
+}
+
+/// The reads of one response body, into one native buffer, each after the
+/// completion queue says it will not block.
+class BodyReader {
+  BodyReader(this._body);
+
+  static const _capacity = 64 * 1024;
+
+  final int _body;
+  final _buffer = malloc<Uint8>(_capacity);
+  final _count = calloc<Size>();
+
+  /// Waits until bytes of the body arrive; an empty list marks the end.
+  /// Bytes already in hand return without a trip through the queue.
+  Future<Uint8List> read() async {
+    final ready = calloc<Uint32>();
+    final inHand = calloc<AnonRpcBuffer>();
+    try {
+      final status = abi.anon_rpc_body_try_read(_body, _buffer, _capacity, _count, ready, inHand);
+      check(status, take(inHand.ref));
+      if (ready.value == 1) return Uint8List.fromList(_buffer.asTypedList(_count.value));
+    } finally {
+      calloc.free(ready);
+      calloc.free(inHand);
+    }
+    await completions.ready((queue, token, error) => abi.anon_rpc_body_notify(_body, queue, token, error));
+    final error = calloc<AnonRpcBuffer>();
+    try {
+      final status = abi.anon_rpc_body_read(_body, _buffer, _capacity, _count, error);
+      check(status, take(error.ref));
+      return Uint8List.fromList(_buffer.asTypedList(_count.value));
+    } finally {
+      calloc.free(error);
+    }
+  }
+
+  /// Frees the buffer.
+  void close() {
+    malloc.free(_buffer);
+    calloc.free(_count);
+  }
 }

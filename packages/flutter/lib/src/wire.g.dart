@@ -196,7 +196,7 @@ class TorInit {
   };
 }
 
-/// The configuration of `anon_rpc_worker_from_bundle`.
+/// The settings of a worker started from bundle bytes, which only a browser lane runs.
 class WorkerSettings {
   const WorkerSettings({this.config = absent, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
@@ -231,7 +231,7 @@ class WorkerSettings {
   };
 }
 
-/// The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.
+/// The configuration of a worker that reads its specifier contract, which only a browser lane runs.
 class SpecifierInit {
   const SpecifierInit({required this.address, this.config = absent, this.specifierChainId, this.expectedWorkerHash, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
 
@@ -284,25 +284,31 @@ class SpecifierInit {
 }
 
 /// How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes
-/// it.
+/// it. A `direct` of false names no start.
 class WorkerStart {
-  const WorkerStart({this.tor, this.specifier, this.bundle});
+  const WorkerStart({this.tor, this.specifier, this.bundle, this.direct});
 
   /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
   final TorInit? tor;
 
-  /// Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading through one provider.
+  /// Start each worker from its specifier contract, every one reading through one provider. A native build refuses it
+  /// with `unsupported`.
   final SpecifierInit? specifier;
 
-  /// Start each worker from the bundle bytes passed beside this document, as `anon_rpc_worker_from_bundle`.
+  /// Start each worker from bundle bytes. A native build refuses it with `unsupported`.
   final WorkerSettings? bundle;
 
+  /// When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every call goes straight
+  /// from this device.
+  final bool? direct;
+
   factory WorkerStart.fromJson(Object? json) {
-    final o = _object(json, 'WorkerStart', const {'tor', 'specifier', 'bundle'});
+    final o = _object(json, 'WorkerStart', const {'tor', 'specifier', 'bundle', 'direct'});
     return WorkerStart(
       tor: o['tor'] == null ? null : TorInit.fromJson(o['tor']),
       specifier: o['specifier'] == null ? null : SpecifierInit.fromJson(o['specifier']),
       bundle: o['bundle'] == null ? null : WorkerSettings.fromJson(o['bundle']),
+      direct: o['direct'] == null ? null : _bool(o['direct'], 'WorkerStart'),
     );
   }
 
@@ -310,6 +316,7 @@ class WorkerStart {
     if (tor case final tor?) 'tor': tor.toJson(),
     if (specifier case final specifier?) 'specifier': specifier.toJson(),
     if (bundle case final bundle?) 'bundle': bundle.toJson(),
+    'direct': ?direct,
   };
 }
 
@@ -500,31 +507,43 @@ class ResponseHead {
 
 /// A whole request, as the React Native module hands it over from JavaScript.
 class BufferedRequest {
-  const BufferedRequest({required this.head, this.body});
+  const BufferedRequest({required this.head, this.body, this.text, this.textResponse});
 
   /// The request without its body.
   final RequestHead head;
 
-  /// The whole body, in base64; none when absent.
+  /// The whole body, in base64; none when absent or when `text` holds it.
   final String? body;
 
+  /// The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body` holds it. A request
+  /// can't carry both.
+  final String? text;
+
+  /// When true, a response body that is valid UTF-8 comes back in `text`, and any other body in `body`; false when
+  /// absent.
+  final bool? textResponse;
+
   factory BufferedRequest.fromJson(Object? json) {
-    final o = _object(json, 'BufferedRequest', const {'head', 'body'});
+    final o = _object(json, 'BufferedRequest', const {'head', 'body', 'text', 'text_response'});
     return BufferedRequest(
       head: RequestHead.fromJson(_required(o, 'head', 'BufferedRequest')),
       body: o['body'] == null ? null : _string(o['body'], 'BufferedRequest'),
+      text: o['text'] == null ? null : _string(o['text'], 'BufferedRequest'),
+      textResponse: o['text_response'] == null ? null : _bool(o['text_response'], 'BufferedRequest'),
     );
   }
 
   Object? toJson() => {
     'head': head.toJson(),
     'body': ?body,
+    'text': ?text,
+    'text_response': ?textResponse,
   };
 }
 
 /// A whole response, as the React Native module hands it to JavaScript.
 class BufferedResponse {
-  const BufferedResponse({required this.status, required this.headers, required this.url, required this.body});
+  const BufferedResponse({required this.status, required this.headers, required this.url, required this.body, this.text});
 
   /// The response status.
   final int status;
@@ -535,16 +554,20 @@ class BufferedResponse {
   /// The URL the response came from, after any followed redirects; the request's URL when none was followed.
   final String url;
 
-  /// The whole body, in base64.
+  /// The whole body, in base64; empty when `text` holds it.
   final String body;
 
+  /// The whole body as a string, when the request set `text_response` and the body is valid UTF-8; none otherwise.
+  final String? text;
+
   factory BufferedResponse.fromJson(Object? json) {
-    final o = _object(json, 'BufferedResponse', const {'status', 'headers', 'url', 'body'});
+    final o = _object(json, 'BufferedResponse', const {'status', 'headers', 'url', 'body', 'text'});
     return BufferedResponse(
       status: _integer(_required(o, 'status', 'BufferedResponse'), 'BufferedResponse', 0xffff),
       headers: _pairs(_required(o, 'headers', 'BufferedResponse'), 'BufferedResponse'),
       url: _string(_required(o, 'url', 'BufferedResponse'), 'BufferedResponse'),
       body: _string(_required(o, 'body', 'BufferedResponse'), 'BufferedResponse'),
+      text: o['text'] == null ? null : _string(o['text'], 'BufferedResponse'),
     );
   }
 
@@ -553,6 +576,7 @@ class BufferedResponse {
     'headers': [for (final (name, value) in headers) [name, value]],
     'url': url,
     'body': body,
+    'text': ?text,
   };
 }
 
@@ -618,7 +642,7 @@ final class ProviderResponseError extends ProviderResponse {
   Object? toJson() => {'error': value};
 }
 
-/// The configuration of `anon_rpc_http_provider_new`.
+/// The configuration of an RPC provider that posts JSON-RPC to a URL.
 class HttpProviderInit {
   const HttpProviderInit({required this.url});
 
@@ -637,8 +661,7 @@ class HttpProviderInit {
   };
 }
 
-/// One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands it to a JavaScript
-/// provider.
+/// One JSON-RPC request to an RPC provider.
 class RpcCall {
   const RpcCall({required this.method, required this.params});
 

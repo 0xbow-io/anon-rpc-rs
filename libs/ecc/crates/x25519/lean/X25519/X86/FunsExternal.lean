@@ -1,0 +1,54 @@
+/-
+The functions the x86_64 extraction leaves external, written by hand. `check.sh` fails when
+the extraction needs any other.
+
+ecc-25519's are that crate's x86_64 extraction's (`Ecc25519.X86.Funs`), bound here under the
+names the code uses, with `FieldElement::ONE` and `FieldElement::ZERO` wrapped in `ok` as the
+host's are. `carry_over_x25519_x86` fails when the extraction reaches a host function that has an x86_64
+counterpart, so none is missing. ecc-field's `dit::no_dit::Guard::set` does nothing on a
+target without DIT. Every other name, the wipes, the barrier and ct-choice's `Choice` operations
+among them, resolves, inside the namespace `x25519.x86`, to the host's definition
+(`X25519.FunsExternal`), since both extractions share the traits those definitions take
+(`X86_HOST_TYPES` in `check.sh`).
+-/
+module
+public import Aeneas
+public import X25519.X86.Types
+public import X25519.FunsExternal
+public import Ecc25519.X86.Funs
+@[expose] public section
+open Aeneas Aeneas.Std Result
+set_option linter.dupNamespace false
+
+namespace x25519.x86
+
+def ecc_25519.field.radix51.FieldElement.ONE : Result _root_.ecc_25519.x86.field.FieldElement :=
+  ok _root_.ecc_25519.x86.field.radix51.FieldElement.ONE
+
+def ecc_25519.field.radix51.FieldElement.ZERO : Result _root_.ecc_25519.x86.field.FieldElement :=
+  ok _root_.ecc_25519.x86.field.radix51.FieldElement.ZERO
+
+@[reducible] def ecc_25519.edwards.EdwardsPoint.mul_base := @_root_.ecc_25519.x86.edwards.EdwardsPoint.mul_base
+@[reducible] def ecc_25519.edwards.EdwardsPoint.to_montgomery := @_root_.ecc_25519.x86.edwards.EdwardsPoint.to_montgomery
+@[reducible] def ecc_25519.field.FieldElement.Insts.CoreCloneClone.clone := @_root_.ecc_25519.x86.field.FieldElement.Insts.CoreCloneClone.clone
+@[reducible] def ecc_25519.field.FieldElement.Insts.CoreDefaultDefault.default := @_root_.ecc_25519.x86.field.FieldElement.Insts.CoreDefaultDefault.default
+@[reducible] def ecc_25519.field.FieldElement.add_for_mul := @_root_.ecc_25519.x86.field.FieldElement.add_for_mul
+@[reducible] def ecc_25519.field.FieldElement.invert := @_root_.ecc_25519.x86.field.FieldElement.invert
+@[reducible] def ecc_25519.field.FieldElement.is_zero := @_root_.ecc_25519.x86.field.FieldElement.is_zero
+@[reducible] def ecc_25519.field.FieldElement.sub_for_mul := @_root_.ecc_25519.x86.field.FieldElement.sub_for_mul
+@[reducible] def ecc_25519.field.Sum.mul_a24 := @_root_.ecc_25519.x86.field.Sum.mul_a24
+@[reducible] def ecc_25519.field.Sum.mul_sum := @_root_.ecc_25519.x86.field.Sum.mul_sum
+@[reducible] def ecc_25519.field.Sum.square := @_root_.ecc_25519.x86.field.Sum.square
+@[reducible] def ecc_25519.field.radix51.FieldElement.from_bytes := @_root_.ecc_25519.x86.field.radix51.FieldElement.from_bytes
+@[reducible] def ecc_25519.field.radix51.FieldElement.mul := @_root_.ecc_25519.x86.field.radix51.FieldElement.mul
+@[reducible] def ecc_25519.field.radix51.FieldElement.select := @_root_.ecc_25519.x86.field.radix51.FieldElement.select
+@[reducible] def ecc_25519.field.radix51.FieldElement.swap := @_root_.ecc_25519.x86.field.radix51.FieldElement.swap
+@[reducible] def ecc_25519.field.radix51.FieldElement.to_bytes := @_root_.ecc_25519.x86.field.radix51.FieldElement.to_bytes
+@[reducible] def ecc_25519.wipe.EdwardsPoint.wipe := @_root_.ecc_25519.x86.wipe.EdwardsPoint.wipe
+@[reducible] def ecc_25519.wipe.FieldElement.wipe := @_root_.ecc_25519.x86.wipe.FieldElement.wipe
+
+@[rust_fun "ecc_field::dit::no_dit::{ecc_field::dit::no_dit::Guard}::set"]
+def ecc_field.dit.no_dit.Guard.set : Result ecc_field.dit.no_dit.Guard :=
+  ok ()
+
+end x25519.x86

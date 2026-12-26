@@ -1,0 +1,20 @@
+# Refusals the texts require past their bounds: RFC 5869 section 2.3 (L <= 255*HashLen)
+# and RFC 8017 appendix B.2.1 step 1 (maskLen <= 2^32*hLen).
+hkdf-expand hash=sha224 prk=0184078a0d901396199c1fa225a82bae31b437ba3dc043c649cc4fd2 info= len=7141 okm=error
+hkdf hash=sha224 salt=none ikm=0b0b info= len=1000000 okm=error
+mgf1 hash=sha224 seed=00 len=120259084289 mask=error
+hkdf-expand hash=sha256 prk=0184078a0d901396199c1fa225a82bae31b437ba3dc043c649cc4fd255d85bde info= len=8161 okm=error
+hkdf hash=sha256 salt=none ikm=0b0b info= len=1000000 okm=error
+mgf1 hash=sha256 seed=00 len=137438953473 mask=error
+hkdf-expand hash=sha384 prk=0184078a0d901396199c1fa225a82bae31b437ba3dc043c649cc4fd255d85bde61e467ea6df073f679fc7f0285088b0e info= len=12241 okm=error
+hkdf hash=sha384 salt=none ikm=0b0b info= len=1000000 okm=error
+mgf1 hash=sha384 seed=00 len=206158430209 mask=error
+hkdf-expand hash=sha512 prk=0184078a0d901396199c1fa225a82bae31b437ba3dc043c649cc4fd255d85bde61e467ea6df073f679fc7f0285088b0e9114971a9d20a326a92caf32b538bb3e info= len=16321 okm=error
+hkdf hash=sha512 salt=none ikm=0b0b info= len=1000000 okm=error
+mgf1 hash=sha512 seed=00 len=274877906945 mask=error
+hkdf-expand hash=sha512-224 prk=0184078a0d901396199c1fa225a82bae31b437ba3dc043c649cc4fd2 info= len=7141 okm=error
+hkdf hash=sha512-224 salt=none ikm=0b0b info= len=1000000 okm=error
+mgf1 hash=sha512-224 seed=00 len=120259084289 mask=error
+hkdf-expand hash=sha512-256 prk=0184078a0d901396199c1fa225a82bae31b437ba3dc043c649cc4fd255d85bde info= len=8161 okm=error
+hkdf hash=sha512-256 salt=none ikm=0b0b info= len=1000000 okm=error
+mgf1 hash=sha512-256 seed=00 len=137438953473 mask=error

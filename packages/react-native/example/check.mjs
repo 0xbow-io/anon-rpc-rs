@@ -8,7 +8,7 @@
 //
 // Run it from the directory of the app under test: this example, or
 // example-legacy, which runs the same cases on the legacy architecture.
-// Serves the guest bundle and the local endpoints on port 8765, starts that
+// Serves the fixtures and the local endpoints on port 8765, starts that
 // app's Metro for the debug build, installs the app fresh, launches it, and
 // waits for its report.
 
@@ -20,11 +20,25 @@ const [platform, app, device] = process.argv.slice(2);
 const live = process.env.ANON_RPC_LIVE === "1";
 const bundleId = "anonrpc.example";
 const fixture = (name) => readFileSync(new URL(`../../../crates/anon-rpc/src/tests/fixtures/${name}`, import.meta.url));
-const fixtures = Object.fromEntries(
-  ["streaming-worker.js", "passthrough-worker.js", "header-echo-worker.js", "header-cases.json", "manifest.json"].map(
-    (name) => [`/${name}`, fixture(name)],
-  ),
-);
+const fixtures = Object.fromEntries(["header-cases.json"].map((name) => [`/${name}`, fixture(name)]));
+
+/**
+ * Answers with the header fields the request carried, as a JSON body, minus
+ * `host` and `x-respond`, and with the response fields `x-respond` holds.
+ */
+function echo(request, response) {
+  const pairs = [];
+  for (let index = 0; index + 1 < request.rawHeaders.length; index += 2) {
+    pairs.push([request.rawHeaders[index].toLowerCase(), request.rawHeaders[index + 1]]);
+  }
+  const respond = pairs.find(([name]) => name === "x-respond");
+  const body = JSON.stringify(pairs.filter(([name]) => name !== "host" && name !== "x-respond"));
+  response.sendDate = false;
+  response.shouldKeepAlive = false;
+  const fields = respond ? JSON.parse(respond[1]) : [];
+  response.writeHead(200, [...fields, ["content-length", String(Buffer.byteLength(body))]].flat());
+  response.end(body);
+}
 
 /** Requests to /hold/<name> that are never answered, by name. */
 const holds = new Map();
@@ -62,6 +76,8 @@ const server = createServer((request, response) => {
   switch (request.url) {
     case "/hello":
       return response.end("hello");
+    case "/echo":
+      return echo(request, response);
     case "/live":
       return response.end(live ? "1" : "0");
     case "/report": {

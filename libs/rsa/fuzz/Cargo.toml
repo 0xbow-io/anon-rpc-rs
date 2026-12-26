@@ -1,0 +1,57 @@
+[package]
+name = "rsa-verify-fuzz"
+version = "0.0.0"
+description = "A libFuzzer target comparing rsa-verify with aws-lc-rs, the SDK's TLS verifier, and RustCrypto's rsa."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+# The comparisons with the oracles. The test-tier replay builds without them and checks the
+# committed digests of the first-party verdicts alone; the release replay and the fuzz runs keep
+# them. RustCrypto's RSA stays: it makes the keys and signs every input.
+[features]
+default = ["oracle"]
+oracle = ["dep:aws-lc-rs"]
+
+[dependencies]
+rsa-verify = { path = "../crates/rsa-verify" }
+libfuzzer-sys = "0.4"
+# The oracles: the verifier rustls uses in the SDK, and RustCrypto's RSA, which also signs.
+aws-lc-rs = { version = "=1.19.0", optional = true }
+# For a private exponent past RustCrypto's exponent limit, which `rsa` won't build.
+num-bigint-dig = "0.8.6"
+rsa = { version = "=0.10.0", default-features = false, features = ["std", "hazmat", "pkcs1v15"] }
+sha1 = { version = "0.11", features = ["oid"] }
+sha2 = { version = "0.11", features = ["oid"] }
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false

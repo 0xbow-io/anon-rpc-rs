@@ -14,10 +14,7 @@ part of 'worker.dart';
 /// that have none, and closes a group's worker after `idleClose` with no call
 /// pending. Which traffic shares a group is yours to decide.
 ///
-/// Groups and spares take the pool's deadlines. When a start refuses the bundle hash of a specifier start, no worker starts
-/// again in any group, and every later start and later [group] fails with
-/// that error until [close]; a group whose worker is already running or
-/// starting keeps it.
+/// Groups and spares take the pool's deadlines.
 ///
 /// The constructor returns at once, and throws [ErrorCode.unsupported] for
 /// a malformed start or an invalid budget (`maxWorkers` below 1, `spare`
@@ -42,14 +39,9 @@ class WorkerPool {
     );
     _check(ANON_RPC_INIT_POOL, init(start._document()).toJson());
     _handle = () async {
-      final wire = init(await start._rooted()).toJson();
-      final (handle, provider) = _create(start._bundle, wire, anon_rpc_pool_new);
+      final handle = _create(init(await start._rooted()).toJson(), anon_rpc_pool_new);
       _pools.attach(this, handle);
-      if (provider != 0) {
-        _providers.attach(this, provider);
-        if (start._rpcProvider case final rpcProvider?) unawaited(serve(rpcProvider, provider));
-      }
-      if (_closed) anon_rpc_pool_close(handle);
+      if (_closed) abi.anon_rpc_pool_close(handle);
       return handle;
     }();
     _handle.ignore();
@@ -76,6 +68,3 @@ class WorkerPool {
     _handle.then(anon_rpc_pool_close, onError: (_) => 0);
   }
 }
-
-/// Create a replacing worker or a pool from [bundle] and [init] with
-/// [create], returning its handle and its provider handle or 0.

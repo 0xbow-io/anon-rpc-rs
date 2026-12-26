@@ -1,6 +1,6 @@
 {
   "name": "@0xbow/anon-rpc-rs-node-darwin-arm64",
-  "version": "0.4.0-beta.3",
+  "version": "0.5.0-beta.1",
   "cpu": [
     "arm64"
   ],
@@ -9,7 +9,7 @@
     "anon-rpc-node.darwin-arm64.node",
     "THIRD-PARTY-LICENSES.md"
   ],
-  "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
+  "description": "anon-rpc for Node: native Tor behind a standard fetch.",
   "license": "MIT",
   "engines": {
     "node": ">=22.13"

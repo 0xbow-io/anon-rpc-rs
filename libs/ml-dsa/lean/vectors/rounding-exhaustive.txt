@@ -1,0 +1,10 @@
+# Fingerprints over every r in [0, q) of the reference implementation's
+# rounding.c (see generate.py): acc = (acc * 1000003 + v(r)) mod (2^61 - 1),
+# from acc = 0, where
+# decompose: v = (r1 + 64) * 2^24 + (r0 + 2^23); usehint1: v = UseHint(1, r);
+# power2round: v = r1 * 2^24 + (r0 + 2^23). Fields: function gamma2 fingerprint
+decompose 88 521956332475555762
+usehint1 88 1559394607905794249
+decompose 32 489924853149519321
+usehint1 32 1633732373236814194
+power2round - 154945579688264353

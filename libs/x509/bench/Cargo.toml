@@ -1,0 +1,55 @@
+[package]
+name = "x509-verify-bench"
+version = "0.0.0"
+description = "Counts the instructions, cycles, heap and size of x509-verify's server verification against rustls-webpki."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "ops"
+path = "src/main.rs"
+
+[[bin]]
+name = "measure"
+path = "src/bin/measure.rs"
+
+[[bin]]
+name = "size-ours"
+path = "src/bin/size_ours.rs"
+
+[[bin]]
+name = "size-webpki"
+path = "src/bin/size_webpki.rs"
+
+[dependencies]
+# The hex codec.
+ct-hex = { path = "../../ct/crates/hex" }
+rustls-pki-types = { version = "1.16.0", default-features = false, features = ["alloc"] }
+webpki = { package = "rustls-webpki", version = "0.103.17", default-features = false, features = ["alloc", "aws-lc-rs"] }
+x509-verify = { path = "../crates/x509-verify" }
+x509-verify-rustls = { path = "../crates/x509-verify-rustls" }
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+debug = "line-tables-only"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

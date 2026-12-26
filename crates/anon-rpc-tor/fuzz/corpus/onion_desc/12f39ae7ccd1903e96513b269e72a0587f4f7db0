@@ -1,0 +1,32 @@
+desc-auth-type x25519
+desc-auth-ephemeral-key FhCQVx5ttRfAyFkc5SSlbfF7rj/43NUHNfmuuJY0Bz4=
+auth-client YKkuUpAC0yo ZnUdv3/dkHao599X3bjLhQ ftuH/aWrUc5Uszed/m5KXA
+auth-client yevdvFPGrmc hJppyAxtPyGXTIciKYioPw g3gXcby1ugAQmUDc4zbGAQ
+auth-client XIJRA713fTo CSnD1Igc6Z1I5CfbViTIJA oOT7M4fvHc+zSHrm0UoPzg
+auth-client SLOdLd24C0g jU5Hjs1iaBwNict7qKtjSg C5e/xqr2iIt3ytWzce4s6g
+auth-client udTqBjqCdCo 9dzYAxzKOXTYH0+jwpqDAA a0rwNp6ZYTY3MD4Cm5PxMA
+auth-client VZvXUo6qNq4 ZsCewONPvjWNHDp60hod2g tov0J5AjjZ4GjjSLPli43w
+auth-client Bal6DHaew2o /4Oncgw3VSZa1jcQV3nUPQ ACm2GX/JjCDLNCWFMBPTQw
+auth-client IbAMbJUTp4Y nKCGfa/prl07van1I+YgRg ZFQBHBrN8zMbvpNufkBdOw
+auth-client m0gCIulL1Uk a6857CZSjOykWvI8c7xysQ VdV3NeDZLC1MucefA7eN/A
+auth-client /k7RphuOkko wF0HmgcQ1IrRzFsxB4bAOw FuR1mT01x9FK+UL9epn40A
+auth-client /X0goAtyUXM 1m1XJI26iRGaP6p2TmhVAQ IDI2BGHrB0PyFEAk4cB97Q
+auth-client EYk/RJw2amc rd6qVAIFUBovTSCO+g569A ewCq+Fg5ZRVGFkvOG83xdw
+auth-client U4ic9PPEkjk SVHku3zszLSqF1iMig7NRw SrkDRnn3oVydzz8AWhlP8A
+auth-client e8iZZx06pgo uK1RQVgAFpuiVx0MLEhvbQ wPFyDW69Z3jYvwusf/hGMw
+auth-client ofRPkPxWXkQ 19ZtDZFxQSTZ+5VELXioPw g3gXcby1ugAQmUDc4zbGAQ
+auth-client XIJRA713fTo CSnD1Igc6Z1I5CfbViTIJA oOT7M4fvHc+zSHrm0UoPzg
+auth-client SLOdLd24C0g jU5Hjs1iaBwNict7qKtjSg C5e/xqr2iIt3ytWzce4s6g
+auth-client udTqBjqCdCo 9dzYAxzKOXTYH0+jwpqDAA a0rwNp6ZYTY3MD4Cm5PxMA
+auth-client VZvXUo6qNq4 ZsCewONPvjWNHDp60hod2g tov0J5AjjZ4GjjSLPli43w
+auth-client Bal6DHaew2o /4Oncgw3VSZa1jcQV3nUPQ ACm2GX/JjCDLNCWFMBPTQw
+auth-clieKkuUpAC0yo ZnUdv3/dkHao599X3bjLhQ ftuH/aWrUc5Uszed/m5KXA
+auth-client yevdvFPGrmc hJppyAxtPyGXTIciKYioPw g3gXcby1ugAQmUDc4zbGAQ
+auth-fclient XIJRA713fTo CSnD1Igc6Z1I5CfbViTIJA oOT7M4fvHc+zSHrm0UoPzg
+auth-client SLOdLd24z0g jU5Hjs1ikEHEDQrol 1-2 31
+pow-params 6QHfGECDM 1m1XJI26iRGaP6p2TmhVAQ IDI2BGHrB0PyFEAk4cB97Q
+auth-client EYk/RJw2amc rd6qVAIFUBovTSCO+g569A ewCq+Fg5ZRVGFkv2d+czmvN+5Q
+encrypted
+-----BEGIN MESSAGE-----
+5ITG5gC/7SbRhfNkYT4uH4tMeVrYvpx4GMHKyu0OaGlWGFAaUe7cEEV9OrckFXJUfc+GXzlqzx2RekOEiXnRJWzJudkNdjxNOLKBkcK8NI8DLmWGKece9oYd3hto
+-----END MESSAGE-----

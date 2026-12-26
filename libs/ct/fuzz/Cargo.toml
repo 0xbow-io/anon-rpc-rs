@@ -1,0 +1,60 @@
+[package]
+name = "ct-fuzz"
+version = "0.0.0"
+description = "A libFuzzer target comparing ct-choice, ct-wipe, ct-hex and ct-base64 with the subtle, zeroize, hex and base64ct crates they replace."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+# The comparisons with the oracles. The test-tier replay builds without them and checks the
+# committed digests of the first-party outputs alone; the release replay and the fuzz runs keep them.
+[features]
+default = ["oracle"]
+oracle = ["dep:subtle", "dep:zeroize", "dep:hex", "dep:base64ct"]
+
+[dependencies]
+ct-choice = { path = "../crates/choice" }
+ct-wipe = { path = "../crates/wipe" }
+ct-hex = { path = "../crates/hex" }
+ct-base64 = { path = "../crates/base64" }
+# The oracles: the releases ct-choice and ct-wipe replace, with the features the workspace builds.
+subtle = { version = "=2.6.1", default-features = false, features = ["std", "i128", "const-generics"], optional = true }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"], optional = true }
+hex = { version = "=0.4.3", default-features = false, features = ["alloc"], optional = true }
+base64ct = { version = "=1.8.3", default-features = false, features = ["alloc"], optional = true }
+
+# The replay also runs on wasm32, where libFuzzer doesn't build.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libfuzzer-sys = "0.4"
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false

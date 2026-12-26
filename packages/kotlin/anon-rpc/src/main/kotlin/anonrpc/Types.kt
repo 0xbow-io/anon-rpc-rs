@@ -17,8 +17,8 @@ class AnonRpcException @JvmOverloads constructor(
     /** The code an embedded worker failed with, intact, when it gave one. */
     val workerCode: String? = null,
     /**
-     * The failure's other properties (§8), such as `torKind`, Arti's kind for
-     * a failed Tor stream, which tells an exit that failed to open a stream
+     * The failure's other properties (§8), such as `torKind`, the Tor client's kind
+     * for a failed Tor stream, which tells an exit that failed to open a stream
      * from a destination that refused it.
      */
     val details: Map<String, AnonRpcValue> = emptyMap(),
@@ -56,8 +56,7 @@ class TorConfig private constructor(internal val init: TorInit) {
 /**
  * A request for [AnonRpcWorker.fetch]. Header order and duplicates are kept.
  *
- * [fields] are forwarded entries (SPEC §9.1), delivered to a worker bundle as
- * members of its `requestInit`, such as `anonOptions` (§9.3), whose
+ * [fields] are forwarded entries (SPEC §9.1), such as `anonOptions` (§9.3), whose
  * `isolationKey` asks that calls under different keys not be linkable. A name
  * §9.1 models (`method`, `headers`, `body`, `redirect`, `signal`) fails the
  * request with `unsupported`.

@@ -3,16 +3,13 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AnonRpcWorker, type Value } from "@0xbow/anon-rpc-rs-node";
+import type { TestContext } from "node:test";
 
-/** A fixture of the anon-rpc crate's worker host tests. */
+import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-node";
+
+/** A fixture of the anon-rpc crate's tests. */
 export function fixture(name: string): Buffer {
   return readFileSync(new URL(`../../../crates/anon-rpc/src/tests/fixtures/${name}`, import.meta.url));
-}
-
-/** The keccak256 of a worker fixture, from the fixtures' manifest. */
-export function workerHash(name: string): string {
-  return JSON.parse(fixture("manifest.json").toString()).workers[name];
 }
 
 /** One accepted connection of a local server. */
@@ -89,13 +86,18 @@ export function temporaryDir(): string {
   return mkdtempSync(join(tmpdir(), "anon-rpc-"));
 }
 
-/** A worker from `source`, with private networks allowed. */
-export function bundleWorker(source: string | Uint8Array, config?: Value): AnonRpcWorker {
-  return AnonRpcWorker.bundle(typeof source === "string" ? Buffer.from(source) : source, {
-    config,
-    storageDir: temporaryDir(),
-    allowPrivateNetworks: true,
-  });
+/** A local server that closes when test `t` ends, however it ends. */
+export async function served(t: TestContext, handle: (connection: Connection) => unknown): Promise<LocalServer> {
+  const server = await localServer(handle);
+  t.after(() => server.close());
+  return server;
+}
+
+/** A direct worker that closes when test `t` ends, however it ends. */
+export function directWorker(t: TestContext): AnonRpcWorker {
+  const worker = AnonRpcWorker.direct();
+  t.after(() => worker.close());
+  return worker;
 }
 
 /** Resolves after `ms` milliseconds, or rejects with `message`. */
@@ -105,17 +107,4 @@ export function within<T>(promise: Promise<T>, ms = 10_000, message = "timed out
     promise,
     new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), ms))),
   ]).finally(() => clearTimeout(timer));
-}
-
-/** The ABI encoding of a `string[]` return. */
-export function abiStrings(strings: string[]): string {
-  const word = (n: number) => n.toString(16).padStart(64, "0");
-  let out = word(32) + word(strings.length);
-  let bodies = "";
-  for (const string of strings) {
-    out += word(strings.length * 32 + bodies.length / 2);
-    const hex = Buffer.from(string).toString("hex");
-    bodies += word(hex.length / 2) + hex.padEnd(Math.ceil(hex.length / 64) * 64, "0");
-  }
-  return `0x${out}${bodies}`;
 }

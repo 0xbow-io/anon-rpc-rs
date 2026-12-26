@@ -1,0 +1,43 @@
+[package]
+name = "sha1-digest-bench"
+version = "0.0.0"
+description = "Counts the instructions and cycles of sha1-digest against RustCrypto's sha1 on Tor's digests: 20 bytes, a relay cell into a running digest, and 1 MiB."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "ops"
+path = "src/main.rs"
+
+[[bin]]
+name = "measure"
+path = "src/bin/measure.rs"
+
+[dependencies]
+sha1-digest = { path = "../crates/sha1" }
+# The SHA-1 Arti 0.49 hashes relay cells with.
+rustcrypto-sha1 = { package = "sha1", version = "=0.11.0" }
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+debug = "line-tables-only"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

@@ -1,0 +1,8 @@
+desc-auth-type x25519
+desc-auth-ephemeral-key FhCQPvjWjjSLPli43w
+auth-client Bal6DHaew-BEGIN ED25519 CERT-----
+AQkAB0K6AS69E6bAOw FuR0mQ
+encrypted
+-----BEGIN MESSAGE-----
+XFkLfc+GXzlqzxhto
+-----END MESSAGE-----

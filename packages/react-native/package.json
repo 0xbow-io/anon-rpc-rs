@@ -1,7 +1,7 @@
 {
   "name": "@0xbow/anon-rpc-rs-react-native",
-  "version": "0.4.0-beta.3",
-  "description": "anon-rpc for React Native: hash-pinned anon-client workers and native Tor behind a standard fetch, on iOS, Android, and web.",
+  "version": "0.5.0-beta.1",
+  "description": "anon-rpc for React Native: native Tor behind a standard fetch on iOS and Android, and the browser harness on web.",
   "license": "MIT",
   "repository": {
     "type": "git",

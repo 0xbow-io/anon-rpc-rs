@@ -1,0 +1,30 @@
+# Congestion-control negotiation known answers (torspec congestion-control "Exit
+# negotiation"). The request messages are the extension lists of Arti 0.49 tor-proto
+# crypto/handshake/ntor_v3.rs `test_ntor3_roundtrip_highlevel_cc` (one CcRequest) and
+# `test_ntor3_roundtrip_highlevel` (none). The `reply` sendme_inc checks are Arti's
+# congestion/params.rs `test_sendme_inc_valid` (consensus increment 31: 30, 31 and 32 pass;
+# 0, 29 and 33 fail) and the reply of that first test (CcResponse 42), which fails against
+# increment 31. The rest are the refusals Arti's client/reactor/circuit/extender.rs makes:
+# a response nobody asked for, a missing response, an unknown extension, and malformed
+# lists. A duplicate response is refused here although Arti takes the last of several valid
+# ones.
+request cc=1 message=010100
+request cc=0 message=00
+reply cc=1 message=0102011f sendme_inc=31
+reply cc=1 message=0102011e sendme_inc=30
+reply cc=1 message=01020120 sendme_inc=32
+reply cc=1 message=01020100 err=BadSendmeInc
+reply cc=1 message=0102011d err=BadSendmeInc
+reply cc=1 message=01020121 err=BadSendmeInc
+reply cc=1 message=0102012a err=BadSendmeInc
+reply cc=0 message=00 sendme_inc=31
+reply cc=0 message=0102011f err=UnrequestedResponse
+reply cc=1 message=00 err=MissingResponse
+reply cc=1 message=020102011f err=UnknownExtension
+reply cc=1 message=0201000102011f err=UnknownExtension
+reply cc=1 message=0202011f02011f err=DuplicateResponse
+reply cc=1 message=0102021f00 err=Malformed
+reply cc=1 message=010200 err=Malformed
+reply cc=1 message=0102011fff err=TrailingBytes
+reply cc=1 message=01 err=Malformed
+reply cc=1 message= err=Malformed

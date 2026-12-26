@@ -187,8 +187,8 @@ export class AnonRpcWorker {
     const { address } = this.#init;
     checkAddress(address);
     // Shared with the page's other workers booting through the same
-    // provider and specifier (boot-cache.ts), so only the first one's boot
-    // reaches the network.
+    // provider and specifier at the same time (boot-cache.ts), so only one
+    // of their boots reaches the network. A worker booting later reads again.
     const chainId = this.#init.specifierChainId;
     if (chainId !== undefined) {
       // Validated before the lookup, so a cached answer never stands in for
@@ -374,9 +374,10 @@ export class AnonRpcWorker {
     const addr = this.#init.address.toLowerCase();
     // One worker of the origin per namespace, across tabs and pool members,
     // holds the Web Lock `anon-rpc-storage:<address>` and writes IndexedDB;
-    // any other keeps its writes to itself, as Arti does without its state
-    // lock. A page without Web Locks persists every worker's writes, since
-    // state that never persists would choose new Tor guards on every load.
+    // any other keeps its writes to itself, as anon-rpc's native Tor client
+    // does without its state lock. A page without Web Locks persists every
+    // worker's writes, since state that never persists would choose new Tor
+    // guards on every load.
     const store = () => {
       if (!this.#storage) {
         const lock = (this.#storageLock = takeLock(`anon-rpc-storage:${addr}`));

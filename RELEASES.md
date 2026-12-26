@@ -1,12 +1,197 @@
 # Releases
 
 Changes to the native packages by release: the Rust crate, the C ABI, and
-the Node, Swift, Kotlin, Flutter, and React Native packages. Every
+the Node, Swift, Kotlin, Flutter, and React Native packages, and from
+0.5.0-beta.1 the [browser Tor worker](impl/tor-worker/). Every
 first-party package shares the workspace version and is released under one
 tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 [browser extension harness](impl/browser-extension-harness/CHANGELOG.md)
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
+
+## 0.5.0-beta.1 (unreleased)
+
+### Rust
+
+- **Changed: Tor runs on a first-party Tor client.** `AnonRpcWorker::tor`
+  runs `anon-rpc-tor-native` in place of Arti, and Arti, tokio and their
+  dependencies leave the tree. Failures keep the status codes and the
+  `torKind` names that Arti's `ErrorKind` gave them. Workers on the same
+  directories in one process share one client, as before, and it closes
+  with the last of them. The client locks `state_dir/state.lock` and
+  writes the state; a client in another process reads it. The first start
+  after the upgrade reads beta.3's guards, build times and directory cache
+  from Arti's files, so it keeps its guards and doesn't download the
+  directory again. It then removes Arti's directory cache and keeps Arti's
+  state files.
+- **Changed: a Tor stream whose exit stays silent moves to another
+  circuit.** An exit gets 10 seconds to answer a stream's `BEGIN`. The
+  client then ends the stream there and begins it again on another
+  circuit, as C tor does, within the request's 60 seconds. beta.3, on
+  Arti, failed the request after those 10 seconds. A request that no exit
+  answers fails with `torKind` `RemoteNetworkTimeout`.
+- **Changed: a plain `http` call whose exit refuses the stream has no
+  `torKind`.** The client writes the request in `DATA` cells right
+  behind `BEGIN`, as C tor's optimistic data does, so the request has
+  left when the refusal arrives. The call fails with `network-error` and
+  `Error::is_tor_exit_failure()` returns false. beta.3 waited for
+  `CONNECTED` and gave it Arti's kind. An `https` call refused during the
+  TLS handshake keeps its `torKind`. A stream lost after `CONNECTED` has
+  none, as in beta.3.
+- **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
+  `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
+  SQLite storage are gone. The browser lanes still run bundles by address.
+- **Changed: `fetch` takes `anon_rpc::Request` and returns
+  `anon_rpc::Response`.** `Request`, `Response`, `Parts`, `Method`,
+  `Headers`, `Redirect`, `RequestFields`, `Body` and `Stream` are defined
+  in the crate, and `fetch`, `ready` and `accept_log` are plain async
+  functions on std futures. A caller builds a request with
+  `Request::get(url)` or `Request::post(url)`, sets `redirect` and
+  `fields` on it in place of request extensions, and reads the final URL
+  with `Response::url`. `Body::bytes` reads a body to its end.
+- **Changed: direct fetches run on first-party HTTP/1.1, TLS and I/O
+  crates.** hyper, rustls, webpki-roots, url, dirs and tracing leave the
+  dependency tree of `anon-rpc`. Each worker runs one network thread.
+- **Moved: the tower service and the alloy transport.** `anon-rpc-tower`
+  serves a worker as a `tower_service::Service` over `http::Request`, and
+  `anon-rpc-alloy` provides `AnonRpcTransport::new(worker, url)` in place
+  of `AnonRpcWorker::alloy_transport` and the `alloy` feature.
+- **Added: `TlsRoots` and `AnonRpcWorker::tor_with_roots`,** so the
+  workers of a pool share one parsed copy of the Mozilla roots.
+- **Added: TLS 1.2 for servers without TLS 1.3,** with `secp256r1` among
+  the offered groups.
+- **Removed: the tracing echo of the worker log.** Read the log with
+  `accept_log`.
+- **Removed: TLS session resumption.** Every connection makes a full
+  handshake, so a server cannot link two connections through a resumed
+  session.
+- **Changed: `AnonRpcWorker::direct_for_tests` needs no feature.** The
+  `test-route` feature no longer gates it, so the packages can start it.
+
+### Every native package
+
+- **Added: HTTP/2 for `https` calls.** Calls to the same origin and
+  isolation key that wait together offer `h2` and `http/1.1`, and when the
+  server picks `h2` they share one connection, each on its own stream. A
+  call alone at its origin offers only `http/1.1`, unless calls there came
+  in a group before. A connection never carries two isolation keys or two
+  origins, and `http` calls stay on HTTP/1.1. A shared connection that
+  hears nothing for 15 seconds sends a PING, and fails its calls with
+  `timeout` after 30 seconds without a byte.
+- **Changed: calls ask for gzip and return the decoded body.** A call
+  whose headers set neither `Accept-Encoding` nor `Range` goes out with
+  `Accept-Encoding: gzip`. When the response has a body and its
+  `Content-Encoding` is `gzip` or `x-gzip` alone, the worker decodes the
+  body and drops `Content-Encoding` and `Content-Length` from the response
+  headers. A body cut inside a gzip member or holding a bad one fails with
+  `protocol-error`, and one that decodes past 1 MiB and 128 times its
+  encoded bytes fails with `too-large`. A call that sets `Accept-Encoding`
+  gets the response's bytes and headers as they came. SPEC §9.2 states the
+  rule.
+- **Added: a direct worker for tests.** Each package starts a worker that
+  sends every call straight from the device, without Tor, as
+  `AnonRpcWorker::direct_for_tests` does. The C ABI starts it with
+  `anon_rpc_worker_direct`, and the Node, Swift, Kotlin, Flutter and React
+  Native packages with `AnonRpcWorker.direct()`. A replacing worker or a pool takes the start
+  `{"direct": true}`, or the package's `direct` start. Its calls reach
+  loopback and private networks and it anonymizes nothing, so use it only
+  in tests. The React Native web entry has no direct worker.
+- **Removed: the address and bundle constructors.** Node, Swift, Kotlin,
+  Flutter and React Native start workers with `tor()` and `direct()`. A
+  replacing worker or a pool takes the `tor` or `direct` start, and a
+  `specifier` or `bundle` start fails with `unsupported`. React Native's
+  web entry still starts bundles by address.
+
+### C ABI
+
+- **Changed: ABI version 4.** `anon_rpc_worker_new`,
+  `anon_rpc_worker_from_bundle`, the provider exports and the plain HTTP
+  provider are removed, with `ANON_RPC_INIT_SPECIFIER` and
+  `ANON_RPC_INIT_BUNDLE`. `anon_rpc_worker_replacing` and
+  `anon_rpc_pool_new` take only their JSON and output pointers, without
+  bundle bytes or a provider. `anon_rpc_worker_direct` is added.
+- **Added: completion queues,** so one caller thread can serve every
+  operation and body. `anon_rpc_queue_new`, `anon_rpc_queue_wait`,
+  `anon_rpc_queue_close` and `anon_rpc_queue_free` manage a queue.
+  `anon_rpc_operation_notify` and `anon_rpc_body_notify` post the caller's
+  token to it once the operation's wait or the body's next read would not
+  block, and `anon_rpc_body_try_read` reads without blocking when the next
+  read would not block.
+- **Added: `anon_rpc_functions`,** a table of every other export's address
+  that opens with its size and `ANON_RPC_ABI_VERSION`, so a caller binds
+  the library once.
+- **Changed: the library runs on its own poll loop instead of tokio.** On
+  iOS it declares the Core Foundation calls of the backup exclusion
+  itself, so its iOS build links only first-party crates.
+
+### Node
+
+- **Changed: the add-on runs on Node-API and the poll loop,** in place of
+  napi-rs and tokio. The JavaScript API is unchanged.
+
+### Kotlin
+
+- **Breaking: the OkHttp client moved to `io.0xbow:anon-rpc-rs-okhttp`.**
+  `AnonRpcWorker.okHttpClient()` is now the extension function
+  `anonrpc.okhttp.okHttpClient` in the new artifact, which the release's
+  Maven repository carries beside `io.0xbow:anon-rpc-rs`; Java calls it as
+  `AnonRpcOkHttp.okHttpClient(worker)`. Depend on the new artifact and
+  import the function, and calls behave as before. `io.0xbow:anon-rpc-rs`
+  depends on `kotlin-stdlib` and kotlinx-coroutines only, without OkHttp
+  or Okio.
+- **Changed: the wire codec reads and writes base64 with first-party
+  code.** It takes only canonical, padded standard base64, as the Rust
+  codec does. Okio's decoder also took URL-safe symbols, missing padding
+  and bits set past the last byte, which the library's own documents never
+  carry.
+- **Changed: a build from source no longer needs cargo-ndk.** Gradle
+  builds the static C ABI library for each ABI with Cargo alone, and CMake
+  links it with the NDK as before. The React Native package's Android
+  build runs the same Gradle build.
+
+### Flutter
+
+- **Breaking: the `package:http` client moved to `anon_rpc_rs_http`.**
+  `AnonRpcWorker.client` and `AnonRpcClientException` are in the new
+  package, a release asset beside `anon_rpc_rs`. Depend on it and import
+  `package:anon_rpc_rs_http/anon_rpc_rs_http.dart`, and `worker.client`
+  behaves as before. `anon_rpc_rs` no longer depends on `http`.
+- **Changed: a build from source no longer needs cargo-ndk.** For
+  Android, the build hook links the library with the NDK's clang wrapper
+  for the target and the app's minimum API level.
+
+### Browser Tor worker
+
+- **Added: a browser Tor worker on the first-party Tor client.**
+  `impl/tor-worker` builds, reproducibly, a worker bundle that runs
+  `anon-rpc-tor` in WebAssembly under the browser harnesses. It takes
+  `config.gateways`, the KPS addresses of gateways that speak
+  tor-js-gateway's `PROTOCOL.md`, bootstraps from the directory a gateway
+  serves and checks it, and builds circuits through `CONNECT` tunnels on
+  that gateway. An `https` call speaks TLS 1.3, or TLS 1.2 to a server
+  without it. It signals ready once the directory is usable and a
+  channel to a guard in the client's sample is open. Calls take HTTP/2
+  and gzip as in the native packages, and calls under different
+  `anonOptions.isolationKey` values never share a circuit.
+- **Added: the browser Tor worker stores its directory.** It writes the
+  directory documents it takes from the gateway or fetches over Tor to
+  worker storage, and a later page starts from them while the client
+  accepts the consensus, up to 3 days after its valid-until time. Guards
+  and circuit-timeout state are stored as the client writes them. Every
+  stored document is checked again when it loads, and a refused write
+  costs only a later download.
+- **Added: the browser Tor worker retries a gateway lost in transit.** A
+  gateway that refuses the stream, resets it, times out or ends a body
+  short of its `Content-Length` while the metadata or the archive
+  downloads is asked again. The worker runs rounds over the gateways with
+  Arti's `RetryDelay` from 1 s, for up to 60 s after the first such
+  failure and at most 16 rounds, then fails the start with
+  `network-error`. A gateway that serves a bad directory is dropped at
+  once.
+- **Added: one WebRTC connection per gateway.** Every gateway exchange
+  and `CONNECT` tunnel is a stream on one KPS connection to that gateway,
+  as in tor-js. A connection that closes resets its streams, and the next
+  stream dials again.
 
 ## 0.4.0-beta.3 (2026-12-01)
 
@@ -459,7 +644,7 @@ Implements spec 0.3.5.
 
 - **Added: `ReplacingWorker`, `WorkerPool`, and
   `WorkerInit.expectedWorkerHash`.**
-- **Added: worker-defined fields from `fetch`'s `init`,** read when `fetch`
+- **Added: worker-defined fields from the `init` of `fetch`,** read when `fetch`
   is called. A value that cannot cross is left out, and the call is still
   sent.
 - **Changed: a malformed `specifierChainId` or `expectedWorkerHash` is
@@ -494,7 +679,7 @@ Implements spec 0.3.5.
 - **Added: `ReplacingWorker`, `WorkerPool`, and
   `WorkerInit.expectedWorkerHash`,** on iOS and Android through the Swift and
   Kotlin packages, and on web through the browser harness.
-- **Added: worker-defined fields from `fetch`'s `init`,** read when `fetch`
+- **Added: worker-defined fields from the `init` of `fetch`,** read when `fetch`
   is called, on every platform. A value that cannot cross is left out, and
   the call is still sent.
 - **Fixed: `new AnonRpcWorker({ address, ... })` works on the legacy

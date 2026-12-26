@@ -1,0 +1,79 @@
+{
+  "files": [
+    "index.html",
+    "about.html",
+    "explore/index.html",
+    "a b.wasm"
+  ],
+  "resolve": [
+    {
+      "name": "the root serves index.html",
+      "target": "/",
+      "path": "index.html"
+    },
+    {
+      "name": "a bare path serves its .html file",
+      "target": "/about",
+      "path": "about.html"
+    },
+    {
+      "name": "a folder serves its index.html and the query is ignored",
+      "target": "/explore?x=1",
+      "path": "explore/index.html"
+    },
+    {
+      "name": "a percent-encoded space decodes",
+      "target": "/a%20b.wasm",
+      "path": "a b.wasm"
+    },
+    {
+      "name": "an unknown path falls back to index.html",
+      "target": "/nowhere",
+      "path": "index.html"
+    },
+    {
+      "name": "a path that climbs out of the site falls back to index.html",
+      "target": "/../secret",
+      "path": "index.html"
+    }
+  ],
+  "mime": [
+    {
+      "name": "wasm has the type streaming compilation needs",
+      "path": "x.wasm",
+      "type": "application/wasm"
+    }
+  ],
+  "request_cap": [
+    {
+      "name": "a head of exactly the cap is answered",
+      "request": "GET / HTTP/1.1\r\nx-fill: {fill}\r\n\r\n",
+      "fill_len": 65508,
+      "answer": "HTTP/1.1 200 OK"
+    },
+    {
+      "name": "a head one byte past the cap is refused",
+      "request": "GET / HTTP/1.1\r\nx-fill: {fill}\r\n\r\n",
+      "fill_len": 65509,
+      "error": "request head longer than 65536 bytes"
+    },
+    {
+      "name": "a request line past the cap is refused",
+      "request": "GET /{fill} HTTP/1.1\r\n\r\n",
+      "fill_len": 65536,
+      "error": "request head longer than 65536 bytes"
+    },
+    {
+      "name": "a body of exactly the cap is read",
+      "request": "POST / HTTP/1.1\r\ncontent-length: 16777216\r\n\r\n{fill}",
+      "fill_len": 16777216,
+      "answer": "HTTP/1.1 200 OK"
+    },
+    {
+      "name": "a stated body past the cap is refused before it's read",
+      "request": "POST / HTTP/1.1\r\ncontent-length: 16777217\r\n\r\n{fill}",
+      "fill_len": 0,
+      "error": "request body of 16777217 bytes is longer than 16777216"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# consensus-microdesc and microdescs from https://collector.torproject.org/archive/relay-descriptors/microdescs/microdescs-2026-03.tar.xz
+# archive sha256 51fad269e3faeac000c0cb1df85ef3efe780fd4969c2625fdd9a1ffdfeff03cb
+# consensus microdescs-2026-03/consensus-microdesc/15/2026-03-15-12-00-00-consensus-microdesc
+# microdescs: the archive entries whose digests the consensus lists, in consensus order
+# authority-certs from https://collector.torproject.org/archive/relay-descriptors/certs.tar.xz
+# archive sha256 b0cd35ee954326988f4f73c07541662084a173423ac5ef5cf507edd5ee3ca17c
+# authority-certs: the certificate of each signing key, valid at valid-after
+# annotation lines (@type) removed from every document
+f955c348f34c09c6dcb854ee10e0a8c669900f983b520ceeb55ae4d935ddf48a  consensus-microdesc
+79a54c0d6c22c00cda2e3c63223edc3c5ce08a3764748c45245e3a9086449c6b  authority-certs
+32ce79ea57928dd3de2e30cef460d709977d466e117d63cc7355f30ac2184cf2  microdescs

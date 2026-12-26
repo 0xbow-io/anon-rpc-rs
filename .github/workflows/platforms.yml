@@ -35,7 +35,7 @@ on:
         type: boolean
         default: false
       package:
-        description: Package the anon-rpc crate against crates.io arti-client
+        description: Package the anon-rpc crate with the local crates it builds on
         type: boolean
         default: false
 
@@ -72,12 +72,20 @@ jobs:
         with:
           version: v1.8.6
 
-      # The site smoke test deploys its specifier with anon-rpc-specifier.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - run: bun install --frozen-lockfile
 
       - run: npm run typecheck
+
+      # The site and the patched KPS server install from their own
+      # lockfiles. The site builds after the workspaces, whose harness and
+      # demo extension it carries.
+      - run: bun install --frozen-lockfile --cwd site
+
+      - run: npm --prefix site run typecheck
+
+      - run: npm --prefix site run build
+
+      - run: bun install --frozen-lockfile --cwd third_party/kpstreams-server
 
       # Chromium first: the site smoke test, the harness e2e and the browser-
       # extension e2e all drive it. That last one needs the FULL chromium build
@@ -97,9 +105,14 @@ jobs:
 
       # Workspace tests: browser-harness unit suite (node --test), the
       # browser-extension e2es (a real unpacked MV3 extension in Chromium, and
-      # a temporary add-on in Firefox), the demo-extension test, and the site
-      # smoke test (built demo bundle driven against anvil).
+      # a temporary add-on in Firefox) and the demo-extension test.
       - run: npm test
+
+      # The patched KPS server's own tests (node --test).
+      - run: npm --prefix third_party/kpstreams-server test
+
+      # The site smoke test: the built demo bundle driven against anvil.
+      - run: npm --prefix site test
 
       # The browser harness's lifecycle in real engines: what close() and a
       # fatal failure leave behind in the page and on the network.
@@ -112,12 +125,6 @@ jobs:
       # including real WebRTC to the peers and IndexedDB persistence across
       # reloads.
       - run: npm run test:e2e
-
-      # The native packages' KPS client (Rust, quinn) against the same peers'
-      # QUIC (quiche through @infisical/quic, which builds for Linux only):
-      # streams, datagrams, a pin mismatch, and every §4.2 bundle route.
-      - run: cargo test -p anon-rpc --lib kps_interop -- --ignored
-        working-directory: .
 
   node:
     if: inputs.node
@@ -141,11 +148,9 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - run: bun install --frozen-lockfile --cwd packages/node
 
-      # Builds the add-on with napi, then runs node --test; the live tests
+      # Builds the add-on with cargo, then runs node --test; the live tests
       # are skipped without ANON_RPC_LIVE=1.
       - run: npm --prefix packages/node test
 
@@ -180,11 +185,9 @@ jobs:
         with:
           gradle-version: ${{ matrix.gradle }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       # Host JVM unit tests: Gradle builds the host C ABI library and its
       # JNI adapter. The device and live tests run in tor-live.yml.
-      - run: gradle -p packages/kotlin -PagpVersion=${{ matrix.agp }} :anon-rpc:testDebugUnitTest
+      - run: gradle -p packages/kotlin -PagpVersion=${{ matrix.agp }} :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest
 
   swift:
     if: inputs.swift
@@ -194,10 +197,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: apple
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
 
@@ -219,8 +218,6 @@ jobs:
         with:
           flutter-version: 3.47.8
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
 
@@ -228,6 +225,12 @@ jobs:
       # against it.
       - run: flutter test
         working-directory: packages/flutter
+
+      - run: flutter pub get --enforce-lockfile
+        working-directory: packages/flutter_http
+
+      - run: flutter test
+        working-directory: packages/flutter_http
 
   # The Swift SDK and its xcframework, which the React Native package
   # bundles, built once for both example apps.
@@ -239,10 +242,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: apple
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -349,15 +348,7 @@ jobs:
       # versions.
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"'
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: android-x86_64
-
       - run: rustup target add x86_64-linux-android
-
-      # NDK r30's headers reject the unversioned target triple that
-      # cargo-ndk 4.1.2 passes bindgen; ee7329a passes a versioned one.
-      - run: cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
 
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
@@ -479,7 +470,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      # Builds the packaged crate against unpatched crates.io arti-client.
-      - run: cargo package -p anon-rpc --locked
+      # Packages and verifies anon-rpc and each local crate it builds on, in
+      # dependency order, each against the ones before it through a directory
+      # source that stands in for crates.io. Nothing is uploaded.
+      - run: cargo xtask package

@@ -1,0 +1,15 @@
+onion-key
+-----BEGIN RSA PUBLIC KEY-----
+MIGJAoGBAKQZ1kmo8X2H9dJeAiGmm2Oi0XMVYKXrFMnG9g3YnoTWO1nr03lJPvnM
+JXj4hxx9XBHKkwr4bG2KeT8umxTVd2r/LOUxkgu/0nizaCs4tBqsauH6hL81tXSi
+0vxYhR7Vvtt8K3idvlMvzDit+l8LseT4foqz2DDAAOO2noy6LjCvAgMBAAE=
+-----END RSA PUBLIC KEY-----
+ntor-onion-key WDZdimMcckTkgllXrSqHKbYW3bIklGJ1BERbf7+uNRg
+faaccept 1-65535
+p6 accept 2,1293,9418
+id ed25519 cHUct3VAkb+T4KQQQg9fLuH5feoGyjxang+Jihs0E80
+onion-key
+kwr4bG2KeT8umxTVgE3E
+p accept 1-65535
+p6 accept 2,1293,9418
+id ed25519 cang+Jihs0GGGGGG2no

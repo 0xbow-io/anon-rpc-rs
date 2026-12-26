@@ -1,23 +1,31 @@
-//! A WebSocket client over a blocking `TcpStream`: what CDP and WebDriver BiDi
-//! need, which is text frames to a loopback or forwarded port.
-
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicU32, Ordering};
 
-const MAX_MESSAGE: usize = 256 * 1024 * 1024;
-static MASK: AtomicU32 = AtomicU32::new(0x9e37_79b9);
+const MESSAGE_LEN_MAX: usize = 256 * 1024 * 1024;
+const HEAD_LEN_MAX: usize = 16 * 1024;
+const PAYLOAD_CHUNK_LEN: usize = 16 * 1024;
+const MASK_STEP: u32 = 0x9e37_79b9;
 
-/// A message from the server.
+const FIN: u8 = 0x80;
+const MASKED: u8 = 0x80;
+const OPCODE_BITS: u8 = 0x0f;
+const LEN_BITS: u8 = 0x7f;
+const LEN_7BIT_MAX: u8 = 125;
+const LEN_16BIT: u8 = 126;
+const LEN_64BIT: u8 = 127;
+const OPCODE_TEXT: u8 = 0x1;
+const OPCODE_CLOSE: u8 = 0x8;
+const OPCODE_PING: u8 = 0x9;
+const OPCODE_PONG: u8 = 0xa;
+
 #[derive(Debug, PartialEq)]
-pub enum Message {
+pub(crate) enum Message {
     Text(String),
     Ping(Vec<u8>),
     Close,
 }
 
-/// Opens `ws://host:port/path`, and returns the two halves of the stream.
-pub fn connect(url: &str) -> io::Result<(Reader, Writer)> {
+pub(crate) fn connect(url: &str) -> io::Result<(Reader, Writer)> {
     let rest = url
         .strip_prefix("ws://")
         .ok_or_else(|| io::Error::other(format!("not a ws:// URL: {url}")))?;
@@ -39,9 +47,12 @@ pub fn connect(url: &str) -> io::Result<(Reader, Writer)> {
     Ok((
         Reader {
             stream: stream.try_clone()?,
-            partial: Vec::new(),
+            buffers: Buffers::default(),
         },
-        Writer { stream },
+        Writer {
+            stream,
+            mask: MASK_STEP,
+        },
     ))
 }
 
@@ -50,170 +61,208 @@ fn read_head(stream: &mut TcpStream) -> io::Result<String> {
     let mut byte = [0u8];
     while !head.ends_with(b"\r\n\r\n") {
         stream.read_exact(&mut byte)?;
-        head.push(byte[0]);
-        if head.len() > 16 * 1024 {
+        head.extend_from_slice(&byte);
+        if head.len() > HEAD_LEN_MAX {
             return Err(io::Error::other("WebSocket upgrade head too long"));
         }
     }
     Ok(String::from_utf8_lossy(&head).into_owned())
 }
 
-pub struct Reader {
+pub(crate) struct Reader {
     stream: TcpStream,
-    /// Fragments of a text message, kept across a ping that lands between them.
-    partial: Vec<u8>,
+    buffers: Buffers,
+}
+
+#[derive(Default)]
+struct Buffers {
+    partial_text: Vec<u8>,
+    payload: Vec<u8>,
 }
 
 impl Reader {
-    /// The next text message, ping, or close. Joins fragments.
-    pub fn next(&mut self) -> io::Result<Message> {
-        read_message(&mut self.stream, &mut self.partial)
+    pub(crate) fn next(&mut self) -> io::Result<Message> {
+        read_message(&mut self.stream, &mut self.buffers)
     }
 }
 
-fn read_message(stream: &mut impl Read, text: &mut Vec<u8>) -> io::Result<Message> {
+fn read_len(stream: &mut impl Read, short: u8, text_len: usize) -> io::Result<usize> {
+    let len = match short {
+        LEN_16BIT => {
+            let mut ext = [0u8; 2];
+            stream.read_exact(&mut ext)?;
+            u64::from(u16::from_be_bytes(ext))
+        }
+        LEN_64BIT => {
+            let mut ext = [0u8; 8];
+            stream.read_exact(&mut ext)?;
+            u64::from_be_bytes(ext)
+        }
+        _ => u64::from(short),
+    };
+    usize::try_from(len)
+        .ok()
+        .filter(|len| len.saturating_add(text_len) <= MESSAGE_LEN_MAX)
+        .ok_or_else(|| io::Error::other("WebSocket message too long"))
+}
+
+fn read_payload(stream: &mut impl Read, len: usize, payload: &mut Vec<u8>) -> io::Result<()> {
+    payload.clear();
+    let mut chunk = [0u8; PAYLOAD_CHUNK_LEN];
+    // Bound: each pass adds at least one byte toward `len`, or returns at EOF or a read error.
+    while payload.len() < len {
+        let want = (len - payload.len()).min(PAYLOAD_CHUNK_LEN);
+        let read = match stream.read(chunk.get_mut(..want).unwrap_or_default()) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        payload.extend_from_slice(chunk.get(..read).unwrap_or_default());
+    }
+    Ok(())
+}
+
+fn read_message(stream: &mut impl Read, buffers: &mut Buffers) -> io::Result<Message> {
+    let Buffers {
+        partial_text: text,
+        payload,
+    } = buffers;
+    // Bound: ends at a final data frame, a ping, a close or a read error; data grows only to MESSAGE_LEN_MAX.
     loop {
         let mut head = [0u8; 2];
         stream.read_exact(&mut head)?;
-        let fin = head[0] & 0x80 != 0;
-        let opcode = head[0] & 0x0f;
-        let masked = head[1] & 0x80 != 0;
-        let mut len = u64::from(head[1] & 0x7f);
-        if len == 126 {
-            let mut ext = [0u8; 2];
-            stream.read_exact(&mut ext)?;
-            len = u64::from(u16::from_be_bytes(ext));
-        } else if len == 127 {
-            let mut ext = [0u8; 8];
-            stream.read_exact(&mut ext)?;
-            len = u64::from_be_bytes(ext);
-        }
-        if len as usize + text.len() > MAX_MESSAGE {
-            return Err(io::Error::other("WebSocket message too long"));
-        }
+        let [first, second] = head;
+        let fin = first & FIN != 0;
+        let opcode = first & OPCODE_BITS;
+        let masked = second & MASKED != 0;
+        let len = read_len(stream, second & LEN_BITS, text.len())?;
         let mut mask = [0u8; 4];
         if masked {
             stream.read_exact(&mut mask)?;
         }
-        let mut payload = vec![0u8; len as usize];
-        stream.read_exact(&mut payload)?;
+        read_payload(stream, len, payload)?;
         if masked {
-            for (i, b) in payload.iter_mut().enumerate() {
-                *b ^= mask[i % 4];
+            for (b, m) in payload.iter_mut().zip(mask.iter().cycle()) {
+                *b ^= m;
             }
         }
         match opcode {
             0..=2 => {
-                text.extend_from_slice(&payload);
+                text.extend_from_slice(payload);
                 if fin {
                     return String::from_utf8(std::mem::take(text))
                         .map(Message::Text)
                         .map_err(io::Error::other);
                 }
             }
-            8 => return Ok(Message::Close),
-            9 => return Ok(Message::Ping(payload)),
+            OPCODE_CLOSE => return Ok(Message::Close),
+            OPCODE_PING => return Ok(Message::Ping(std::mem::take(payload))),
             _ => {}
         }
     }
 }
 
-pub struct Writer {
+pub(crate) struct Writer {
     stream: TcpStream,
+    mask: u32,
 }
 
 impl Writer {
-    pub fn text(&mut self, text: &str) -> io::Result<()> {
-        self.frame(0x1, text.as_bytes())
+    pub(crate) fn text(&mut self, text: &str) -> io::Result<()> {
+        self.frame(OPCODE_TEXT, text.as_bytes())
     }
 
-    pub fn pong(&mut self, payload: &[u8]) -> io::Result<()> {
-        self.frame(0xa, payload)
+    pub(crate) fn pong(&mut self, payload: &[u8]) -> io::Result<()> {
+        self.frame(OPCODE_PONG, payload)
     }
 
     fn frame(&mut self, opcode: u8, payload: &[u8]) -> io::Result<()> {
-        let out = encode_frame(opcode, payload, next_mask());
+        let mask = self.mask.to_be_bytes();
+        self.mask = self.mask.wrapping_add(MASK_STEP);
+        let out = encode_frame(opcode, payload, mask);
         self.stream.write_all(&out)
     }
 }
 
-fn next_mask() -> [u8; 4] {
-    MASK.fetch_add(0x9e37_79b9, Ordering::Relaxed).to_be_bytes()
-}
-
 fn encode_frame(opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
     let mut out = Vec::with_capacity(payload.len() + 14);
-    out.push(0x80 | opcode);
-    match payload.len() {
-        len @ 0..=125 => out.push(0x80 | len as u8),
-        len @ 126..=0xffff => {
-            out.push(0x80 | 126);
-            out.extend_from_slice(&(len as u16).to_be_bytes());
-        }
-        len => {
-            out.push(0x80 | 127);
-            out.extend_from_slice(&(len as u64).to_be_bytes());
-        }
+    out.push(FIN | opcode);
+    let len = payload.len();
+    if let Ok(short) = u8::try_from(len)
+        && short <= LEN_7BIT_MAX
+    {
+        out.push(MASKED | short);
+    } else if let Ok(medium) = u16::try_from(len) {
+        out.push(MASKED | LEN_16BIT);
+        out.extend_from_slice(&medium.to_be_bytes());
+    } else {
+        out.push(MASKED | LEN_64BIT);
+        out.extend_from_slice(&(len as u64).to_be_bytes());
     }
     out.extend_from_slice(&mask);
-    out.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+    out.extend(payload.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));
     out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use json::Value;
 
-    fn roundtrip(len: usize) {
-        let payload = "x".repeat(len);
-        let frame = encode_frame(0x1, payload.as_bytes(), [1, 2, 3, 4]);
-        let message = read_message(&mut frame.as_slice(), &mut Vec::new()).unwrap();
-        assert_eq!(message, Message::Text(payload));
+    use super::{Buffers, Message, OPCODE_TEXT, encode_frame, read_message};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "ws.json has no {key} cases");
+        cases
+    }
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn message(expected: &Value) -> Message {
+        if let Some(text) = expected["text"].as_str() {
+            return Message::Text(text.to_owned());
+        }
+        if let Some(ping) = expected["ping"].as_str() {
+            return Message::Ping(bytes(ping));
+        }
+        assert_eq!(expected["close"], true, "{expected}");
+        Message::Close
     }
 
     #[test]
-    fn frames_round_trip_at_each_length_encoding() {
-        roundtrip(0);
-        roundtrip(125);
-        roundtrip(126);
-        roundtrip(65_535);
-        roundtrip(65_536);
-    }
-
-    #[test]
-    fn joins_fragments() {
-        let frames = [0x01, 2, b'a', b'b', 0x80, 1, b'c'];
-        assert_eq!(
-            read_message(&mut frames.as_slice(), &mut Vec::new()).unwrap(),
-            Message::Text("abc".into())
-        );
-    }
-
-    #[test]
-    fn keeps_fragments_across_a_ping() {
-        let frames = [0x01, 2, b'a', b'b', 0x89, 1, b'p', 0x80, 1, b'c'];
-        let (mut stream, mut partial) = (frames.as_slice(), Vec::new());
-        assert_eq!(
-            read_message(&mut stream, &mut partial).unwrap(),
-            Message::Ping(vec![b'p'])
-        );
-        assert_eq!(
-            read_message(&mut stream, &mut partial).unwrap(),
-            Message::Text("abc".into())
-        );
-    }
-
-    #[test]
-    fn reads_ping_and_close() {
-        let ping = [0x89, 1, b'p'];
-        assert_eq!(
-            read_message(&mut ping.as_slice(), &mut Vec::new()).unwrap(),
-            Message::Ping(vec![b'p'])
-        );
-        let close = [0x88, 0];
-        assert_eq!(
-            read_message(&mut close.as_slice(), &mut Vec::new()).unwrap(),
-            Message::Close
-        );
+    fn frames_and_messages() {
+        let vectors: Value = json::from_str(include_str!("../vectors/ws.json")).unwrap();
+        for case in cases(&vectors, "round_trip") {
+            let length = usize::try_from(case["length"].as_u64().unwrap()).unwrap();
+            let payload = "x".repeat(length);
+            let mask: [u8; 4] = bytes(case["mask"].as_str().unwrap()).try_into().unwrap();
+            let frame = encode_frame(OPCODE_TEXT, payload.as_bytes(), mask);
+            let got = read_message(&mut frame.as_slice(), &mut Buffers::default()).unwrap();
+            assert_eq!(got, Message::Text(payload), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "read") {
+            let frames = bytes(case["frames"].as_str().unwrap());
+            let (mut stream, mut buffers) = (frames.as_slice(), Buffers::default());
+            for expected in case["messages"].as_array().unwrap() {
+                let got = read_message(&mut stream, &mut buffers).unwrap();
+                assert_eq!(got, message(expected), "{}", case["name"]);
+            }
+        }
+        for case in cases(&vectors, "refuse") {
+            let frames = bytes(case["frames"].as_str().unwrap());
+            let mut buffers = Buffers::default();
+            let error = read_message(&mut frames.as_slice(), &mut buffers).unwrap_err();
+            let kind = format!("{:?}", error.kind());
+            assert_eq!(kind, case["kind"].as_str().unwrap(), "{}", case["name"]);
+            let held_max = usize::try_from(case["held_max"].as_u64().unwrap()).unwrap();
+            let held = buffers.payload.capacity() + buffers.partial_text.capacity();
+            assert!(held <= held_max, "{}: holds {held} bytes", case["name"]);
+        }
     }
 }

@@ -8,7 +8,7 @@
 // carries backpressure; lifecycle calls cross as RPC.
 
 import { dial, openStream } from "./kps-client/index.js";
-import type { Connection, Stream } from "@kpstreams/core";
+import type { Connection, Stream } from "./kps-core/index.js";
 import type { KpsReason } from "../spec-types.js";
 import type { PortRpc, RpcResult } from "../protocol.js";
 import { KPS_DIAL_TIMEOUT_MS } from "./kps-http.js";

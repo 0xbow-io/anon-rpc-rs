@@ -1,0 +1,49 @@
+[package]
+name = "ct-wipe"
+description = "Wiping secrets so that the compiler keeps the writes, and a wrapper that wipes on drop, no_std."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/privacy-pools-sdk-rs-v2"
+documentation = "https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct"
+keywords = ["zeroize", "wipe", "cryptography", "no_std"]
+categories = ["cryptography", "no-std", "memory-management"]
+publish = false
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+default = ["alloc"]
+# Wiping `Vec` and `String`, their spare capacity included.
+alloc = []
+
+# The libraries whose wipes the residue example reads after.
+[dev-dependencies]
+aes-gcm = { package = "provisional-aes-gcm", path = "../../../aead/crates/aes-gcm", features = ["kat"] }
+chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../../../aead/crates/chacha20-poly1305", features = ["kat"] }
+ecc-k256 = { path = "../../../ecc/crates/k256" }
+ecc-p256 = { path = "../../../ecc/crates/p256" }
+ecc-p384 = { path = "../../../ecc/crates/p384" }
+ed25519 = { package = "provisional-ed25519", path = "../../../ecc/crates/ed25519" }
+hkdf = { package = "provisional-hkdf", path = "../../../sha2/crates/hkdf" }
+keccak-kmac = { path = "../../../keccak/crates/keccak-kmac" }
+ml-kem = { package = "provisional-ml-kem", path = "../../../xwing-mlkem/crates/ml-kem" }
+sha2-hmac = { path = "../../../sha2/crates/sha2-hmac" }
+tls-client = { path = "../../../tls/crates/tls-client" }
+tls-client-floor = { path = "../../../tls/crates/tls-client-floor" }

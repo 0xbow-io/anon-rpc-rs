@@ -1,0 +1,11 @@
+# Design 3.9: at most 70 lines per function.
+too-many-lines-threshold = 70
+disallowed-methods = [
+    { path = "std::panic::panic_any", reason = "panics in production code" },
+    { path = "std::panic::resume_unwind", reason = "panics in production code" },
+    { path = "core::option::Option::unwrap_unchecked", reason = "undefined behavior when the value is absent" },
+    { path = "core::result::Result::unwrap_unchecked", reason = "undefined behavior when the value is an error" },
+    { path = "slice::get_unchecked", reason = "undefined behavior when the index is out of bounds" },
+    { path = "str::get_unchecked", reason = "undefined behavior when the range is out of bounds" },
+]
+doc-valid-idents = ["ChaCha", "ChaCha20", "XChaCha20", "ARMv8", ".."]

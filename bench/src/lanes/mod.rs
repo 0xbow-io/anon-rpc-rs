@@ -1,8 +1,4 @@
-//! The questions the bench answers.
-
 pub mod app_drop;
-#[cfg(feature = "arti")]
-pub mod arti;
 pub mod compare;
 pub mod e2e;
 pub mod explore;
@@ -11,33 +7,44 @@ pub mod load;
 pub mod native;
 pub mod pass;
 pub mod target;
+pub mod tor;
 pub mod transport;
 pub mod two_tab;
 
+use json::Value;
 use std::time::Duration;
 
-/// The longest a load gets before it counts as a failure to fill, per provider.
-/// These bound a sample, and they are not targets.
+const LOAD_DEADLINE_NOX_S: u64 = 60;
+const LOAD_DEADLINE_TOR_JS_S: u64 = 120;
+const LOAD_DEADLINE_OTHER_S: u64 = 180;
+const PROVIDER_CAP_NOX: usize = 2;
+const PROVIDER_CAP_OTHER: usize = 4;
+
 pub fn load_deadline(provider: &str) -> Duration {
     Duration::from_secs(match provider {
-        "nox" => 60,
-        "tor-js" => 120,
-        _ => 180,
+        "nox" => LOAD_DEADLINE_NOX_S,
+        "tor-js" => LOAD_DEADLINE_TOR_JS_S,
+        _ => LOAD_DEADLINE_OTHER_S,
     })
 }
 
-/// The most samples of a provider to run at once without changing what they
-/// measure. Calibrated on 2026-11-05: tor-js and Nym held their load times at 4, and
-/// Nox's KPS anchors fail topology fetches under load, with 22 of 64 loads filling at
-/// 16 at once. A Nox target needs 1 at once, because 2 of 16 failed at 2.
 pub fn provider_cap(provider: &str) -> usize {
     match provider {
-        "nox" => 2,
-        _ => 4,
+        "nox" => PROVIDER_CAP_NOX,
+        _ => PROVIDER_CAP_OTHER,
     }
 }
 
-/// The middle of a sorted list.
 pub fn median(sorted: &[f64]) -> Option<f64> {
     sorted.get(sorted.len() / 2).copied()
+}
+
+pub(crate) fn share(part: u32, whole: u32) -> f64 {
+    f64::from(part) / f64::from(whole)
+}
+
+pub(crate) fn insert(line: &mut Value, key: &str, value: Value) {
+    if let Some(fields) = line.as_object_mut() {
+        fields.insert(key.to_owned(), value);
+    }
 }

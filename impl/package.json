@@ -10,9 +10,8 @@
     "browser-extension-harness",
     "passthrough-worker",
     "test-worker",
-    "demo-extension",
-    "site",
-    "third_party/kpstreams-server"
+    "tor-worker",
+    "demo-extension"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
@@ -21,19 +20,16 @@
     "test:e2e": "node test/run-e2e.mjs",
     "typecheck:only": "npm run typecheck --workspaces --if-present"
   },
-  "devDependencies": {
-    "@kpstreams/server": "^0.2.1",
-    "@noble/hashes": "^2.4.0",
+  "dependencies": {
+    "@types/node": "^24",
     "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "devDependencies": {
+    "@noble/hashes": "^2.4.0",
     "playwright": "^1.65.2"
   },
-  "overrides": {
-    "toml": "^5.0.1"
-  },
   "trustedDependencies": [
-    "esbuild",
-    "fsevents",
-    "node-datachannel",
-    "vue-demi"
+    "esbuild"
   ]
 }

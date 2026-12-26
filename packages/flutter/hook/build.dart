@@ -1,8 +1,7 @@
 // Bundles the anon-rpc C ABI (crates/anon-rpc-c-abi) for the target as the
 // code asset the bindings load: the prebuilt library at
 // native/<rust target>/ in a release's package, or else one built with
-// cargo, which needs the Rust toolchain with the target installed, and
-// cargo-ndk for Android.
+// cargo, which needs the Rust toolchain with the target installed.
 
 import 'dart:io';
 
@@ -13,8 +12,7 @@ void main(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) return;
     final code = input.config.code;
-    final (triple, file) = _target(code);
-    final rustTarget = code.targetOS == OS.android ? _androidRustTarget(triple) : triple;
+    final (rustTarget, file) = _target(code);
     void bundle(Uri library) => output.assets.code.add(
       CodeAsset(
         package: input.packageName,
@@ -36,11 +34,17 @@ void main(List<String> args) async {
     // Building the shared library alone lets the release profile's LTO run,
     // which Cargo skips while the crate's rlib is built in the same step.
     const rustc = ['rustc', '--release', '--locked', '-p', 'anon-rpc-c-abi', '--crate-type', 'cdylib'];
-    final command = code.targetOS == OS.android
-        ? ['ndk', '--platform', '${code.android.targetNdkApi}', '-t', triple, ...rustc]
-        : [...rustc, '--target', triple];
+    final command = [...rustc, '--target', rustTarget];
     final environment = switch (code.targetOS) {
-      OS.android => {'ANDROID_NDK_HOME': _ndk(code.cCompiler!.compiler)},
+      // The NDK's clang wrapper for the target at the app's minimum API
+      // level links the library.
+      OS.android => {
+        'CARGO_TARGET_${rustTarget.toUpperCase().replaceAll('-', '_')}_LINKER': _ndkClang(
+          code.cCompiler!.compiler,
+          rustTarget,
+          code.android.targetNdkApi,
+        ),
+      },
       // Clang and bindgen find the SDK's headers through SDKROOT.
       OS.iOS => {
         'SDKROOT': await _sdk(code.iOS.targetSdk == IOSSdk.iPhoneSimulator ? 'iphonesimulator' : 'iphoneos'),
@@ -54,34 +58,22 @@ void main(List<String> args) async {
       throw Exception('cargo ${command.join(' ')} failed:\n${result.stderr}');
     }
 
-    bundle(root.resolve('target/$rustTarget/release/$file'));
-    // Every file and directory of the workspace crates the library is built
-    // from, so that a change to any of them rebuilds it: a directory
-    // dependency covers only the names of its direct children.
-    output.dependencies.addAll([
-      root.resolve('Cargo.lock'),
-      root.resolve('Cargo.toml'),
-      for (final crate in ['anon-rpc', 'anon-rpc-c-abi', 'anon-rpc-catalog', 'anon-rpc-wire'])
-        for (final entry in [
-          Directory.fromUri(root.resolve('crates/$crate/')),
-          ...Directory.fromUri(root.resolve('crates/$crate/')).listSync(recursive: true),
-        ])
-          if (entry is File || entry is Directory) entry.uri,
-    ]);
+    final library = root.resolve('target/$rustTarget/release/$file');
+    bundle(library);
+    output.dependencies.addAll([root.resolve('Cargo.lock'), root.resolve('Cargo.toml'), ...await _sources(library)]);
   });
 }
 
-/// The cargo target (an Android ABI for cargo-ndk) and the library's file
-/// name.
+/// The cargo target and the library's file name.
 (String, String) _target(CodeConfig code) {
   final arch = code.targetArchitecture;
   switch (code.targetOS) {
     case OS.android:
       return (
         switch (arch) {
-          Architecture.arm64 => 'arm64-v8a',
-          Architecture.arm => 'armeabi-v7a',
-          Architecture.x64 => 'x86_64',
+          Architecture.arm64 => 'aarch64-linux-android',
+          Architecture.arm => 'armv7-linux-androideabi',
+          Architecture.x64 => 'x86_64-linux-android',
           _ => throw UnsupportedError('Android $arch'),
         },
         'libanon_rpc_c_abi.so',
@@ -110,11 +102,29 @@ void main(List<String> args) async {
   }
 }
 
-String _androidRustTarget(String abi) => switch (abi) {
-  'arm64-v8a' => 'aarch64-linux-android',
-  'armeabi-v7a' => 'armv7-linux-androideabi',
-  _ => 'x86_64-linux-android',
-};
+/// Every file that cargo built [library] from, and the manifest of each crate
+/// that holds one, so that a change to any of them rebuilds it. Cargo lists
+/// the files beside the library, in a makefile rule that escapes the spaces
+/// in a path.
+Future<Set<Uri>> _sources(Uri library) async {
+  final rule = await File(library.toFilePath().replaceFirst(RegExp(r'\.\w+$'), '.d')).readAsString();
+  final files = rule
+      .substring(rule.indexOf(': ') + 2)
+      .trim()
+      .split(RegExp(r'(?<!\\) '))
+      .map((path) => File(path.replaceAll(r'\ ', ' ')));
+  return {
+    for (final file in files) ...[file.uri, _manifest(file.parent)],
+  };
+}
+
+/// The manifest of the crate that [directory] is in.
+Uri _manifest(Directory directory) {
+  final manifest = directory.uri.resolve('Cargo.toml');
+  if (File.fromUri(manifest).existsSync()) return manifest;
+  if (directory.parent.path == directory.path) throw Exception('no Cargo.toml above a source file');
+  return _manifest(directory.parent);
+}
 
 /// The path of the Apple SDK [sdk].
 Future<String> _sdk(String sdk) async {
@@ -123,5 +133,10 @@ Future<String> _sdk(String sdk) async {
   return (result.stdout as String).trim();
 }
 
-/// The NDK root of a compiler at `<ndk>/toolchains/llvm/prebuilt/<host>/bin/clang`.
-String _ndk(Uri compiler) => compiler.resolve('../../../../../').toFilePath();
+/// The NDK's clang wrapper for [rustTarget] at API level [api], beside the
+/// NDK's clang at [compiler]: `<clang target><api>-clang`, a `.cmd` script
+/// on Windows.
+String _ndkClang(Uri compiler, String rustTarget, int api) {
+  final clangTarget = rustTarget == 'armv7-linux-androideabi' ? 'armv7a-linux-androideabi' : rustTarget;
+  return compiler.resolve('$clangTarget$api-clang${Platform.isWindows ? '.cmd' : ''}').toFilePath();
+}

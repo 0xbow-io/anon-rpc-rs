@@ -1,16 +1,14 @@
-//! `Generated/Wire.swift`: the wire's types and their codecs over the JSON
-//! trees of `JSONSerialization`. The codecs are SPI, `@_spi(AnonRpcWire)`,
-//! for the React Native module; applications see only the public types.
-
 use std::{collections::HashSet, fmt::Write as _};
 
-use anon_rpc_catalog::wire::{CATALOG, Def, Enum, Form, Presence, Record, Ty, Union, Visibility};
+use anon_rpc_catalog::wire::{
+    CATALOG, Def, Enum, Form, Presence, Record, Ty, Union, Variant, Visibility,
+};
 
 use super::{NOTICE, camel, comment, fallible, holds_json, union_holds_json};
 
 const SPI: &str = "@_spi(AnonRpcWire) public";
 
-pub fn render() -> String {
+pub fn render() -> Result<String, String> {
     let fallible = fallible();
     let mut out = format!("// {NOTICE}\n\nimport Foundation\n");
     for def in CATALOG {
@@ -18,19 +16,18 @@ pub fn render() -> String {
         match def {
             Def::Enum(enumeration) => enum_type(&mut out, enumeration),
             Def::Union(union) => union_type(&mut out, union, &fallible),
-            Def::Record(record) => record_type(&mut out, record, &fallible),
+            Def::Record(record) => record_type(&mut out, record, &fallible)?,
         }
     }
     out.push_str(HELPERS);
     round_trip(&mut out);
-    out
+    Ok(out)
 }
 
 fn doc(out: &mut String, text: &str, indent: &str) {
     out.push_str(&comment(text, &format!("{indent}/// "), 100));
 }
 
-/// `public` or the SPI attribute, for a type's declaration.
 fn access(visibility: Visibility) -> &'static str {
     match visibility {
         Visibility::Public => "public",
@@ -38,12 +35,10 @@ fn access(visibility: Visibility) -> &'static str {
     }
 }
 
-/// `try ` when `name`'s encoding can fail.
 fn try_encode(fallible: &HashSet<&str>, name: &str) -> &'static str {
     if fallible.contains(name) { "try " } else { "" }
 }
 
-/// The codec members every type has: from and to the JSON's bytes.
 fn codec_members(out: &mut String, name: &str) {
     let _ = write!(
         out,
@@ -83,7 +78,6 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     out.push_str("}\n");
 }
 
-/// The Swift type of a variant's payload, if it carries one.
 fn payload(union: &Union, form: Form) -> Option<String> {
     let name = union.name;
     Some(match form {
@@ -119,104 +113,62 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
     out.push_str("}\n\n");
 
     if !json {
-        let _ = write!(
-            out,
-            "extension {name}: Equatable {{\n    \
-             public static func == (lhs: {name}, rhs: {name}) -> Bool {{\n        \
-             switch (lhs, rhs) {{\n"
-        );
-        for variant in union.variants {
-            let case = variant.name;
-            match variant.form {
-                Form::Null | Form::Unit(_) => {
-                    let _ = writeln!(out, "        case (.{case}, .{case}): return true");
-                }
-                Form::Entries(_) => {
-                    let _ = writeln!(
-                        out,
-                        "        case let (.{case}(a), .{case}(b)):\n            \
-                         return a.count == b.count && zip(a, b).allSatisfy {{ $0.key == $1.key && $0.value == $1.value }}"
-                    );
-                }
-                _ => {
-                    let _ = writeln!(
-                        out,
-                        "        case let (.{case}(a), .{case}(b)): return a == b"
-                    );
-                }
+        union_equatable(out, union);
+    }
+    union_decoder(out, union);
+    union_encoder(out, union, throws);
+    codec_members(out, name);
+    out.push_str("}\n");
+}
+
+fn union_equatable(out: &mut String, union: &Union) {
+    let name = union.name;
+    let _ = write!(
+        out,
+        "extension {name}: Equatable {{\n    \
+         public static func == (lhs: {name}, rhs: {name}) -> Bool {{\n        \
+         switch (lhs, rhs) {{\n"
+    );
+    for variant in union.variants {
+        let case = variant.name;
+        match variant.form {
+            Form::Null | Form::Unit(_) => {
+                let _ = writeln!(out, "        case (.{case}, .{case}): return true");
+            }
+            Form::Entries(_) => {
+                let _ = writeln!(
+                    out,
+                    "        case let (.{case}(a), .{case}(b)):\n            \
+                     return a.count == b.count && zip(a, b).allSatisfy {{ $0.key == $1.key && $0.value == $1.value }}"
+                );
+            }
+            _ => {
+                let _ = writeln!(
+                    out,
+                    "        case let (.{case}(a), .{case}(b)): return a == b"
+                );
             }
         }
-        out.push_str("        default: return false\n        }\n    }\n}\n\n");
     }
+    out.push_str("        default: return false\n        }\n    }\n}\n\n");
+}
 
-    // Decoding.
+fn union_decoder(out: &mut String, union: &Union) {
+    let name = union.name;
     let _ = write!(
         out,
         "extension {name} {{\n    {SPI} init(json: Any) throws {{\n"
     );
-    let mut bare = Vec::new();
-    let mut tagged = Vec::new();
-    for variant in union.variants {
-        match variant.form {
-            Form::Null => bare.push(format!(
-                "        if json is NSNull {{\n            self = .{}\n            return\n        }}\n",
-                variant.name
-            )),
-            Form::Bool => bare.push(format!(
-                "        if let number = json as? NSNumber, Wire.isBool(number) {{\n            \
-                 self = .{}(number.boolValue)\n            return\n        }}\n",
-                variant.name
-            )),
-            Form::Number(_) => bare.push(format!(
-                "        if let number = json as? NSNumber, !Wire.isBool(number) {{\n            \
-                 self = .{}(number.doubleValue)\n            return\n        }}\n",
-                variant.name
-            )),
-            Form::String => bare.push(format!(
-                "        if let string = json as? String {{\n            self = .{}(string)\n            return\n        }}\n",
-                variant.name
-            )),
-            Form::List => bare.push(format!(
-                "        if let items = json as? [Any] {{\n            \
-                 self = .{}(try items.map {{ try {name}(json: $0) }})\n            return\n        }}\n",
-                variant.name
-            )),
-            _ => {}
-        }
-        let case = variant.name;
-        let decode = match variant.form {
-            Form::Unit(tag) => Some((
-                tag,
-                format!(
-                    "            guard let flag = content as? NSNumber, Wire.isBool(flag), flag.boolValue else {{\n                \
-                     throw Wire.invalid(\"{name}\")\n            }}\n            self = .{case}\n"
-                ),
-            )),
-            Form::Bytes(tag) | Form::Buffer(tag) => Some((
-                tag,
-                format!("            self = .{case}(try Wire.bytes(content, \"{name}\"))\n"),
-            )),
-            Form::Entries(tag) => Some((
-                tag,
-                format!(
-                    "            self = .{case}(try Wire.entries(content, \"{name}\") {{ try {name}(json: $0) }})\n"
-                ),
-            )),
-            Form::Text(tag) => Some((
-                tag,
-                format!("            self = .{case}(try Wire.string(content, \"{name}\"))\n"),
-            )),
-            Form::Json(tag) => Some((tag, format!("            self = .{case}(content)\n"))),
-            Form::Number(tag) => Some((
-                tag,
-                format!("            self = .{case}(try Wire.nonFinite(content, \"{name}\"))\n"),
-            )),
-            _ => None,
-        };
-        if let Some(decode) = decode {
-            tagged.push(decode);
-        }
-    }
+    let bare: Vec<String> = union
+        .variants
+        .iter()
+        .filter_map(|variant| bare_decode(name, variant))
+        .collect();
+    let tagged: Vec<(&str, String)> = union
+        .variants
+        .iter()
+        .filter_map(|variant| tagged_decode(name, variant))
+        .collect();
     for line in bare {
         out.push_str(&line);
     }
@@ -238,8 +190,71 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
         );
     }
     out.push_str("    }\n\n");
+}
 
-    // Encoding.
+fn bare_decode(name: &str, variant: &Variant) -> Option<String> {
+    match variant.form {
+        Form::Null => Some(format!(
+            "        if json is NSNull {{\n            self = .{}\n            return\n        }}\n",
+            variant.name
+        )),
+        Form::Bool => Some(format!(
+            "        if let number = json as? NSNumber, Wire.isBool(number) {{\n            \
+             self = .{}(number.boolValue)\n            return\n        }}\n",
+            variant.name
+        )),
+        Form::Number(_) => Some(format!(
+            "        if let number = json as? NSNumber, !Wire.isBool(number) {{\n            \
+             self = .{}(number.doubleValue)\n            return\n        }}\n",
+            variant.name
+        )),
+        Form::String => Some(format!(
+            "        if let string = json as? String {{\n            self = .{}(string)\n            return\n        }}\n",
+            variant.name
+        )),
+        Form::List => Some(format!(
+            "        if let items = json as? [Any] {{\n            \
+             self = .{}(try items.map {{ try {name}(json: $0) }})\n            return\n        }}\n",
+            variant.name
+        )),
+        _ => None,
+    }
+}
+
+fn tagged_decode(name: &str, variant: &Variant) -> Option<(&'static str, String)> {
+    let case = variant.name;
+    match variant.form {
+        Form::Unit(tag) => Some((
+            tag,
+            format!(
+                "            guard let flag = content as? NSNumber, Wire.isBool(flag), flag.boolValue else {{\n                \
+                 throw Wire.invalid(\"{name}\")\n            }}\n            self = .{case}\n"
+            ),
+        )),
+        Form::Bytes(tag) | Form::Buffer(tag) => Some((
+            tag,
+            format!("            self = .{case}(try Wire.bytes(content, \"{name}\"))\n"),
+        )),
+        Form::Entries(tag) => Some((
+            tag,
+            format!(
+                "            self = .{case}(try Wire.entries(content, \"{name}\") {{ try {name}(json: $0) }})\n"
+            ),
+        )),
+        Form::Text(tag) => Some((
+            tag,
+            format!("            self = .{case}(try Wire.string(content, \"{name}\"))\n"),
+        )),
+        Form::Json(tag) => Some((tag, format!("            self = .{case}(content)\n"))),
+        Form::Number(tag) => Some((
+            tag,
+            format!("            self = .{case}(try Wire.nonFinite(content, \"{name}\"))\n"),
+        )),
+        _ => None,
+    }
+}
+
+fn union_encoder(out: &mut String, union: &Union, throws: bool) {
     let (throws_kw, try_) = if throws {
         ("throws ", "try ")
     } else {
@@ -276,11 +291,8 @@ fn union_type(out: &mut String, union: &Union, fallible: &HashSet<&str>) {
         out.push('\n');
     }
     out.push_str("        }\n    }\n\n");
-    codec_members(out, name);
-    out.push_str("}\n");
 }
 
-/// The Swift type of a field.
 fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "String".into(),
@@ -295,7 +307,6 @@ fn field_type(ty: Ty) -> String {
     }
 }
 
-/// An expression decoding the JSON tree `value` as `ty`.
 fn decode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String => format!("try Wire.string({value}, \"{what}\")"),
@@ -311,7 +322,6 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as a JSON tree.
 fn encode(ty: Ty, value: &str, fallible: &HashSet<&str>) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 | Ty::Json => value.into(),
@@ -325,11 +335,19 @@ fn encode(ty: Ty, value: &str, fallible: &HashSet<&str>) -> String {
     }
 }
 
-fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
+fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) -> Result<(), String> {
+    record_declaration(out, record)?;
+    record_decoder(out, record);
+    record_encoder(out, record, fallible);
+    codec_members(out, record.name);
+    out.push_str("}\n");
+    Ok(())
+}
+
+fn record_declaration(out: &mut String, record: &Record) -> Result<(), String> {
     let name = record.name;
     let public = record.visibility == Visibility::Public;
     let json = holds_json(record);
-    let throws = fallible.contains(name);
     doc(out, record.doc, "");
     let mut conformances = Vec::new();
     if public {
@@ -390,11 +408,14 @@ fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
     }
     out.push_str("    }\n");
     if public && record.fields.iter().any(|field| field.ty == Ty::Pairs) {
-        unreachable!("a public record with header pairs needs a hand-written ==");
+        return Err("a public record with header pairs needs a hand-written ==".to_owned());
     }
     out.push_str("}\n\n");
+    Ok(())
+}
 
-    // Decoding.
+fn record_decoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -411,7 +432,6 @@ fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
         let key = field.name;
         let line = match field.presence {
             Presence::Required => {
-                // A JSON value carried as it is may be `null`.
                 let present = if field.ty == Ty::Json {
                     format!("object[\"{key}\"]")
                 } else {
@@ -435,8 +455,10 @@ fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
         out.push_str(&line);
     }
     out.push_str("    }\n\n");
+}
 
-    // Encoding.
+fn record_encoder(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
+    let throws = fallible.contains(record.name);
     let throws_kw = if throws { "throws " } else { "" };
     let _ = write!(
         out,
@@ -462,8 +484,6 @@ fn record_type(out: &mut String, record: &Record, fallible: &HashSet<&str>) {
         out.push_str(&line);
     }
     out.push_str("        return object\n    }\n\n");
-    codec_members(out, name);
-    out.push_str("}\n");
 }
 
 fn round_trip(out: &mut String) {

@@ -6,8 +6,6 @@
 package anonrpc
 
 import anonrpc.generated.ErrorCode
-import okio.ByteString.Companion.decodeBase64
-import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -156,8 +154,8 @@ fun AnonRpcValue.toJson(): Any = when (this) {
     is AnonRpcValue.Bool -> value
     is AnonRpcValue.Number -> if (Wire.isPlain(value)) value else JSONObject().put("number", Wire.nonFinite(value))
     is AnonRpcValue.Text -> value
-    is AnonRpcValue.Bytes -> JSONObject().put("bytes", value.toByteString().base64())
-    is AnonRpcValue.ArrayBuffer -> JSONObject().put("arrayBuffer", value.toByteString().base64())
+    is AnonRpcValue.Bytes -> JSONObject().put("bytes", Base64.encode(value))
+    is AnonRpcValue.ArrayBuffer -> JSONObject().put("arrayBuffer", Base64.encode(value))
     is AnonRpcValue.Array -> JSONArray().also { array -> items.forEach { array.put(it.toJson()) } }
     is AnonRpcValue.Map -> JSONObject().put("map", Wire.entries(entries) { it.toJson() })
 }
@@ -233,7 +231,7 @@ fun LogArg.toJson(): Any = when (this) {
     is LogArg.Bool -> value
     LogArg.Null -> JSONObject.NULL
     LogArg.Undefined -> JSONObject().put("undefined", true)
-    is LogArg.Bytes -> JSONObject().put("bytes", value.toByteString().base64())
+    is LogArg.Bytes -> JSONObject().put("bytes", Base64.encode(value))
     is LogArg.Array -> JSONArray().also { array -> items.forEach { array.put(it.toJson()) } }
     is LogArg.Object -> JSONObject().put("object", Wire.entries(entries) { it.toJson() })
 }
@@ -327,7 +325,7 @@ fun TorInit.Companion.fromWire(bytes: ByteArray): TorInit = fromJson(Wire.parse(
 @AnonRpcWireApi
 fun TorInit.toWire(): ByteArray = Wire.render(toJson())
 
-/** The configuration of `anon_rpc_worker_from_bundle`. */
+/** The settings of a worker started from bundle bytes, which only a browser lane runs. */
 @AnonRpcWireApi
 data class WorkerSettings(
     /** Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`. */
@@ -376,7 +374,9 @@ fun WorkerSettings.Companion.fromWire(bytes: ByteArray): WorkerSettings = fromJs
 @AnonRpcWireApi
 fun WorkerSettings.toWire(): ByteArray = Wire.render(toJson())
 
-/** The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract. */
+/**
+ * The configuration of a worker that reads its specifier contract, which only a browser lane runs.
+ */
 @AnonRpcWireApi
 data class SpecifierInit(
     /** The specifier contract's address. */
@@ -447,33 +447,36 @@ fun SpecifierInit.toWire(): ByteArray = Wire.render(toJson())
 
 /**
  * How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
- * constructor takes it.
+ * constructor takes it. A `direct` of false names no start.
  */
 @AnonRpcWireApi
 data class WorkerStart(
     /** Start each worker over a native Tor client, as `anon_rpc_worker_tor`. */
     val tor: TorInit? = null,
     /**
-     * Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
-     * through one provider.
+     * Start each worker from its specifier contract, every one reading through one provider. A
+     * native build refuses it with `unsupported`.
      */
     val specifier: SpecifierInit? = null,
-    /**
-     * Start each worker from the bundle bytes passed beside this document, as
-     * `anon_rpc_worker_from_bundle`.
-     */
+    /** Start each worker from bundle bytes. A native build refuses it with `unsupported`. */
     val bundle: WorkerSettings? = null,
+    /**
+     * When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
+     * call goes straight from this device.
+     */
+    val direct: Boolean? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun WorkerStart.Companion.fromJson(json: Any?): WorkerStart {
-    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle"))
+    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle", "direct"))
     return WorkerStart(
         tor = Wire.present(o, "tor")?.let { TorInit.fromJson(it) },
         specifier = Wire.present(o, "specifier")?.let { SpecifierInit.fromJson(it) },
         bundle = Wire.present(o, "bundle")?.let { WorkerSettings.fromJson(it) },
+        direct = Wire.present(o, "direct")?.let { Wire.bool(it, "WorkerStart") },
     )
 }
 
@@ -482,6 +485,7 @@ fun WorkerStart.toJson(): JSONObject = JSONObject().also { o ->
     tor?.let { o.put("tor", it.toJson()) }
     specifier?.let { o.put("specifier", it.toJson()) }
     bundle?.let { o.put("bundle", it.toJson()) }
+    direct?.let { o.put("direct", it) }
 }
 
 @AnonRpcWireApi
@@ -737,18 +741,30 @@ fun ResponseHead.toWire(): ByteArray = Wire.render(toJson())
 data class BufferedRequest(
     /** The request without its body. */
     val head: RequestHead,
-    /** The whole body, in base64; none when absent. */
+    /** The whole body, in base64; none when absent or when `text` holds it. */
     val body: String? = null,
+    /**
+     * The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body`
+     * holds it. A request can't carry both.
+     */
+    val text: String? = null,
+    /**
+     * When true, a response body that is valid UTF-8 comes back in `text`, and any other body in
+     * `body`; false when absent.
+     */
+    val textResponse: Boolean? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun BufferedRequest.Companion.fromJson(json: Any?): BufferedRequest {
-    val o = Wire.obj(json, "BufferedRequest", setOf("head", "body"))
+    val o = Wire.obj(json, "BufferedRequest", setOf("head", "body", "text", "text_response"))
     return BufferedRequest(
         head = RequestHead.fromJson(Wire.required(o, "head", "BufferedRequest")),
         body = Wire.present(o, "body")?.let { Wire.string(it, "BufferedRequest") },
+        text = Wire.present(o, "text")?.let { Wire.string(it, "BufferedRequest") },
+        textResponse = Wire.present(o, "text_response")?.let { Wire.bool(it, "BufferedRequest") },
     )
 }
 
@@ -756,6 +772,8 @@ fun BufferedRequest.Companion.fromJson(json: Any?): BufferedRequest {
 fun BufferedRequest.toJson(): JSONObject = JSONObject().also { o ->
     o.put("head", head.toJson())
     body?.let { o.put("body", it) }
+    text?.let { o.put("text", it) }
+    textResponse?.let { o.put("text_response", it) }
 }
 
 @AnonRpcWireApi
@@ -776,20 +794,26 @@ data class BufferedResponse(
      * followed.
      */
     val url: String,
-    /** The whole body, in base64. */
+    /** The whole body, in base64; empty when `text` holds it. */
     val body: String,
+    /**
+     * The whole body as a string, when the request set `text_response` and the body is valid UTF-8;
+     * none otherwise.
+     */
+    val text: String? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun BufferedResponse.Companion.fromJson(json: Any?): BufferedResponse {
-    val o = Wire.obj(json, "BufferedResponse", setOf("status", "headers", "url", "body"))
+    val o = Wire.obj(json, "BufferedResponse", setOf("status", "headers", "url", "body", "text"))
     return BufferedResponse(
         status = Wire.integer(Wire.required(o, "status", "BufferedResponse"), "BufferedResponse", 0xFFFF).toInt(),
         headers = Wire.pairs(Wire.required(o, "headers", "BufferedResponse"), "BufferedResponse"),
         url = Wire.string(Wire.required(o, "url", "BufferedResponse"), "BufferedResponse"),
         body = Wire.string(Wire.required(o, "body", "BufferedResponse"), "BufferedResponse"),
+        text = Wire.present(o, "text")?.let { Wire.string(it, "BufferedResponse") },
     )
 }
 
@@ -799,6 +823,7 @@ fun BufferedResponse.toJson(): JSONObject = JSONObject().also { o ->
     o.put("headers", Wire.pairs(headers))
     o.put("url", url)
     o.put("body", body)
+    text?.let { o.put("text", it) }
 }
 
 @AnonRpcWireApi
@@ -880,7 +905,7 @@ fun ProviderResponse.Companion.fromWire(bytes: ByteArray): ProviderResponse = fr
 @AnonRpcWireApi
 fun ProviderResponse.toWire(): ByteArray = Wire.render(toJson())
 
-/** The configuration of `anon_rpc_http_provider_new`. */
+/** The configuration of an RPC provider that posts JSON-RPC to a URL. */
 @AnonRpcWireApi
 data class HttpProviderInit(
     /** The JSON-RPC endpoint, reached over the plain network. */
@@ -908,10 +933,7 @@ fun HttpProviderInit.Companion.fromWire(bytes: ByteArray): HttpProviderInit = fr
 @AnonRpcWireApi
 fun HttpProviderInit.toWire(): ByteArray = Wire.render(toJson())
 
-/**
- * One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands
- * it to a JavaScript provider.
- */
+/** One JSON-RPC request to an RPC provider. */
 @AnonRpcWireApi
 data class RpcCall(
     /** The JSON-RPC method. */
@@ -1069,8 +1091,7 @@ internal object Wire {
 
     fun bytes(json: Any?, what: String): ByteArray {
         val encoded = string(json, what)
-        return encoded.decodeBase64()?.toByteArray()?.takeIf { it.isNotEmpty() || encoded.isEmpty() }
-            ?: throw invalid(what)
+        return Base64.decode(encoded) ?: throw invalid(what)
     }
 
     fun nonFinite(json: Any?, what: String): Double = when (json) {

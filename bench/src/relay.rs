@@ -1,41 +1,56 @@
-//! A UDP relay in front of a tor-js gateway, one per sample, so a fault cuts one
-//! sample's gateway and nothing else. KPS pins the gateway by its certificate
-//! hash, not its address, so the worker dials the relay unchanged.
-
 use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::Duration;
 
-/// What a drop does to the flows from before it.
+const UDP_PAYLOAD_LEN_MAX: usize = 65_535;
+const STOP_CHECK_INTERVAL: Duration = Duration::from_millis(200);
+const RELAY_MAILBOX_CAPACITY: usize = 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum DropMode {
-    /// None forwards again, as when the gateway restarts and loses its peers.
+pub(crate) enum DropMode {
     Restart,
-    /// All resume.
     Partition,
 }
 
-struct Shared {
-    cut: AtomicBool,
-    stop: AtomicBool,
-    dead: Mutex<HashSet<SocketAddr>>,
-    flows: Mutex<HashMap<SocketAddr, Arc<UdpSocket>>>,
-    forwarded: AtomicU64,
-    dropped: AtomicU64,
+enum Event {
+    FromClient {
+        from: SocketAddr,
+        datagram: Vec<u8>,
+    },
+    FromGateway {
+        client: SocketAddr,
+        datagram: Vec<u8>,
+    },
+    Drop(DropMode),
+    Restore,
+    Counts(SyncSender<(u64, u64)>),
+    Stop,
 }
 
-pub struct Relay {
-    /// What to give the worker in place of the gateway.
-    pub address: String,
-    shared: Arc<Shared>,
+pub(crate) struct Relay {
+    pub(crate) address: String,
+    mailbox: SyncSender<Event>,
+}
+
+struct Flow {
+    up: UdpSocket,
+    _running: SyncSender<()>,
+}
+
+struct Owner {
+    down: UdpSocket,
+    upstream: SocketAddr,
+    mailbox: SyncSender<Event>,
+    cut: bool,
+    dead: HashSet<SocketAddr>,
+    flows: HashMap<SocketAddr, Flow>,
+    forwarded: u64,
+    dropped: u64,
 }
 
 impl Relay {
-    /// Starts a relay for `gateway`, given as `ip:port:certhash`, on loopback. A
-    /// browser needs `LOOPBACK_ICE` to reach it.
-    pub fn start(gateway: &str) -> Result<Self, String> {
+    pub(crate) fn start(gateway: &str) -> Result<Self, String> {
         let bind_ip = "127.0.0.1";
         let mut parts = gateway.splitn(3, ':');
         let (Some(ip), Some(port), Some(hash)) = (parts.next(), parts.next(), parts.next()) else {
@@ -43,105 +58,149 @@ impl Relay {
         };
         let upstream: SocketAddr = format!("{ip}:{port}").parse().map_err(|e| format!("{e}"))?;
         let down = UdpSocket::bind((bind_ip, 0)).map_err(|e| format!("bind {bind_ip}: {e}"))?;
-        down.set_read_timeout(Some(Duration::from_millis(200)))
+        down.set_read_timeout(Some(STOP_CHECK_INTERVAL))
             .map_err(|e| e.to_string())?;
         let port = down.local_addr().map_err(|e| e.to_string())?.port();
-        let shared = Arc::new(Shared {
-            cut: AtomicBool::new(false),
-            stop: AtomicBool::new(false),
-            dead: Mutex::new(HashSet::new()),
-            flows: Mutex::new(HashMap::new()),
-            forwarded: AtomicU64::new(0),
-            dropped: AtomicU64::new(0),
+        let reader = down.try_clone().map_err(|e| e.to_string())?;
+        let (mailbox, inbox) = sync_channel(RELAY_MAILBOX_CAPACITY);
+        let (running, run) = sync_channel(1);
+        let owner = Owner {
+            down,
+            upstream,
+            mailbox: mailbox.clone(),
+            cut: false,
+            dead: HashSet::new(),
+            flows: HashMap::new(),
+            forwarded: 0,
+            dropped: 0,
+        };
+        std::thread::spawn(move || owner.serve(&inbox, running));
+        let sink = mailbox.clone();
+        std::thread::spawn(move || {
+            pump(&reader, &run, &sink, |from, datagram| Event::FromClient {
+                from,
+                datagram,
+            });
         });
-        let serving = shared.clone();
-        let down = Arc::new(down);
-        std::thread::spawn(move || relay_loop(&down, upstream, &serving));
         Ok(Self {
             address: format!("{bind_ip}:{port}:{hash}"),
-            shared,
+            mailbox,
         })
     }
 
-    pub fn drop_now(&self, mode: DropMode) {
-        self.shared.cut.store(true, Ordering::SeqCst);
-        if mode == DropMode::Restart {
-            let mut flows = self.shared.flows.lock().unwrap();
-            let mut dead = self.shared.dead.lock().unwrap();
-            for key in flows.keys() {
-                dead.insert(*key);
-            }
-            flows.clear();
+    pub(crate) fn drop_now(&self, mode: DropMode) {
+        let _ = self.mailbox.send(Event::Drop(mode));
+    }
+
+    pub(crate) fn restore(&self) {
+        let _ = self.mailbox.send(Event::Restore);
+    }
+
+    pub(crate) fn counts(&self) -> (u64, u64) {
+        let (reply, answer) = sync_channel(1);
+        if self.mailbox.send(Event::Counts(reply)).is_err() {
+            return (0, 0);
         }
-    }
-
-    pub fn restore(&self) {
-        self.shared.cut.store(false, Ordering::SeqCst);
-    }
-
-    /// Packets forwarded and dropped, so a run can show its fault took effect.
-    pub fn counts(&self) -> (u64, u64) {
-        (
-            self.shared.forwarded.load(Ordering::SeqCst),
-            self.shared.dropped.load(Ordering::SeqCst),
-        )
+        answer.recv().unwrap_or((0, 0))
     }
 }
 
 impl Drop for Relay {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::SeqCst);
+        let _ = self.mailbox.send(Event::Stop);
     }
 }
 
-fn relay_loop(down: &Arc<UdpSocket>, upstream: SocketAddr, shared: &Arc<Shared>) {
-    let mut buffer = [0u8; 65_535];
-    while !shared.stop.load(Ordering::SeqCst) {
-        let Ok((len, from)) = down.recv_from(&mut buffer) else {
-            continue;
-        };
-        let blocked =
-            shared.cut.load(Ordering::SeqCst) || shared.dead.lock().unwrap().contains(&from);
-        if blocked {
-            shared.dropped.fetch_add(1, Ordering::SeqCst);
-            continue;
-        }
-        let up = {
-            let mut flows = shared.flows.lock().unwrap();
-            match flows.get(&from) {
-                Some(up) => up.clone(),
-                None => {
-                    let Ok(up) = UdpSocket::bind("0.0.0.0:0") else {
-                        continue;
-                    };
-                    let _ = up.set_read_timeout(Some(Duration::from_millis(200)));
-                    let up = Arc::new(up);
-                    flows.insert(from, up.clone());
-                    let reader = up.clone();
-                    let down = down.clone();
-                    let shared = shared.clone();
-                    std::thread::spawn(move || flow_loop(&reader, &down, from, &shared));
-                    up
+impl Owner {
+    fn serve(mut self, inbox: &Receiver<Event>, _running: SyncSender<()>) {
+        for event in inbox {
+            match event {
+                Event::FromClient { from, datagram } => self.client_sent(from, &datagram),
+                Event::FromGateway { client, datagram } => self.gateway_sent(client, &datagram),
+                Event::Drop(mode) => {
+                    self.cut = true;
+                    if mode == DropMode::Restart {
+                        self.dead.extend(self.flows.keys().copied());
+                        self.flows.clear();
+                    }
                 }
+                Event::Restore => self.cut = false,
+                Event::Counts(reply) => {
+                    let _ = reply.send((self.forwarded, self.dropped));
+                }
+                Event::Stop => return,
             }
+        }
+    }
+
+    fn client_sent(&mut self, from: SocketAddr, datagram: &[u8]) {
+        if self.cut || self.dead.contains(&from) {
+            self.dropped += 1;
+            return;
+        }
+        let upstream = self.upstream;
+        let Some(flow) = self.flow_for(from) else {
+            return;
         };
-        shared.forwarded.fetch_add(1, Ordering::SeqCst);
-        let _ = up.send_to(&buffer[..len], upstream);
+        let _ = flow.up.send_to(datagram, upstream);
+        self.forwarded += 1;
+    }
+
+    fn gateway_sent(&mut self, client: SocketAddr, datagram: &[u8]) {
+        if self.cut {
+            self.dropped += 1;
+            return;
+        }
+        if !self.flows.contains_key(&client) {
+            return;
+        }
+        self.forwarded += 1;
+        let _ = self.down.send_to(datagram, client);
+    }
+
+    fn flow_for(&mut self, client: SocketAddr) -> Option<&Flow> {
+        if !self.flows.contains_key(&client) {
+            let up = UdpSocket::bind("0.0.0.0:0").ok()?;
+            let _ = up.set_read_timeout(Some(STOP_CHECK_INTERVAL));
+            let reader = up.try_clone().ok()?;
+            let (running, run) = sync_channel(1);
+            let sink = self.mailbox.clone();
+            std::thread::spawn(move || {
+                pump(&reader, &run, &sink, |_, datagram| Event::FromGateway {
+                    client,
+                    datagram,
+                });
+            });
+            self.flows.insert(
+                client,
+                Flow {
+                    up,
+                    _running: running,
+                },
+            );
+        }
+        self.flows.get(&client)
     }
 }
 
-fn flow_loop(up: &UdpSocket, down: &UdpSocket, client: SocketAddr, shared: &Shared) {
-    let mut buffer = [0u8; 65_535];
-    while !shared.stop.load(Ordering::SeqCst) && !shared.dead.lock().unwrap().contains(&client) {
-        let Ok((len, _)) = up.recv_from(&mut buffer) else {
+fn pump(
+    socket: &UdpSocket,
+    run: &Receiver<()>,
+    sink: &SyncSender<Event>,
+    event: impl Fn(SocketAddr, Vec<u8>) -> Event,
+) {
+    let mut buffer = vec![0u8; UDP_PAYLOAD_LEN_MAX];
+    // Bound: ends when the owner drops this pump's run sender, at a restart or when the relay stops; each read times out at STOP_CHECK_INTERVAL, so the drop is seen.
+    while matches!(run.try_recv(), Err(TryRecvError::Empty)) {
+        let Ok((len, from)) = socket.recv_from(&mut buffer) else {
             continue;
         };
-        if shared.cut.load(Ordering::SeqCst) {
-            shared.dropped.fetch_add(1, Ordering::SeqCst);
+        let Some(datagram) = buffer.get(..len) else {
             continue;
+        };
+        if sink.send(event(from, datagram.to_vec())).is_err() {
+            return;
         }
-        shared.forwarded.fetch_add(1, Ordering::SeqCst);
-        let _ = down.send_to(&buffer[..len], client);
     }
 }
 

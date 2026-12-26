@@ -1,16 +1,31 @@
 [package]
 name = "xtask"
-version.workspace = true
-description = "Repository tasks: cargo xtask generate [--check], cargo xtask audit"
+version = "0.0.0"
+description = "Repository tasks: cargo xtask generate [--check], cargo xtask audit, cargo xtask hygiene"
 publish = false
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
 
 [dependencies]
+tls-client = { path = "../libs/tls/crates/tls-client" }
+x509-verify = { path = "../libs/x509/crates/x509-verify" }
 anon-rpc-catalog = { path = "../crates/anon-rpc-catalog" }
-cbindgen = { version = "0.29.4", default-features = false }
-semver = "1"
-serde_json = "1"
-sha3 = "0.12"
-toml = "1"
+keccak-kmac = { path = "../libs/keccak/crates/keccak-kmac" }
+json = { package = "provisional-json", path = "../libs/json/crates/json" }

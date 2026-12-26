@@ -72,10 +72,6 @@ jobs:
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
       - run: rustup target add ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-
       - run: bun install --frozen-lockfile --cwd packages/node
 
       - run: npm --prefix packages/node run build -- --target ${{ matrix.target }}
@@ -168,10 +164,6 @@ jobs:
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: apple
-
       - id: version
         run: |
           id=$(cargo pkgid -p anon-rpc-c-abi)
@@ -251,14 +243,6 @@ jobs:
 
       - run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: android
-
-      # NDK r30's headers reject the unversioned target triple that
-      # cargo-ndk 4.1.2 passes bindgen; ee7329a passes a versioned one.
-      - run: cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
-
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           gradle-version: "9.8.2"
@@ -273,13 +257,15 @@ jobs:
           id=$(cargo pkgid -p anon-rpc-c-abi)
           echo "version=${id##*[#@]}" >> "$GITHUB_OUTPUT"
 
-      # The Maven repository directory that the bundle task writes.
+      # The Maven repository directory that the bundle tasks write: the
+      # library and its OkHttp adapter.
       - name: Package the Android library
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           name=anon-rpc-rs-android-maven-$VERSION
           gradle -p packages/kotlin :anon-rpc:publishReleasePublicationToBundleRepository \
+            :anon-rpc-okhttp:publishReleasePublicationToBundleRepository \
             -PanonRpcVersion="$VERSION" -PanonRpcRepository="$PWD/dist/$name"
           cp packages/kotlin/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cd dist
@@ -289,13 +275,16 @@ jobs:
       - run: npm --prefix packages/react-native run build:native -- android
 
       # The Flutter package's prebuilt libraries, for Flutter 3.47.8's
-      # minimum Android API level.
+      # minimum Android API level: the NDK's clang wrapper for each target
+      # at that level links the library.
       - name: Build the Flutter package's Android libraries
         run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
-          cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -t x86_64 \
-            rustc --release --locked -p anon-rpc-c-abi --crate-type cdylib
+          bin="$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+            clang=$target
+            if [ "$target" = armv7-linux-androideabi ]; then clang=armv7a-linux-androideabi; fi
+            env "CARGO_TARGET_$(echo "$target" | tr a-z- A-Z_)_LINKER=$bin/${clang}24-clang" \
+              cargo rustc --release --locked -p anon-rpc-c-abi --target "$target" --crate-type cdylib
             mkdir -p "flutter-native/$target"
             cp "target/$target/release/libanon_rpc_c_abi.so" "flutter-native/$target/"
           done
@@ -335,7 +324,10 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - run: bun install --frozen-lockfile --cwd impl
+      # --production installs impl's own dependencies, the harness build's
+      # esbuild and TypeScript, and leaves out every devDependency: the
+      # test engines and oracles that CI installs.
+      - run: bun install --frozen-lockfile --production --cwd impl
 
       - run: npm --prefix impl run build -w harness-core -w browser-harness -w browser-extension-harness
 
@@ -377,7 +369,7 @@ jobs:
         run: |
           name=anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml)
           mkdir -p "dist/$name"
-          cp -R packages/flutter/pubspec.yaml packages/flutter/lib packages/flutter/hook packages/flutter/README.md packages/flutter/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
+          cp -R packages/flutter/pubspec.yaml packages/flutter/lib packages/flutter/hook packages/flutter/darwin packages/flutter/README.md packages/flutter/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cp -R flutter-native "dist/$name/native"
           # The prebuilt library for each target the build hook supports.
           for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android \
@@ -391,6 +383,18 @@ jobs:
               exit 1
             fi
           done
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+
+      # The package:http adapter, whose path dependency names the core
+      # package's directory as both extract into one directory.
+      - name: Package the Flutter package:http adapter
+        run: |
+          core=anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml)
+          name=anon-rpc-rs-flutter-http-$(sed -n 's/^version: //p' packages/flutter_http/pubspec.yaml)
+          mkdir -p "dist/$name"
+          cp -R packages/flutter_http/pubspec.yaml packages/flutter_http/lib packages/flutter_http/README.md packages/flutter_http/LICENSE "dist/$name/"
+          sed -i "s|^    path: \.\./flutter$|    path: ../$core|" "dist/$name/pubspec.yaml"
+          grep -qx "    path: ../$core" "dist/$name/pubspec.yaml"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -430,6 +434,7 @@ jobs:
             "anon-rpc-rs-swift-$workspace.zip"
             "anon-rpc-rs-android-maven-$workspace.zip"
             "anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml).tar.gz"
+            "anon-rpc-rs-flutter-http-$(sed -n 's/^version: //p' packages/flutter_http/pubspec.yaml).tar.gz"
           )
           for platform in darwin-arm64 darwin-x64 linux-x64-gnu linux-arm64-gnu win32-x64-msvc; do
             assets+=("0xbow-anon-rpc-rs-node-$platform-$node.tgz")

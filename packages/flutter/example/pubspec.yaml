@@ -1,5 +1,5 @@
 name: anon_rpc_example
-description: Runs anon_rpc_rs's live checks on a device or simulator.
+description: Runs the live checks of anon_rpc_rs and anon_rpc_rs_http on a device or simulator.
 publish_to: none
 version: 1.0.0+1
 
@@ -9,9 +9,10 @@ environment:
 dependencies:
   anon_rpc_rs:
     path: ..
+  anon_rpc_rs_http:
+    path: ../../flutter_http
   flutter:
     sdk: flutter
-  http: ^1.6.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0

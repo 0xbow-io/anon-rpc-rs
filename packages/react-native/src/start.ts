@@ -4,63 +4,15 @@
 // wire form, for a host whose workers start in the Rust crate. `cargo xtask
 // generate` copies this file into the packages that have such a host.
 
-import { copyPlainValue, type AnonFetch } from "./plain-values";
+import type { AnonFetch } from "./plain-values";
 import type { AnonRpcValue, PoolInit, ReplacingInit, WorkerStart as WireWorkerStart } from "./wire.g";
 
-/** Minimal EIP-1193 provider: enough to read a specifier contract. */
-export type RpcProvider = {
-  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
-};
-
 /**
- * A plain value (SPEC §9.4), as a worker config and a forwarded fetch-init
- * entry take it: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`.
- * Anything else makes the constructor, or the `fetch`, throw a `TypeError`.
+ * A plain value (SPEC §9.4), as a forwarded fetch-init entry takes it: JSON,
+ * plus `undefined`, `Uint8Array` and `ArrayBuffer`. Anything else makes the
+ * `fetch` throw a `TypeError`.
  */
 export type Value = AnonRpcValue;
-
-/** Where a worker keeps its storage, and what its `fetch` may reach. */
-export type HostOptions = {
-  /**
-   * The directory the worker's storage lives in, scoped within it to the
-   * bundle's hash. Defaults to `anon-rpc/worker-storage` in the
-   * platform's local data directory, or on a phone the app's.
-   */
-  storageDir?: string;
-  /** Let the worker's `fetch` reach loopback and private networks. */
-  allowPrivateNetworks?: boolean;
-};
-
-export type WorkerInit = HostOptions & {
-  /** The specifier contract address. */
-  address: string;
-  /** Delivered to the worker as `anonRpcWorker.config`. */
-  config?: Value;
-  /**
-   * The chain the specifier contract is published on, which is the chain
-   * `rpcProvider` must answer for. When set, the worker asks the provider for
-   * `eth_chainId` before reading the specifier, and `ready` fails with
-   * `protocol-error` on any other chain. It does not limit the chains the
-   * worker's fetches reach.
-   */
-  specifierChainId?: number;
-  /**
-   * The bundle hash this host requires, as `0x` and 64 hex digits. When set,
-   * the worker compares it with the specifier's `workerHash()` before
-   * fetching any bundle, and `ready` fails with `protocol-error` when they
-   * differ.
-   */
-  expectedWorkerHash?: string;
-  preExisting?: {
-    /** Reads the specifier contract. */
-    rpcProvider?: RpcProvider;
-  };
-};
-
-export type BundleInit = HostOptions & {
-  /** Delivered to the worker as `anonRpcWorker.config`. */
-  config?: Value;
-};
 
 /**
  * Where the Tor client keeps its state and directory cache, by default
@@ -73,10 +25,11 @@ export type TorConfig = {
 };
 
 /**
- * How a replacing worker or a pool starts each worker: the options of one of
- * `AnonRpcWorker`'s constructors.
+ * How a replacing worker or a pool starts each worker: `{ tor: config }` as
+ * `AnonRpcWorker.tor(config)` does, or `{ direct: true }` as
+ * `AnonRpcWorker.direct()` does, for tests.
  */
-export type WorkerStart = { tor: TorConfig } | { specifier: WorkerInit } | { bundle: Uint8Array; init?: BundleInit };
+export type WorkerStart = { tor: TorConfig } | { direct: true };
 
 export type ReplacingWorkerOptions = {
   /** How each worker starts. */
@@ -113,34 +66,14 @@ export type WorkerGroup = {
 };
 
 /**
- * The wire form of `start`, its bundle bytes, and the provider a specifier
- * start reads through. Every form `start` names crosses, so the crate refuses
- * a start that names more than one.
+ * The wire form of `start`. Every form `start` names crosses, so the crate
+ * refuses a start that names more than one.
  */
-export function startParts(start: WorkerStart): [WireWorkerStart, Uint8Array | undefined, RpcProvider | undefined] {
+export function wireStart(start: WorkerStart): WireWorkerStart {
   const wire: WireWorkerStart = {};
-  let bundle: Uint8Array | undefined;
-  let provider: RpcProvider | undefined;
   if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
-  if ("bundle" in start) {
-    const init = start.init ?? {};
-    wire.bundle = { config: copyPlainValue(init.config, "config"), storage_dir: init.storageDir, allow_private_networks: init.allowPrivateNetworks };
-    bundle = start.bundle;
-  }
-  if ("specifier" in start) {
-    const init = start.specifier;
-    provider = init.preExisting?.rpcProvider;
-    if (!provider) throw new TypeError("preExisting.rpcProvider is required to read the specifier");
-    wire.specifier = {
-      address: init.address,
-      config: copyPlainValue(init.config, "config"),
-      specifier_chain_id: init.specifierChainId,
-      expected_worker_hash: init.expectedWorkerHash,
-      storage_dir: init.storageDir,
-      allow_private_networks: init.allowPrivateNetworks,
-    };
-  }
-  return [wire, bundle, provider];
+  if ("direct" in start) wire.direct = start.direct;
+  return wire;
 }
 
 /** The wire form of a replacing worker's options, starting each worker as `start` says. */

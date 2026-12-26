@@ -8,28 +8,38 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[package.metadata.kani.unstable]
+stubbing = true
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 anon-rpc = { path = "../anon-rpc" }
 anon-rpc-catalog = { path = "../anon-rpc-catalog" }
-anon-rpc-wire = { path = "../anon-rpc-wire" }
-bytes = "1"
-futures-util = { version = "0.3", default-features = false }
-http = "1"
-http-body-util = "0.1"
-# Arti's directory decompression links liblzma. Build it from source, so the
-# static library carries it whatever the build host has installed.
-liblzma = { version = "0.4", features = ["static"] }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
-tokio-util = "0.7"
-
-[target.'cfg(target_os = "ios")'.dependencies]
-core-foundation-sys = { version = "0.8", features = ["mac_os_10_8_features"] }
+anon-rpc-wire = { path = "../anon-rpc-wire", features = ["tor"] }
+channel = { path = "../../libs/channel/crates/channel" }
+poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }
 
 [dev-dependencies]
 anon-rpc = { path = "../anon-rpc", features = ["test-route"] }
-object = "0.41"
-sha3 = "0.12"
+anon-rpc-tor = { path = "../anon-rpc-tor" }
+anon-rpc-tor-native = { path = "../anon-rpc-tor-native" }
+json = { package = "provisional-json", path = "../../libs/json/crates/json" }

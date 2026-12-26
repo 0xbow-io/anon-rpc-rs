@@ -1,27 +1,25 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, LazyLock, MutexGuard, PoisonError},
 };
 
-use anon_rpc::{AnonRpcWorker, HttpRpcProvider, WorkerPool};
+use anon_rpc::{AnonRpcWorker, WorkerPool};
+use anon_rpc_wire::host;
 
 use crate::{
-    error::{Failure, lock},
-    operation::{Operation, RequestBody, ResponseBody},
-    provider::Provider,
+    error::Failure,
+    operation::{Operation, ResponseBody},
+    queue::Queue,
 };
 
-/// What a handle refers to.
 pub(crate) enum Object {
     Worker(AnonRpcWorker),
-    /// A pool's group, which freeing its handle leaves open.
     Group(AnonRpcWorker),
     Pool(WorkerPool),
-    Operation(Arc<Operation>),
-    Body(Arc<ResponseBody>),
-    RequestBody(Arc<RequestBody>),
-    Provider(Arc<Provider>),
-    HttpProvider(Arc<HttpRpcProvider>),
+    Operation(Operation),
+    Body(ResponseBody),
+    RequestBody(Arc<host::RequestBody>),
+    Queue(Queue),
 }
 
 #[derive(Default)]
@@ -30,41 +28,68 @@ struct Table {
     objects: HashMap<u64, Object>,
 }
 
-static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
+static TABLE: LazyLock<std::sync::Mutex<Table>> = LazyLock::new(Default::default);
 
-/// Register `object` and return its handle, which is never 0 and never
-/// reused.
+fn table() -> MutexGuard<'static, Table> {
+    TABLE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub(crate) fn insert(object: Object) -> u64 {
-    let mut table = lock(&TABLE);
+    let mut table = table();
     table.last += 1;
     let handle = table.last;
     table.objects.insert(handle, object);
     handle
 }
 
-/// What `handle` refers to, if `pick` accepts its kind.
 pub(crate) fn get<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
-    lock(&TABLE)
+    with(handle, |object| pick(object))
+}
+
+pub(crate) fn with<T>(
+    handle: u64,
+    visit: impl FnOnce(&mut Object) -> Option<T>,
+) -> Result<T, Failure> {
+    table()
         .objects
-        .get(&handle)
-        .and_then(pick)
+        .get_mut(&handle)
+        .and_then(visit)
         .ok_or(Failure::InvalidHandle)
 }
 
-/// Unregister `handle`, if `pick` accepts its kind, and return what it
-/// referred to.
-pub(crate) fn remove<T>(handle: u64, pick: fn(&Object) -> Option<T>) -> Result<T, Failure> {
-    let mut table = lock(&TABLE);
-    let value = table
+pub(crate) fn with_pair<T>(
+    first: u64,
+    second: u64,
+    visit: impl FnOnce(&mut Object, &mut Object) -> Option<T>,
+) -> Result<T, Failure> {
+    if first == second {
+        return Err(Failure::InvalidHandle);
+    }
+    match table().objects.get_disjoint_mut([&first, &second]) {
+        [Some(first), Some(second)] => visit(first, second).ok_or(Failure::InvalidHandle),
+        _ => Err(Failure::InvalidHandle),
+    }
+}
+
+pub(crate) fn remove<T>(
+    handle: u64,
+    pick: fn(Object) -> Result<T, Box<Object>>,
+) -> Result<T, Failure> {
+    let mut table = table();
+    let object = table
         .objects
-        .get(&handle)
-        .and_then(pick)
+        .remove(&handle)
         .ok_or(Failure::InvalidHandle)?;
-    let removed = table.objects.remove(&handle);
-    // Dropping a worker or a pool closes it; do that outside the lock.
-    drop(table);
-    drop(removed);
-    Ok(value)
+    match pick(object) {
+        Ok(value) => {
+            drop(table);
+            Ok(value)
+        }
+        Err(object) => {
+            table.objects.insert(handle, *object);
+            Err(Failure::InvalidHandle)
+        }
+    }
 }
 
 pub(crate) fn worker(object: &Object) -> Option<AnonRpcWorker> {
@@ -74,12 +99,11 @@ pub(crate) fn worker(object: &Object) -> Option<AnonRpcWorker> {
     }
 }
 
-/// A worker, and whether it is a pool's group.
-pub(crate) fn worker_or_group(object: &Object) -> Option<(AnonRpcWorker, bool)> {
+pub(crate) fn worker_or_group(object: Object) -> Result<(AnonRpcWorker, bool), Box<Object>> {
     match object {
-        Object::Worker(worker) => Some((worker.clone(), false)),
-        Object::Group(group) => Some((group.clone(), true)),
-        _ => None,
+        Object::Worker(worker) => Ok((worker, false)),
+        Object::Group(group) => Ok((group, true)),
+        other => Err(Box::new(other)),
     }
 }
 
@@ -90,37 +114,65 @@ pub(crate) fn pool(object: &Object) -> Option<WorkerPool> {
     }
 }
 
-pub(crate) fn operation(object: &Object) -> Option<Arc<Operation>> {
+pub(crate) fn owned_pool(object: Object) -> Result<WorkerPool, Box<Object>> {
     match object {
-        Object::Operation(operation) => Some(operation.clone()),
+        Object::Pool(pool) => Ok(pool),
+        other => Err(Box::new(other)),
+    }
+}
+
+pub(crate) fn operation(object: &mut Object) -> Option<&mut Operation> {
+    match object {
+        Object::Operation(operation) => Some(operation),
         _ => None,
     }
 }
 
-pub(crate) fn body(object: &Object) -> Option<Arc<ResponseBody>> {
+pub(crate) fn owned_operation(object: Object) -> Result<Operation, Box<Object>> {
     match object {
-        Object::Body(body) => Some(body.clone()),
+        Object::Operation(operation) => Ok(operation),
+        other => Err(Box::new(other)),
+    }
+}
+
+pub(crate) fn body(object: &mut Object) -> Option<&mut ResponseBody> {
+    match object {
+        Object::Body(body) => Some(body),
         _ => None,
     }
 }
 
-pub(crate) fn request_body(object: &Object) -> Option<Arc<RequestBody>> {
+pub(crate) fn owned_body(object: Object) -> Result<ResponseBody, Box<Object>> {
+    match object {
+        Object::Body(body) => Ok(body),
+        other => Err(Box::new(other)),
+    }
+}
+
+pub(crate) fn request_body(object: &Object) -> Option<Arc<host::RequestBody>> {
     match object {
         Object::RequestBody(body) => Some(body.clone()),
         _ => None,
     }
 }
 
-pub(crate) fn provider(object: &Object) -> Option<Arc<Provider>> {
+pub(crate) fn owned_request_body(object: Object) -> Result<Arc<host::RequestBody>, Box<Object>> {
     match object {
-        Object::Provider(provider) => Some(provider.clone()),
+        Object::RequestBody(body) => Ok(body),
+        other => Err(Box::new(other)),
+    }
+}
+
+pub(crate) fn queue(object: &mut Object) -> Option<&mut Queue> {
+    match object {
+        Object::Queue(queue) => Some(queue),
         _ => None,
     }
 }
 
-pub(crate) fn http_provider(object: &Object) -> Option<Arc<HttpRpcProvider>> {
+pub(crate) fn owned_queue(object: Object) -> Result<Queue, Box<Object>> {
     match object {
-        Object::HttpProvider(provider) => Some(provider.clone()),
-        _ => None,
+        Object::Queue(queue) => Ok(queue),
+        other => Err(Box::new(other)),
     }
 }

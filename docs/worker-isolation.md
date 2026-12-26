@@ -1,6 +1,10 @@
 # Worker isolation outside the browser
 
-The `anon-rpc` crate and `@0xbow/anon-rpc-rs-node` run the worker bundle in an embedded QuickJS interpreter whose only route out is the §7 capability API. SPEC §6 requires a harness to run untrusted worker code with no ambient access to the host. A browser gets that from a Web Worker in a null-origin iframe; a native host has to build it. This page gives the measurements from a Node prototype harness that led to QuickJS.
+The native packages send every request over a Tor client that this repository writes in Rust and that runs in your process. The `anon-rpc` crate also has a direct path for tests, which skips Tor. Neither runs a worker bundle. SPEC §6 governs how a harness runs a worker's code, so in a native host it has nothing to confine, and the native packages don't claim §3.1 harness conformance.
+
+The browser lanes are JavaScript harnesses and keep running bundles by address: the web harness, the browser extension harness, and React Native on the web. A browser gets §6 isolation from a Web Worker in a null-origin iframe.
+
+Releases up to 0.4.0-beta.3 ran worker bundles natively, in an embedded QuickJS interpreter, which provides no WebAssembly. The rest of this page records what that host found about confining a worker outside the browser, for anyone who builds a native harness.
 
 ## Node's permission model is not a boundary
 
@@ -17,18 +21,13 @@ Confining Node with Landlock and seccomp worked, with structural costs:
 - Landlock's network rights cover TCP only from ABI 4 through 9; UDP arrives in ABI 10 (Linux 7.2). A seccomp filter closed UDP and abstract Unix sockets and denied 23 system calls, which matters only after a V8 or JIT bug, when every JavaScript-level check has already failed.
 - Neither layer covers CPU time or memory, and neither covers `process.env`, so the child had to start with an empty environment.
 
-## Why QuickJS
+## What an interpreter gave
 
-An interpreter makes the language runtime the boundary:
+The native host made the language runtime the boundary:
 
-- A bare QuickJS context has the ECMAScript intrinsics and nothing else: no `console`, timers, `fetch`, streams, `WebAssembly`, `require`, or `process`. The guest prelude (`crates/anon-rpc/src/host/sandbox/prelude/`) defines the pure-computation platform (encoders, URL parsing, streams, `Headers`, `Response`) and then deletes the raw host bridge from the global object. Each global name the guest sees either carries no authority or is a capability the host chose to install.
-- The structure closes the realm escape. A host function is a QuickJS function backed by a C callback, so `fn.constructor` is the guest realm's `Function`. Values cross the boundary only as copies (strings, numbers, byte buffers).
-- `fetch` is a capability the host grants. The host performs every request, resolves the name, and applies its address policy to the address it resolved, so a worker cannot reach a refused address through a hostname.
-- Runaway loops, recursion, and allocation fail the worker alone: an interrupt handler enforces a deadline, and the runtime caps the heap and the stack.
-- It runs wherever the host runs. The cost is interpreter speed, roughly 50 times slower than V8 on compute, which matters little for RPC-shaped work.
+- A bare QuickJS context has the ECMAScript intrinsics and nothing else: no `console`, timers, `fetch`, streams, `WebAssembly`, `require`, or `process`. The host defined the pure-computation platform (encoders, URL parsing, streams, `Headers`, `Response`) in a prelude and then deleted the raw host bridge from the global object, so each global name the guest saw either carried no authority or was a capability the host chose to install.
+- A host function was a QuickJS function backed by a C callback, so `fn.constructor` was the guest realm's `Function`. Values crossed the boundary only as copies (strings, numbers, byte buffers).
+- The host performed every request, resolved the name, and applied its address policy to the address it resolved, so a worker could not reach a refused address through a hostname.
+- An interrupt handler enforced a deadline per guest entry, and the runtime capped the heap and the stack, so runaway loops, recursion, and allocation failed the worker alone.
 
-## The Wasm isolate and the native one
-
-The Node prototype ran QuickJS compiled to Wasm (quickjs-emscripten) on a `worker_thread`. Its memory boundary was the Wasm linear memory: guest code could address only that instance's memory. Because Wasm bounds-checks every access, the interpreter's C code couldn't read or write host memory. The stack was the weak point. Emscripten fixes the Wasm stack at 64 KiB, and QuickJS measures its stack budget against that stack, so QuickJS's 256 KiB default did not trigger. Deep recursion, or `JSON.stringify` of a deep object, exhausted the Wasm stack and raised a `RangeError` through the host. The prototype had to set a 48 KiB budget, which capped guest recursion near 276 frames.
-
-`@0xbow/anon-rpc-rs-node` runs QuickJS compiled for the host through `rquickjs`, inside the `anon-rpc-node` add-on, which links the `anon-rpc` crate. Each worker gets a dedicated thread with an 8 MiB stack, a 64 MiB heap, a 1 MiB stack budget, and a 5-second deadline per guest entry. No linear memory surrounds the interpreter: the boundary is QuickJS's object model and the C bridge in `crates/anon-rpc/src/host/sandbox/bridge.rs`. A memory-safety bug in the interpreter therefore reaches the host process, where the Wasm build confined it to the instance. In exchange, the stack budget sits well inside a real thread stack, so guest recursion can go as deep as the 1 MiB budget allows. The same sandbox also serves every native platform the crate supports.
+The cost was interpreter speed and the interpreter's C code in the host process. QuickJS compiled to Wasm (quickjs-emscripten) confined a memory-safety bug to the instance's linear memory, but Emscripten fixes the Wasm stack at 64 KiB, so the Node prototype had to set a 48 KiB stack budget, which capped guest recursion near 276 frames. The native host ran QuickJS compiled for the host on a dedicated thread per worker, with an 8 MiB stack, a 64 MiB heap, a 1 MiB stack budget, and a 5-second deadline per guest entry. There, the boundary was QuickJS's object model and the C bridge, and an interpreter bug reached the host process.

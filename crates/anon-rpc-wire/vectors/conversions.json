@@ -1,0 +1,544 @@
+{
+  "parse": [
+    {
+      "name": "a malformed document names the position and not the content",
+      "what": "request head",
+      "document": "{\"url\": \"https://secret.example/\"",
+      "code": "unsupported",
+      "message_starts": "invalid request head JSON at line 1",
+      "message_omits": "secret"
+    }
+  ],
+  "request_head": [
+    {
+      "name": "fields become a request extension",
+      "head": {
+        "url": "https://rpc.example/",
+        "fields": {
+          "map": [
+            [
+              "isolationKey",
+              "account-1"
+            ],
+            [
+              "bytes",
+              {
+                "bytes": "AQ=="
+              }
+            ]
+          ]
+        }
+      },
+      "method": "GET",
+      "fields": {
+        "map": [
+          [
+            "isolationKey",
+            "account-1"
+          ],
+          [
+            "bytes",
+            {
+              "bytes": "AQ=="
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a head without fields adds no extension",
+      "head": {
+        "url": "https://rpc.example/"
+      },
+      "method": "GET",
+      "fields": null
+    },
+    {
+      "name": "fields that are not a map are refused",
+      "head": {
+        "url": "https://rpc.example/",
+        "fields": [
+          "isolationKey"
+        ]
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "post is normalized",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "post"
+      },
+      "method": "POST",
+      "fields": null
+    },
+    {
+      "name": "Get is normalized",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "Get"
+      },
+      "method": "GET",
+      "fields": null
+    },
+    {
+      "name": "patch is kept as sent",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "patch"
+      },
+      "method": "patch",
+      "fields": null
+    },
+    {
+      "name": "PATCH is kept as sent",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "PATCH"
+      },
+      "method": "PATCH",
+      "fields": null
+    },
+    {
+      "name": "CONNECT is forbidden",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "CONNECT"
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "trace is forbidden",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "trace"
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "Track is forbidden",
+      "head": {
+        "url": "https://rpc.example/",
+        "method": "Track"
+      },
+      "error": "unsupported"
+    }
+  ],
+  "buffered_request": [
+    {
+      "name": "a buffered request decodes its body and keeps its fields",
+      "request": {
+        "head": {
+          "method": "post",
+          "url": "https://rpc.example/",
+          "fields": {
+            "map": [
+              [
+                "k",
+                "v"
+              ]
+            ]
+          }
+        },
+        "body": "e30="
+      },
+      "method": "POST",
+      "fields": {
+        "map": [
+          [
+            "k",
+            "v"
+          ]
+        ]
+      },
+      "body": "{}"
+    },
+    {
+      "name": "a body that is not base64 is refused",
+      "request": {
+        "head": {
+          "url": "https://rpc.example/"
+        },
+        "body": "***"
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "a text body crosses as its UTF-8 bytes, NUL, byte order mark and U+2028 included",
+      "request": {
+        "head": {
+          "method": "POST",
+          "url": "https://rpc.example/"
+        },
+        "text": "\ufeff{\"a\":\"\u0000\u2028\ud83d\ude00\"}",
+        "text_response": true
+      },
+      "method": "POST",
+      "fields": null,
+      "body": "\ufeff{\"a\":\"\u0000\u2028\ud83d\ude00\"}"
+    },
+    {
+      "name": "an empty text body is an empty body",
+      "request": {
+        "head": {
+          "url": "https://rpc.example/"
+        },
+        "text": ""
+      },
+      "method": "GET",
+      "fields": null,
+      "body": ""
+    },
+    {
+      "name": "a request with both a base64 body and a text body is refused",
+      "request": {
+        "head": {
+          "url": "https://rpc.example/"
+        },
+        "body": "e30=",
+        "text": "{}"
+      },
+      "error": "unsupported",
+      "message": "the request has both a base64 body and a text body"
+    }
+  ],
+  "buffered_response": [
+    {
+      "name": "a JSON-RPC body crosses as text",
+      "form": "text",
+      "body_hex": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a22307831227d",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "",
+        "text": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x1\"}"
+      }
+    },
+    {
+      "name": "a body that isn't UTF-8 falls back to base64",
+      "form": "text",
+      "body_hex": "7b2261223a22ff227d",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "eyJhIjoi/yJ9"
+      }
+    },
+    {
+      "name": "a byte order mark, NUL, U+2028 and an astral character stay in the text",
+      "form": "text",
+      "body_hex": "efbbbf00e280a8f09f98807f",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "",
+        "text": "\ufeff\u0000\u2028\ud83d\ude00\u007f"
+      }
+    },
+    {
+      "name": "an encoded surrogate isn't UTF-8 and falls back to base64",
+      "form": "text",
+      "body_hex": "eda080",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "7aCA"
+      }
+    },
+    {
+      "name": "a truncated sequence falls back to base64",
+      "form": "text",
+      "body_hex": "6f6be280",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "b2vigA=="
+      }
+    },
+    {
+      "name": "an empty body crosses as empty text",
+      "form": "text",
+      "body_hex": "",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "",
+        "text": ""
+      }
+    },
+    {
+      "name": "without text_response a text body stays in base64",
+      "form": "base64",
+      "body_hex": "7b226f6b223a747275657d",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "eyJvayI6dHJ1ZX0="
+      }
+    }
+  ],
+  "buffered_document": [
+    {
+      "name": "a text body with a lone leading surrogate is refused",
+      "document": "{\"head\":{\"url\":\"https://rpc.example/\"},\"text\":\"a\\ud800b\"}",
+      "code": "unsupported",
+      "message_starts": "invalid buffered request JSON at line 1"
+    },
+    {
+      "name": "a text body with a lone trailing surrogate is refused",
+      "document": "{\"head\":{\"url\":\"https://rpc.example/\"},\"text\":\"\\udc00\"}",
+      "code": "unsupported",
+      "message_starts": "invalid buffered request JSON at line 1"
+    }
+  ],
+  "pool_options": [
+    {
+      "name": "a fractional call timeout and a spare count",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "call_timeout_ms": 1.5,
+        "spare": 2
+      },
+      "max_workers": 2,
+      "spare": 2,
+      "call_timeout_us": 1500
+    },
+    {
+      "name": "no workers",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 0
+      },
+      "error": "unsupported",
+      "message": "max_workers must be a whole number of at least 1"
+    },
+    {
+      "name": "a fractional worker count",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 1.5
+      },
+      "error": "unsupported",
+      "message": "max_workers must be a whole number of at least 1"
+    },
+    {
+      "name": "a worker count above u32::MAX",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 4294967296
+      },
+      "error": "unsupported",
+      "message": "max_workers must be a whole number of at least 1"
+    },
+    {
+      "name": "a worker count of u32::MAX",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 4294967295,
+        "spare": 0
+      },
+      "max_workers": 4294967295,
+      "spare": 0,
+      "call_timeout_us": null
+    },
+    {
+      "name": "a negative spare count",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "spare": -1
+      },
+      "error": "unsupported",
+      "message": "spare must be a whole number of at least 0"
+    },
+    {
+      "name": "a negative idle close",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "idle_close_ms": -1
+      },
+      "error": "unsupported",
+      "message": "idle_close_ms must be a number of milliseconds, not negative"
+    },
+    {
+      "name": "a negative ready timeout",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 2,
+        "ready_timeout_ms": -0.5
+      },
+      "error": "unsupported",
+      "message": "ready_timeout_ms must be a number of milliseconds, not negative"
+    }
+  ],
+  "replacing_options": [
+    {
+      "name": "a negative call timeout",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "call_timeout_ms": -1
+      },
+      "error": "unsupported"
+    }
+  ],
+  "group_idle_close": [
+    {
+      "name": "a negative group idle close",
+      "group": {
+        "key": "a",
+        "idle_close_ms": -1
+      },
+      "error": "unsupported"
+    }
+  ],
+  "tor_directories": [
+    {
+      "name": "a cache directory left out goes under the cache root",
+      "init": {
+        "data_root": "/data",
+        "cache_root": "/cache",
+        "state_dir": "/own"
+      },
+      "state_dir": "/own",
+      "cache_dir": "/cache/anon-rpc/tor-cache"
+    }
+  ],
+  "nesting": [
+    {
+      "name": "a plain value of 128 nested arrays",
+      "kind": "value",
+      "wrap": "array",
+      "depth": 128,
+      "accepted": true
+    },
+    {
+      "name": "a plain value of 129 nested arrays",
+      "kind": "value",
+      "wrap": "array",
+      "depth": 129,
+      "accepted": false
+    },
+    {
+      "name": "a plain value of 129 nested maps",
+      "kind": "value",
+      "wrap": "map",
+      "depth": 129,
+      "accepted": false
+    },
+    {
+      "name": "a log argument of 128 nested objects",
+      "kind": "log_arg",
+      "wrap": "object",
+      "depth": 128,
+      "accepted": true
+    },
+    {
+      "name": "a log argument of 129 nested arrays",
+      "kind": "log_arg",
+      "wrap": "array",
+      "depth": 129,
+      "accepted": false
+    }
+  ],
+  "refused_starts": [
+    {
+      "name": "a specifier start: a zero specifier chain id",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "specifier_chain_id": 0
+        }
+      },
+      "error": "unsupported",
+      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+    },
+    {
+      "name": "a specifier start: an expected worker hash that is too short",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "expected_worker_hash": "0x1234"
+        }
+      },
+      "error": "unsupported",
+      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+    },
+    {
+      "name": "a specifier start: an expected worker hash without 0x",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "expected_worker_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "error": "unsupported",
+      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+    },
+    {
+      "name": "a specifier start: a chain id and a worker hash",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "specifier_chain_id": 11155111,
+          "expected_worker_hash": "0xabababababababababababababababababababababababababababababababab"
+        }
+      },
+      "error": "unsupported",
+      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+    },
+    {
+      "name": "a bundle start: a storage directory left out goes under the data root",
+      "start": {
+        "bundle": {
+          "data_root": "/data"
+        }
+      },
+      "error": "unsupported",
+      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+    },
+    {
+      "name": "a direct start beside a Tor start",
+      "start": {
+        "tor": {},
+        "direct": true
+      },
+      "error": "unsupported",
+      "message": "start names exactly one of tor, specifier, bundle and direct"
+    },
+    {
+      "name": "a direct start of false names no start",
+      "start": {
+        "direct": false
+      },
+      "error": "unsupported",
+      "message": "start names exactly one of tor, specifier, bundle and direct"
+    }
+  ]
+}

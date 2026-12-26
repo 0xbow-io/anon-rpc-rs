@@ -1,48 +1,66 @@
-//! Stock browsers over their own debugging protocols: Chrome and Android Chrome
-//! over CDP, Firefox over WebDriver BiDi, iOS Safari through `safaridriver`.
-
 use crate::conn::Conn;
-use serde_json::{Value, json};
-use std::collections::HashMap;
+use json::{Value, json};
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 const CALL: Duration = Duration::from_secs(30);
+const STARTUP_DEADLINE: Duration = Duration::from_secs(60);
+const STARTUP_POLL: Duration = Duration::from_millis(250);
+const ENDPOINT_POLL: Duration = Duration::from_millis(50);
+const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(120);
+const PROFILE_REMOVE_TRIES_MAX: u32 = 5;
+const PROFILE_REMOVE_RETRY: Duration = Duration::from_millis(100);
+const CONSOLE_LINES_MAX: usize = 200;
+const CONSOLE_LINE_CHARS_MAX: usize = 300;
+const IOS_SIMULATOR_DEFAULT: &str = "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67";
+const ANDROID_SERIAL_DEFAULT: &str = "emulator-5554";
+const BIDI_CAPTURE_KEY: &str = "";
+const BIDI_LISTENING: &str = "WebDriver BiDi listening on ";
+const HEAD_END: &[u8] = b"\r\n\r\n";
+const RESPONSE_LEN_MAX: usize = 16 * 1024 * 1024;
+const RESPONSE_CHUNK_LEN: usize = 8192;
+const STDERR_LOG: &str = "bench-stderr.log";
+const WINDOW_WIDTH: u32 = 1280;
+const WINDOW_HEIGHT: u32 = 900;
+const WEBSOCKET_HANDSHAKE_METHOD: &str = "GET";
+const APPLESS_STATIC_PATH: &str = "/robots.txt";
+const CAPTURE_MAILBOX_CAPACITY: usize = 256;
+const SAFARI_MAILBOX_CAPACITY: usize = 16;
+const TURN_MAILBOX_CAPACITY: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Engine {
+pub(crate) enum Engine {
     Chrome,
     Firefox,
-    /// Mobile Safari in the simulator named by `IOS_SIMULATOR`. One session at a
-    /// time, so samples queue for it.
     IosSafari,
-    /// Chrome on the device named by `ANDROID_SERIAL`. One page at a time, so
-    /// samples queue for it.
     AndroidChrome,
 }
 
-/// The iOS simulator the device lanes use.
-pub fn ios_simulator() -> String {
-    std::env::var("IOS_SIMULATOR").unwrap_or_else(|_| "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67".into())
+pub(crate) fn ios_simulator() -> String {
+    std::env::var("IOS_SIMULATOR").unwrap_or_else(|_| IOS_SIMULATOR_DEFAULT.into())
 }
 
-/// The Android device the device lanes use.
-pub fn android_serial() -> String {
-    std::env::var("ANDROID_SERIAL").unwrap_or_else(|_| "emulator-5554".into())
+pub(crate) fn android_serial() -> String {
+    std::env::var("ANDROID_SERIAL").unwrap_or_else(|_| ANDROID_SERIAL_DEFAULT.into())
 }
 
-/// Lets WebRTC reach loopback, for a lane with a relay in front of its gateway. It
-/// changes which candidates a browser offers, so only those lanes turn it on.
-pub static LOOPBACK_ICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Ice {
+    Host,
+    Loopback,
+}
 
-static SAFARI: Mutex<()> = Mutex::new(());
-static ANDROID: Mutex<()> = Mutex::new(());
+static SAFARI_TURNS: OnceLock<Turns> = OnceLock::new();
+static ANDROID_TURNS: OnceLock<Turns> = OnceLock::new();
 
 impl Engine {
-    pub fn parse(name: &str) -> Result<Self, String> {
+    pub(crate) fn parse(name: &str) -> Result<Self, String> {
         match name {
             "chrome" => Ok(Self::Chrome),
             "firefox" => Ok(Self::Firefox),
@@ -52,7 +70,7 @@ impl Engine {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Chrome => "chrome",
             Self::Firefox => "firefox",
@@ -71,120 +89,94 @@ impl Engine {
     }
 }
 
-/// A request that a page or any of its frames and workers sent itself.
 #[derive(Clone, Debug)]
-pub struct Direct {
-    pub method: String,
-    pub url: String,
-    pub body: Option<String>,
+pub(crate) struct Direct {
+    pub(crate) method: String,
+    pub(crate) url: String,
+    pub(crate) body: Option<String>,
 }
 
 #[derive(Default)]
 struct Captured {
-    /// CDP: a child session's root session.
-    roots: HashMap<String, String>,
-    /// By root session, or `""` for BiDi, which runs one page per browser when
-    /// capturing.
+    root_of_session: HashMap<String, String>,
     requests: HashMap<String, Vec<Direct>>,
-    /// Console errors and warnings, by the same key.
     console: HashMap<String, Vec<String>>,
 }
 
-pub struct Browser {
-    pub engine: Engine,
+pub(crate) struct Browser {
+    pub(crate) engine: Engine,
     child: Option<Child>,
     profile: PathBuf,
     backend: Backend,
-    captured: Arc<Mutex<Captured>>,
-    _turn: Option<std::sync::MutexGuard<'static, ()>>,
+    captures: Captures,
+    _turn: Option<Turn>,
 }
 
 enum Backend {
-    Debug(Arc<Conn>),
-    Safari(Arc<SafariSession>),
+    Debug(Conn),
+    Safari(SafariSession),
 }
 
-static PROFILE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    static PROFILES_MADE: Cell<u64> = const { Cell::new(0) };
+}
 
 fn new_profile() -> Result<PathBuf, String> {
-    let n = PROFILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("anon-rpc-bench-{}-{n}", std::process::id()));
+    let n = PROFILES_MADE.with(|made| {
+        let n = made.get();
+        made.set(n + 1);
+        n
+    });
+    let thread: String = format!("{:?}", std::thread::current().id())
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    let name = format!("anon-rpc-bench-{}-{thread}-{n}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
     std::fs::create_dir_all(&dir).map_err(|e| format!("profile: {e}"))?;
     Ok(dir)
 }
 
 impl Browser {
-    pub fn launch(engine: Engine) -> Result<Self, String> {
-        Self::launch_binary(engine, None)
+    pub(crate) fn launch(engine: Engine, ice: Ice) -> Result<Self, String> {
+        Self::launch_binary(engine, None, ice)
     }
 
-    /// `binary` replaces the stock build, for a lane that needs another one.
-    pub fn launch_binary(engine: Engine, binary: Option<&str>) -> Result<Self, String> {
+    pub(crate) fn launch_binary(
+        engine: Engine,
+        binary: Option<&str>,
+        ice: Ice,
+    ) -> Result<Self, String> {
         match engine {
-            Engine::Chrome | Engine::Firefox => Self::launch_desktop(engine, binary),
+            Engine::Chrome | Engine::Firefox => Self::launch_desktop(engine, binary, ice),
             Engine::IosSafari => Self::launch_ios_safari(),
             Engine::AndroidChrome => Self::attach_android(),
         }
     }
 
-    fn launch_desktop(engine: Engine, binary: Option<&str>) -> Result<Self, String> {
+    fn launch_desktop(engine: Engine, binary: Option<&str>, ice: Ice) -> Result<Self, String> {
         let profile = new_profile()?;
-        let mut command = Command::new(binary.unwrap_or(engine.binary()));
-        match engine {
-            Engine::Chrome => {
-                command.args([
-                    "--headless=new",
-                    "--remote-debugging-port=0",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--use-mock-keychain",
-                    "--password-store=basic",
-                    "--disable-background-networking",
-                    "--disable-background-timer-throttling",
-                    "--disable-backgrounding-occluded-windows",
-                    "--disable-renderer-backgrounding",
-                    "--disable-component-update",
-                    "--disable-sync",
-                    "--window-size=1280,900",
-                    "about:blank",
-                ]);
-                command.arg(format!("--user-data-dir={}", profile.display()));
-                if LOOPBACK_ICE.load(std::sync::atomic::Ordering::SeqCst) {
-                    command.arg("--allow-loopback-in-peer-connection");
-                }
-            }
-            _ => {
-                let mut prefs = FIREFOX_PREFS.to_owned();
-                if LOOPBACK_ICE.load(std::sync::atomic::Ordering::SeqCst) {
-                    prefs.push_str("user_pref(\"media.peerconnection.ice.loopback\", true);\nuser_pref(\"media.peerconnection.ice.obfuscate_host_addresses\", false);\n");
-                }
-                std::fs::write(profile.join("user.js"), prefs)
-                    .map_err(|e| format!("user.js: {e}"))?;
-                command.args(["--headless", "--no-remote", "--profile"]);
-                command.arg(&profile);
-                command.arg("--remote-debugging-port=0");
-                // A Playwright build looks for its profile folder here on macOS.
-                if binary.is_some() {
-                    command.env("MOZ_APP_DATA", &profile);
-                }
-            }
+        let program = binary.unwrap_or(engine.binary());
+        let mut command = Command::new(program);
+        if engine == Engine::Chrome {
+            chrome_args(&mut command, &profile, ice);
+        } else {
+            firefox_args(&mut command, &profile, binary.is_some(), ice)?;
         }
-        let log = std::fs::File::create(profile.join("bench-stderr.log"))
-            .map_err(|e| format!("log: {e}"))?;
+        let log =
+            std::fs::File::create(profile.join(STDERR_LOG)).map_err(|e| format!("log: {e}"))?;
         command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log);
-        let child = command
-            .spawn()
-            .map_err(|e| format!("{}: {e}", binary.unwrap_or(engine.binary())))?;
+        let child = command.spawn().map_err(|e| format!("{program}: {e}"))?;
         let mut guard = Guard {
             child: Some(child),
             profile: profile.clone(),
         };
         let url = wait_for_endpoint(engine, &profile)?;
-        let captured = Arc::new(Mutex::new(Captured::default()));
-        let conn = connect_events(&url, engine, &captured)?;
+        let captures = Captures::start();
+        let conn = connect_events(&url, engine, &captures)?;
         if engine == Engine::Firefox {
             conn.call("session.new", json!({ "capabilities": {} }), None, CALL)?;
         }
@@ -193,16 +185,14 @@ impl Browser {
             child: guard.child.take(),
             profile,
             backend: Backend::Debug(conn),
-            captured,
+            captures,
             _turn: None,
         })
     }
 
     fn launch_ios_safari() -> Result<Self, String> {
         let engine = Engine::IosSafari;
-        let turn = SAFARI
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let turn = SAFARI_TURNS.get_or_init(Turns::start).take();
         let port = free_port()?;
         let child = Command::new(engine.binary())
             .args(["-p", &port.to_string()])
@@ -215,105 +205,39 @@ impl Browser {
             child: Some(child),
             profile: PathBuf::new(),
         };
-        let capabilities = json!({
-            "browserName": "Safari", "platformName": "iOS",
-            "safari:useSimulator": true, "safari:deviceUDID": ios_simulator(),
-        });
-        let began = Instant::now();
-        let session = loop {
-            match webdriver(
-                port,
-                "POST",
-                "/session",
-                &json!({ "capabilities": { "alwaysMatch": capabilities } }),
-            ) {
-                Ok(value) => break value["sessionId"].as_str().unwrap_or("").to_owned(),
-                Err(error) if began.elapsed() > Duration::from_secs(60) => {
-                    return Err(format!("safaridriver session: {error}"));
-                }
-                Err(_) => std::thread::sleep(Duration::from_millis(250)),
-            }
-        };
-        let safari = Arc::new(SafariSession {
-            port,
-            session,
-            focus: Mutex::new(String::new()),
-        });
+        let session = safari_session(port)?;
         Ok(Self {
             engine,
             child: guard.child.take(),
             profile: PathBuf::new(),
-            backend: Backend::Safari(safari),
-            captured: Arc::new(Mutex::new(Captured::default())),
+            backend: Backend::Safari(SafariSession::start(port, session)),
+            captures: Captures::start(),
             _turn: Some(turn),
         })
     }
 
     fn attach_android() -> Result<Self, String> {
-        let turn = ANDROID
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let serial = android_serial();
-        adb(
-            &serial,
-            &["shell", "am", "force-stop", "com.android.chrome"],
-        )?;
-        adb(
-            &serial,
-            &[
-                "shell",
-                "am",
-                "start",
-                "-a",
-                "android.intent.action.VIEW",
-                "-d",
-                "http://127.0.0.1:1/",
-                "com.android.chrome",
-            ],
-        )?;
-        let port = free_port()?;
-        adb(
-            &serial,
-            &[
-                "forward",
-                &format!("tcp:{port}"),
-                "localabstract:chrome_devtools_remote",
-            ],
-        )?;
-        let began = Instant::now();
-        let url = loop {
-            let found = http_get(port, "/json/version").ok().and_then(|text| {
-                let value: Value = serde_json::from_str(&text).ok()?;
-                value["webSocketDebuggerUrl"].as_str().map(str::to_owned)
-            });
-            if let Some(url) = found {
-                break url;
-            }
-            if began.elapsed() > Duration::from_secs(60) {
-                return Err("Android Chrome opened no debugging socket".into());
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        };
+        let turn = ANDROID_TURNS.get_or_init(Turns::start).take();
+        let port = open_android_chrome(&android_serial())?;
+        let url = android_debugger_url(port)?;
         let path = url.split_once("/devtools").map_or("", |(_, rest)| rest);
-        let captured = Arc::new(Mutex::new(Captured::default()));
+        let captures = Captures::start();
         let conn = connect_events(
             &format!("ws://127.0.0.1:{port}/devtools{path}"),
             Engine::Chrome,
-            &captured,
+            &captures,
         )?;
         Ok(Self {
             engine: Engine::AndroidChrome,
             child: None,
             profile: PathBuf::new(),
             backend: Backend::Debug(conn),
-            captured,
+            captures,
             _turn: Some(turn),
         })
     }
 
-    /// A page in a context of its own, with `preload` set to run in each new
-    /// document.
-    pub fn new_page(&self, preload: &str, capture: bool) -> Result<Page, String> {
+    pub(crate) fn new_page(&self, preload: &str, capture: bool) -> Result<Page, String> {
         match (&self.backend, self.engine) {
             (Backend::Safari(session), _) => {
                 let window = webdriver(
@@ -323,131 +247,69 @@ impl Browser {
                     &json!(null),
                 )?;
                 Ok(Page {
-                    captured: self.captured.clone(),
+                    captures: self.captures.clone(),
                     kind: PageKind::Safari {
                         session: session.clone(),
                         window: window.as_str().unwrap_or("").to_owned(),
                         preload: preload.to_owned(),
-                        seeded: Mutex::new(false),
                     },
                 })
             }
             (Backend::Debug(conn), Engine::Firefox) => self.new_bidi_page(conn, preload, capture),
             (Backend::Debug(conn), Engine::AndroidChrome) => {
-                self.cdp_page_in(conn, None, preload, capture)
+                let tab = android_open_tab(conn)?;
+                self.cdp_page_in(conn, &tab, None, preload, capture)
             }
             (Backend::Debug(conn), _) => {
-                let context = conn.call("Target.createBrowserContext", json!({}), None, CALL)?
-                    ["browserContextId"]
-                    .as_str()
-                    .ok_or("no browserContextId")?
-                    .to_owned();
-                self.cdp_page_in(conn, Some(context), preload, capture)
+                let reply = conn.call("Target.createBrowserContext", json!({}), None, CALL)?;
+                let context = reply_str(&reply, "browserContextId")?;
+                let target = create_target(conn, Some(context.as_str()), true)?;
+                self.cdp_page_in(conn, &target, Some(context), preload, capture)
             }
         }
     }
 
     fn cdp_page_in(
         &self,
-        conn: &Arc<Conn>,
+        conn: &Conn,
+        target: &str,
         context: Option<String>,
         preload: &str,
         capture: bool,
     ) -> Result<Page, String> {
-        let target = if self.engine == Engine::AndroidChrome {
-            // Android Chrome has one profile and opens with a tab, which this uses.
-            let targets = conn.call("Target.getTargets", json!({}), None, CALL)?;
-            targets["targetInfos"]
-                .as_array()
-                .and_then(|list| list.iter().find(|t| t["type"] == "page"))
-                .and_then(|t| t["targetId"].as_str())
-                .ok_or("no tab open")?
-                .to_owned()
-        } else {
-            let mut target = json!({ "url": "about:blank" });
-            if let Some(context) = &context {
-                target["browserContextId"] = json!(context);
-                target["newWindow"] = json!(true);
-                target["width"] = json!(1280);
-                target["height"] = json!(900);
-            }
-            conn.call("Target.createTarget", target, None, CALL)?["targetId"]
-                .as_str()
-                .ok_or("no targetId")?
-                .to_owned()
-        };
-        let session = conn.call(
-            "Target.attachToTarget",
-            json!({ "targetId": target, "flatten": true }),
-            None,
-            CALL,
-        )?["sessionId"]
-            .as_str()
-            .ok_or("no sessionId")?
-            .to_owned();
+        let session = attach_target(conn, target)?;
         let on = Some(session.as_str());
-        self.captured
-            .lock()
-            .unwrap()
-            .roots
-            .insert(session.clone(), session.clone());
+        self.captures.tell(CaptureEvent::Root(session.clone()));
         conn.call("Page.enable", json!({}), on, CALL)?;
         conn.call("Runtime.enable", json!({}), on, CALL)?;
-        conn.call(
-            "Page.addScriptToEvaluateOnNewDocument",
-            json!({ "source": format!("({preload})()") }),
-            on,
-            CALL,
-        )?;
+        add_preload(conn, on, preload)?;
         if capture {
             conn.call("Network.enable", json!({}), on, CALL)?;
         }
-        // Child frames and workers log, and with `capture` send, on sessions of
-        // their own.
-        conn.call(
-            "Target.setAutoAttach",
-            json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
-            on,
-            CALL,
-        )?;
+        conn.call("Target.setAutoAttach", auto_attach(), on, CALL)?;
         Ok(Page {
-            captured: self.captured.clone(),
+            captures: self.captures.clone(),
             kind: PageKind::Cdp {
                 conn: conn.clone(),
                 session,
                 context,
                 capture,
                 preload: preload.to_owned(),
-                reverse: self.engine == Engine::AndroidChrome,
+                device_loopback: self.engine == Engine::AndroidChrome,
             },
         })
     }
 
-    fn new_bidi_page(
-        &self,
-        conn: &Arc<Conn>,
-        preload: &str,
-        capture: bool,
-    ) -> Result<Page, String> {
-        let user = conn.call("browser.createUserContext", json!({}), None, CALL)?["userContext"]
-            .as_str()
-            .ok_or("no userContext")?
-            .to_owned();
+    fn new_bidi_page(&self, conn: &Conn, preload: &str, capture: bool) -> Result<Page, String> {
+        let reply = conn.call("browser.createUserContext", json!({}), None, CALL)?;
+        let user = reply_str(&reply, "userContext")?;
         conn.call(
             "script.addPreloadScript",
             json!({ "functionDeclaration": preload, "userContexts": [user] }),
             None,
             CALL,
         )?;
-        let context = conn.call(
-            "browsingContext.create",
-            json!({ "type": "window", "userContext": user }),
-            None,
-            CALL,
-        )?["context"]
-            .as_str()
-            .ok_or("no context")?
-            .to_owned();
+        let context = bidi_window(conn, &user)?;
         let mut events = vec!["log.entryAdded"];
         if capture {
             events.push("network.beforeRequestSent");
@@ -459,7 +321,7 @@ impl Browser {
             CALL,
         )?;
         Ok(Page {
-            captured: self.captured.clone(),
+            captures: self.captures.clone(),
             kind: PageKind::Bidi {
                 conn: conn.clone(),
                 context,
@@ -468,8 +330,7 @@ impl Browser {
         })
     }
 
-    /// Ends the browser at once: a sample is over, so nothing it holds matters.
-    pub fn close(mut self) {
+    pub(crate) fn close(mut self) {
         if let Backend::Safari(session) = &self.backend {
             let _ = webdriver(
                 session.port,
@@ -489,16 +350,192 @@ impl Browser {
             let _ = child.wait();
         }
         if !self.profile.as_os_str().is_empty() {
-            // Deleting a profile takes over a second, which a sample needn't wait
-            // for. `sweep_profiles` catches any left at exit.
             let profile = std::mem::take(&mut self.profile);
             std::thread::spawn(move || remove_profile(&profile));
         }
     }
 }
 
-/// Removes what this process's browsers left behind.
-pub fn sweep_profiles() {
+fn chrome_args(command: &mut Command, profile: &Path, ice: Ice) {
+    command.args([
+        "--headless=new",
+        "--remote-debugging-port=0",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--use-mock-keychain",
+        "--password-store=basic",
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--disable-component-update",
+        "--disable-sync",
+        "--window-size=1280,900",
+        "about:blank",
+    ]);
+    command.arg(format!("--user-data-dir={}", profile.display()));
+    if ice == Ice::Loopback {
+        command.arg("--allow-loopback-in-peer-connection");
+    }
+}
+
+fn firefox_args(
+    command: &mut Command,
+    profile: &Path,
+    playwright_build: bool,
+    ice: Ice,
+) -> Result<(), String> {
+    let mut prefs = FIREFOX_PREFS.to_owned();
+    if ice == Ice::Loopback {
+        prefs.push_str(FIREFOX_LOOPBACK_PREFS);
+    }
+    std::fs::write(profile.join("user.js"), prefs).map_err(|e| format!("user.js: {e}"))?;
+    command.args(["--headless", "--no-remote", "--profile"]);
+    command.arg(profile);
+    command.arg("--remote-debugging-port=0");
+    if playwright_build {
+        command.env("MOZ_APP_DATA", profile);
+    }
+    Ok(())
+}
+
+fn safari_session(port: u16) -> Result<String, String> {
+    let capabilities = json!({
+        "browserName": "Safari", "platformName": "iOS",
+        "safari:useSimulator": true, "safari:deviceUDID": ios_simulator(),
+    });
+    let body = json!({ "capabilities": { "alwaysMatch": capabilities } });
+    let began = Instant::now();
+    // Bound: ends when safaridriver opens a session or STARTUP_DEADLINE passes.
+    loop {
+        match webdriver(port, "POST", "/session", &body) {
+            Ok(value) => return Ok(str_at(&value, "/sessionId").unwrap_or("").to_owned()),
+            Err(error) if began.elapsed() > STARTUP_DEADLINE => {
+                return Err(format!("safaridriver session: {error}"));
+            }
+            Err(_) => std::thread::sleep(STARTUP_POLL),
+        }
+    }
+}
+
+fn open_android_chrome(serial: &str) -> Result<u16, String> {
+    adb(serial, &["shell", "am", "force-stop", "com.android.chrome"])?;
+    adb(
+        serial,
+        &[
+            "shell",
+            "am",
+            "start",
+            "-a",
+            "android.intent.action.VIEW",
+            "-d",
+            "http://127.0.0.1:1/",
+            "com.android.chrome",
+        ],
+    )?;
+    let port = free_port()?;
+    adb(
+        serial,
+        &[
+            "forward",
+            &format!("tcp:{port}"),
+            "localabstract:chrome_devtools_remote",
+        ],
+    )?;
+    Ok(port)
+}
+
+fn android_debugger_url(port: u16) -> Result<String, String> {
+    let began = Instant::now();
+    // Bound: ends when Android Chrome opens its debugging socket or STARTUP_DEADLINE passes.
+    loop {
+        let found = http_get(port, "/json/version").ok().and_then(|text| {
+            let value: Value = json::from_str(&text).ok()?;
+            str_at(&value, "/webSocketDebuggerUrl").map(str::to_owned)
+        });
+        if let Some(url) = found {
+            return Ok(url);
+        }
+        if began.elapsed() > STARTUP_DEADLINE {
+            return Err("Android Chrome opened no debugging socket".into());
+        }
+        std::thread::sleep(STARTUP_POLL);
+    }
+}
+
+fn str_at<'a>(value: &'a Value, pointer: &str) -> Option<&'a str> {
+    value.pointer(pointer).and_then(Value::as_str)
+}
+
+fn reply_str(reply: &Value, key: &str) -> Result<String, String> {
+    reply
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("no {key}"))
+}
+
+fn auto_attach() -> Value {
+    json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true })
+}
+
+fn android_open_tab(conn: &Conn) -> Result<String, String> {
+    let targets = conn.call("Target.getTargets", json!({}), None, CALL)?;
+    targets
+        .get("targetInfos")
+        .and_then(Value::as_array)
+        .and_then(|list| list.iter().find(|t| str_at(t, "/type") == Some("page")))
+        .and_then(|t| str_at(t, "/targetId"))
+        .map(str::to_owned)
+        .ok_or_else(|| "no tab open".to_owned())
+}
+
+fn create_target(conn: &Conn, context: Option<&str>, sized: bool) -> Result<String, String> {
+    let target = match context {
+        Some(context) if sized => json!({
+            "url": "about:blank", "browserContextId": context, "newWindow": true,
+            "width": WINDOW_WIDTH, "height": WINDOW_HEIGHT,
+        }),
+        Some(context) => {
+            json!({ "url": "about:blank", "browserContextId": context, "newWindow": true })
+        }
+        None => json!({ "url": "about:blank" }),
+    };
+    let reply = conn.call("Target.createTarget", target, None, CALL)?;
+    reply_str(&reply, "targetId")
+}
+
+fn attach_target(conn: &Conn, target: &str) -> Result<String, String> {
+    let reply = conn.call(
+        "Target.attachToTarget",
+        json!({ "targetId": target, "flatten": true }),
+        None,
+        CALL,
+    )?;
+    reply_str(&reply, "sessionId")
+}
+
+fn add_preload(conn: &Conn, on: Option<&str>, preload: &str) -> Result<(), String> {
+    conn.call(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({ "source": format!("({preload})()") }),
+        on,
+        CALL,
+    )
+    .map(|_| ())
+}
+
+fn bidi_window(conn: &Conn, user: &str) -> Result<String, String> {
+    let reply = conn.call(
+        "browsingContext.create",
+        json!({ "type": "window", "userContext": user }),
+        None,
+        CALL,
+    )?;
+    reply_str(&reply, "context")
+}
+
+pub(crate) fn sweep_profiles() {
     let prefix = format!("anon-rpc-bench-{}-", std::process::id());
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
@@ -510,27 +547,22 @@ pub fn sweep_profiles() {
     }
 }
 
-/// A browser's helpers can write for a moment after it dies.
-fn remove_profile(profile: &std::path::Path) {
-    for _ in 0..5 {
+fn remove_profile(profile: &Path) {
+    for _ in 0..PROFILE_REMOVE_TRIES_MAX {
         if std::fs::remove_dir_all(profile).is_ok() || !profile.exists() {
             return;
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(PROFILE_REMOVE_RETRY);
     }
 }
 
-fn connect_events(
-    url: &str,
-    engine: Engine,
-    captured: &Arc<Mutex<Captured>>,
-) -> Result<Arc<Conn>, String> {
-    let sink = captured.clone();
+fn connect_events(url: &str, engine: Engine, captures: &Captures) -> Result<Conn, String> {
+    let sink = captures.clone();
     Conn::connect(
         url,
         Box::new(move |conn, event| match engine {
-            Engine::Firefox => bidi_event(&sink, event),
-            _ => cdp_event(conn, &sink, event),
+            Engine::Firefox => bidi_event(&sink, &event),
+            _ => cdp_event(conn, &sink, &event),
         }),
     )
     .map_err(|e| format!("connect {url}: {e}"))
@@ -541,7 +573,7 @@ fn free_port() -> Result<u16, String> {
     Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
 }
 
-pub fn adb(serial: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) fn adb(serial: &str, args: &[&str]) -> Result<String, String> {
     let output = Command::new("adb")
         .args(["-s", serial])
         .args(args)
@@ -561,7 +593,7 @@ fn http(port: u16, method: &str, path: &str, body: &str) -> Result<String, Strin
     let mut stream =
         std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(120)))
+        .set_read_timeout(Some(HTTP_READ_TIMEOUT))
         .map_err(|e| e.to_string())?;
     write!(
         stream,
@@ -572,58 +604,81 @@ fn http(port: u16, method: &str, path: &str, body: &str) -> Result<String, Strin
     read_response(&mut stream).map_err(|e| e.to_string())
 }
 
-/// A response's body. Some servers ignore `Connection: close`, so a stated length
-/// ends the read.
+fn stated_body(data: &[u8], head_end: usize) -> Option<String> {
+    let (head, rest) = data.split_at_checked(head_end)?;
+    let head = String::from_utf8_lossy(head).to_ascii_lowercase();
+    let length = head.lines().find_map(|line| {
+        line.strip_prefix("content-length:")
+            .and_then(|v| v.trim().parse::<usize>().ok())
+    })?;
+    let body = rest.get(HEAD_END.len()..)?.get(..length)?;
+    Some(String::from_utf8_lossy(body).into_owned())
+}
+
+fn body_at_eof(data: &[u8]) -> std::io::Result<String> {
+    let text = String::from_utf8_lossy(data);
+    let Some((head, rest)) = text.split_once("\r\n\r\n") else {
+        return Err(std::io::Error::other("no HTTP head"));
+    };
+    let chunked = head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked");
+    Ok(if chunked {
+        unchunk(rest)
+    } else {
+        rest.to_owned()
+    })
+}
+
 fn read_response(stream: &mut impl Read) -> std::io::Result<String> {
     let mut data = Vec::new();
-    let mut chunk = [0u8; 8192];
+    let mut chunk = [0u8; RESPONSE_CHUNK_LEN];
+    let mut head_end = None;
+    // Bound: ends at a stated length, at EOF, at a read error such as the read timeout, or at RESPONSE_LEN_MAX.
     loop {
-        let at = data.windows(4).position(|w| w == b"\r\n\r\n");
-        if let Some(at) = at {
-            let head = String::from_utf8_lossy(&data[..at]).to_ascii_lowercase();
-            let length = head.lines().find_map(|line| {
-                line.strip_prefix("content-length:")
-                    .and_then(|v| v.trim().parse::<usize>().ok())
-            });
-            if let Some(length) = length
-                && data.len() >= at + 4 + length
-            {
-                return Ok(String::from_utf8_lossy(&data[at + 4..at + 4 + length]).into_owned());
-            }
+        if let Some(at) = head_end
+            && let Some(body) = stated_body(&data, at)
+        {
+            return Ok(body);
         }
         let read = stream.read(&mut chunk)?;
-        if read == 0 {
-            let text = String::from_utf8_lossy(&data);
-            let Some((head, rest)) = text.split_once("\r\n\r\n") else {
-                return Err(std::io::Error::other("no HTTP head"));
-            };
-            return Ok(
-                if head
-                    .to_ascii_lowercase()
-                    .contains("transfer-encoding: chunked")
-                {
-                    unchunk(rest)
-                } else {
-                    rest.to_owned()
-                },
-            );
+        let Some(fresh) = chunk.get(..read).filter(|fresh| !fresh.is_empty()) else {
+            return body_at_eof(&data);
+        };
+        if data.len() + fresh.len() > RESPONSE_LEN_MAX {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("HTTP response longer than {RESPONSE_LEN_MAX} bytes"),
+            ));
         }
-        data.extend_from_slice(&chunk[..read]);
+        let searched = data.len().saturating_sub(HEAD_END.len() - 1);
+        data.extend_from_slice(fresh);
+        head_end = head_end.or_else(|| {
+            let fresh_start = data.get(searched..)?;
+            let at = fresh_start
+                .windows(HEAD_END.len())
+                .position(|w| w == HEAD_END)?;
+            Some(searched + at)
+        });
     }
 }
 
 fn unchunk(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
+    // Bound: each pass consumes one chunk of the finite text.
     while let Some((size, after)) = rest.split_once("\r\n") {
         let Ok(size) = usize::from_str_radix(size.trim(), 16) else {
             break;
         };
-        if size == 0 || after.len() < size {
+        if size == 0 {
             break;
         }
-        out.push_str(&after[..size]);
-        rest = after[size..].trim_start_matches("\r\n");
+        let Some((chunk, next)) = after.split_at_checked(size) else {
+            break;
+        };
+        out.push_str(chunk);
+        rest = next.trim_start_matches("\r\n");
     }
     out
 }
@@ -632,7 +687,6 @@ fn http_get(port: u16, path: &str) -> Result<String, String> {
     http(port, "GET", path, "")
 }
 
-/// A WebDriver classic command, returning its `value`.
 fn webdriver(port: u16, method: &str, path: &str, body: &Value) -> Result<Value, String> {
     let body = if body.is_null() {
         String::new()
@@ -640,41 +694,153 @@ fn webdriver(port: u16, method: &str, path: &str, body: &Value) -> Result<Value,
         body.to_string()
     };
     let text = http(port, method, path, &body)?;
-    let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}: {text}"))?;
-    let value = value["value"].clone();
-    if let Some(error) = value.get("error").and_then(Value::as_str) {
+    let value: Value = json::from_str(&text).map_err(|e| format!("{path}: {e}: {text}"))?;
+    let value = value.get("value").cloned().unwrap_or_default();
+    if let Some(error) = str_at(&value, "/error") {
         return Err(format!(
             "{error}: {}",
-            value["message"].as_str().unwrap_or("")
+            str_at(&value, "/message").unwrap_or("")
         ));
     }
     Ok(value)
 }
 
+#[derive(Clone)]
 struct SafariSession {
     port: u16,
     session: String,
-    /// The window the session is on. WebDriver has one focus per session.
-    focus: Mutex<String>,
+    mailbox: SyncSender<SafariCall>,
 }
 
+enum SafariCall {
+    InWindow {
+        window: String,
+        method: &'static str,
+        path: String,
+        body: Value,
+        reply: SyncSender<Result<Value, String>>,
+    },
+    Navigate {
+        window: String,
+        preload: String,
+        url: String,
+        reply: SyncSender<Result<(), String>>,
+    },
+    Seeded(String),
+}
+
+const SAFARI_GONE: &str = "the Safari session stopped";
+
 impl SafariSession {
+    fn start(port: u16, session: String) -> Self {
+        let (mailbox, inbox) = sync_channel(SAFARI_MAILBOX_CAPACITY);
+        let owner = SafariOwner {
+            port,
+            session: session.clone(),
+            focus: String::new(),
+            seeded: HashSet::new(),
+        };
+        std::thread::spawn(move || owner.serve(inbox));
+        Self {
+            port,
+            session,
+            mailbox,
+        }
+    }
+
+    fn ask<T>(&self, call: SafariCall, answer: &Receiver<Result<T, String>>) -> Result<T, String> {
+        self.mailbox
+            .send(call)
+            .map_err(|_| SAFARI_GONE.to_owned())?;
+        answer
+            .recv()
+            .unwrap_or_else(|_| Err(SAFARI_GONE.to_owned()))
+    }
+
     fn in_window(
         &self,
+        window: &str,
+        method: &'static str,
+        path: &str,
+        body: &Value,
+    ) -> Result<Value, String> {
+        let (reply, answer) = sync_channel(1);
+        let call = SafariCall::InWindow {
+            window: window.to_owned(),
+            method,
+            path: path.to_owned(),
+            body: body.clone(),
+            reply,
+        };
+        self.ask(call, &answer)
+    }
+
+    fn navigate(&self, window: &str, preload: &str, url: &str) -> Result<(), String> {
+        let (reply, answer) = sync_channel(1);
+        let call = SafariCall::Navigate {
+            window: window.to_owned(),
+            preload: preload.to_owned(),
+            url: url.to_owned(),
+            reply,
+        };
+        self.ask(call, &answer)
+    }
+
+    fn seeded(&self, window: &str) {
+        let _ = self.mailbox.send(SafariCall::Seeded(window.to_owned()));
+    }
+}
+
+struct SafariOwner {
+    port: u16,
+    session: String,
+    focus: String,
+    seeded: HashSet<String>,
+}
+
+impl SafariOwner {
+    fn serve(mut self, inbox: Receiver<SafariCall>) {
+        for call in inbox {
+            match call {
+                SafariCall::InWindow {
+                    window,
+                    method,
+                    path,
+                    body,
+                    reply,
+                } => {
+                    let _ = reply.send(self.in_window(&window, method, &path, &body));
+                }
+                SafariCall::Navigate {
+                    window,
+                    preload,
+                    url,
+                    reply,
+                } => {
+                    let _ = reply.send(self.navigate(&window, &preload, &url));
+                }
+                SafariCall::Seeded(window) => {
+                    self.seeded.insert(window);
+                }
+            }
+        }
+    }
+
+    fn in_window(
+        &mut self,
         window: &str,
         method: &str,
         path: &str,
         body: &Value,
     ) -> Result<Value, String> {
-        let mut focus = self.focus.lock().unwrap();
-        if *focus != window {
+        if self.focus != window {
             webdriver(
                 self.port,
                 "POST",
                 &format!("/session/{}/window", self.session),
                 &json!({ "handle": window }),
             )?;
-            window.clone_into(&mut focus);
+            window.clone_into(&mut self.focus);
         }
         webdriver(
             self.port,
@@ -683,9 +849,87 @@ impl SafariSession {
             body,
         )
     }
+
+    fn navigate(&mut self, window: &str, preload: &str, url: &str) -> Result<(), String> {
+        if !self.seeded.contains(window) {
+            let origin = origin_of(url).ok_or("no origin")?;
+            self.in_window(
+                window,
+                "POST",
+                "/url",
+                &json!({ "url": format!("{origin}{APPLESS_STATIC_PATH}") }),
+            )?;
+            self.in_window(
+                window,
+                "POST",
+                "/execute/sync",
+                &json!({ "script": format!("({preload})()"), "args": [] }),
+            )?;
+            self.seeded.insert(window.to_owned());
+        }
+        self.in_window(window, "POST", "/url", &json!({ "url": url }))
+            .map(|_| ())
+    }
 }
 
-/// Stops a browser that never finished starting.
+struct Turns {
+    mailbox: SyncSender<TurnRequest>,
+}
+
+enum TurnRequest {
+    Take(SyncSender<()>),
+    Give,
+}
+
+struct Turn {
+    mailbox: SyncSender<TurnRequest>,
+}
+
+impl Turns {
+    fn start() -> Self {
+        let (mailbox, inbox) = sync_channel(TURN_MAILBOX_CAPACITY);
+        std::thread::spawn(move || serve_turns(&inbox));
+        Self { mailbox }
+    }
+
+    fn take(&self) -> Turn {
+        let (granted, grant) = sync_channel(1);
+        let sent = self.mailbox.send(TurnRequest::Take(granted));
+        let got = sent.is_ok() && grant.recv().is_ok();
+        assert!(got, "a device's turn owner stopped");
+        Turn {
+            mailbox: self.mailbox.clone(),
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let _ = self.mailbox.send(TurnRequest::Give);
+    }
+}
+
+fn serve_turns(inbox: &Receiver<TurnRequest>) {
+    let mut held = false;
+    let mut waiting: VecDeque<SyncSender<()>> = VecDeque::new();
+    for request in inbox {
+        match request {
+            TurnRequest::Take(granted) if !held => held = granted.send(()).is_ok(),
+            TurnRequest::Take(granted) => waiting.push_back(granted),
+            TurnRequest::Give => {
+                held = false;
+                // Bound: each pass pops one waiter, and the loop stops at the first that's still there.
+                while let Some(next) = waiting.pop_front() {
+                    if next.send(()).is_ok() {
+                        held = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct Guard {
     child: Option<Child>,
     profile: PathBuf,
@@ -707,21 +951,24 @@ user_pref("app.update.enabled", false);
 user_pref("browser.aboutwelcome.enabled", false);
 "#;
 
-fn wait_for_endpoint(engine: Engine, profile: &std::path::Path) -> Result<String, String> {
+const FIREFOX_LOOPBACK_PREFS: &str = "user_pref(\"media.peerconnection.ice.loopback\", true);\nuser_pref(\"media.peerconnection.ice.obfuscate_host_addresses\", false);\n";
+
+fn wait_for_endpoint(engine: Engine, profile: &Path) -> Result<String, String> {
     let began = Instant::now();
-    while began.elapsed() < Duration::from_secs(60) {
+    // Bound: ends when the browser names its endpoint or STARTUP_DEADLINE passes.
+    while began.elapsed() < STARTUP_DEADLINE {
         let found = match engine {
             Engine::Chrome => std::fs::read_to_string(profile.join("DevToolsActivePort"))
                 .ok()
                 .and_then(|text| parse_devtools_port(&text)),
-            _ => std::fs::read_to_string(profile.join("bench-stderr.log"))
+            _ => std::fs::read_to_string(profile.join(STDERR_LOG))
                 .ok()
                 .and_then(|text| parse_bidi_line(&text)),
         };
         if let Some(url) = found {
             return Ok(url);
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(ENDPOINT_POLL);
     }
     Err(format!("{} opened no debugging endpoint", engine.name()))
 }
@@ -734,115 +981,213 @@ fn parse_devtools_port(text: &str) -> Option<String> {
 }
 
 fn parse_bidi_line(text: &str) -> Option<String> {
-    let at = text.find("WebDriver BiDi listening on ")?;
-    let rest = &text[at + "WebDriver BiDi listening on ".len()..];
+    let (_, rest) = text.split_once(BIDI_LISTENING)?;
     let url = rest.split_whitespace().next()?;
     Some(format!("{url}/session"))
 }
 
-fn cdp_event(conn: &Conn, captured: &Mutex<Captured>, event: Value) {
-    let method = event["method"].as_str().unwrap_or("");
-    let session = event["sessionId"].as_str().unwrap_or("");
-    match method {
+#[derive(Clone)]
+struct Captures {
+    mailbox: SyncSender<CaptureEvent>,
+}
+
+enum CaptureEvent {
+    Root(String),
+    Attached {
+        parent: String,
+        child: String,
+        known: SyncSender<bool>,
+    },
+    Request {
+        session: String,
+        direct: Direct,
+    },
+    Keyed {
+        key: String,
+        direct: Direct,
+    },
+    Console {
+        session: String,
+        text: String,
+    },
+    Requests {
+        key: String,
+        reply: SyncSender<Vec<Direct>>,
+    },
+    Lines {
+        key: String,
+        reply: SyncSender<Vec<String>>,
+    },
+}
+
+impl Captures {
+    fn start() -> Self {
+        let (mailbox, inbox) = sync_channel(CAPTURE_MAILBOX_CAPACITY);
+        std::thread::spawn(move || {
+            let mut captured = Captured::default();
+            for event in inbox {
+                captured.file(event);
+            }
+        });
+        Self { mailbox }
+    }
+
+    fn tell(&self, event: CaptureEvent) {
+        let _ = self.mailbox.send(event);
+    }
+
+    fn ask<T: Default>(&self, event: impl FnOnce(SyncSender<T>) -> CaptureEvent) -> T {
+        let (reply, answer) = sync_channel(1);
+        self.tell(event(reply));
+        answer.recv().unwrap_or_default()
+    }
+}
+
+impl Captured {
+    fn root(&self, session: &str) -> Option<String> {
+        self.root_of_session.get(session).cloned()
+    }
+
+    fn file(&mut self, event: CaptureEvent) {
+        match event {
+            CaptureEvent::Root(session) => {
+                self.root_of_session.insert(session.clone(), session);
+            }
+            CaptureEvent::Attached {
+                parent,
+                child,
+                known,
+            } => {
+                let root = self.root(&parent);
+                let _ = known.send(root.is_some());
+                if let Some(root) = root {
+                    self.root_of_session.insert(child, root);
+                }
+            }
+            CaptureEvent::Request { session, direct } => {
+                if let Some(root) = self.root(&session) {
+                    self.requests.entry(root).or_default().push(direct);
+                }
+            }
+            CaptureEvent::Keyed { key, direct } => {
+                self.requests.entry(key).or_default().push(direct);
+            }
+            CaptureEvent::Console { session, text } => {
+                let root = self.root(&session).unwrap_or(session);
+                let list = self.console.entry(root).or_default();
+                if list.len() < CONSOLE_LINES_MAX {
+                    list.push(text);
+                }
+            }
+            CaptureEvent::Requests { key, reply } => {
+                let _ = reply.send(self.requests.get(&key).cloned().unwrap_or_default());
+            }
+            CaptureEvent::Lines { key, reply } => {
+                let _ = reply.send(self.console.get(&key).cloned().unwrap_or_default());
+            }
+        }
+    }
+}
+
+fn cdp_event(conn: &Conn, captures: &Captures, event: &Value) {
+    let session = str_at(event, "/sessionId").unwrap_or("");
+    match str_at(event, "/method").unwrap_or("") {
         "Target.attachedToTarget" => {
-            let child = event["params"]["sessionId"].as_str().unwrap_or("");
-            let mut state = captured.lock().unwrap();
-            let Some(root) = state.roots.get(session).cloned() else {
-                return;
-            };
-            state.roots.insert(child.to_owned(), root);
-            drop(state);
-            conn.post("Network.enable", json!({}), Some(child));
-            conn.post("Runtime.enable", json!({}), Some(child));
-            conn.post(
-                "Target.setAutoAttach",
-                json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
-                Some(child),
-            );
-            conn.post("Runtime.runIfWaitingForDebugger", json!({}), Some(child));
+            let child = str_at(event, "/params/sessionId").unwrap_or("");
+            cdp_attached(conn, captures, session, child);
         }
         "Network.requestWillBeSent" => {
-            let request = &event["params"]["request"];
+            let request = event.pointer("/params/request").unwrap_or(&Value::Null);
             let direct = Direct {
-                method: request["method"].as_str().unwrap_or("").to_owned(),
-                url: request["url"].as_str().unwrap_or("").to_owned(),
-                body: request["postData"].as_str().map(str::to_owned),
+                method: str_at(request, "/method").unwrap_or("").to_owned(),
+                url: str_at(request, "/url").unwrap_or("").to_owned(),
+                body: str_at(request, "/postData").map(str::to_owned),
             };
-            let mut state = captured.lock().unwrap();
-            if let Some(root) = state.roots.get(session).cloned() {
-                state.requests.entry(root).or_default().push(direct);
-            }
+            keep_request(captures, session, direct);
         }
-        // A WebSocket's handshake isn't a request here, though BiDi reports it as a GET.
         "Network.webSocketCreated" => {
             let direct = Direct {
-                method: "GET".to_owned(),
-                url: event["params"]["url"].as_str().unwrap_or("").to_owned(),
+                method: WEBSOCKET_HANDSHAKE_METHOD.to_owned(),
+                url: str_at(event, "/params/url").unwrap_or("").to_owned(),
                 body: None,
             };
-            let mut state = captured.lock().unwrap();
-            if let Some(root) = state.roots.get(session).cloned() {
-                state.requests.entry(root).or_default().push(direct);
-            }
+            keep_request(captures, session, direct);
         }
-        "Runtime.consoleAPICalled" => {
-            let kind = event["params"]["type"].as_str().unwrap_or("");
-            if matches!(kind, "error" | "warning") {
-                let parts: Vec<String> = event["params"]["args"]
-                    .as_array()
-                    .map(|args| {
-                        args.iter()
-                            .map(|a| {
-                                a["value"].as_str().map_or_else(
-                                    || a["description"].as_str().unwrap_or("").to_owned(),
-                                    str::to_owned,
-                                )
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                keep_console(captured, session, &format!("{kind}: {}", parts.join(" ")));
-            }
-        }
+        "Runtime.consoleAPICalled" => cdp_console(captures, session, event),
         _ => {}
     }
 }
 
-fn keep_console(captured: &Mutex<Captured>, session: &str, text: &str) {
-    let mut state = captured.lock().unwrap();
-    let root = state
-        .roots
-        .get(session)
-        .cloned()
-        .unwrap_or_else(|| session.to_owned());
-    let list = state.console.entry(root).or_default();
-    if list.len() < 200 {
-        list.push(text.chars().take(300).collect());
+fn cdp_attached(conn: &Conn, captures: &Captures, session: &str, child: &str) {
+    let known = captures.ask(|known| CaptureEvent::Attached {
+        parent: session.to_owned(),
+        child: child.to_owned(),
+        known,
+    });
+    if !known {
+        return;
     }
+    conn.post("Network.enable", json!({}), Some(child));
+    conn.post("Runtime.enable", json!({}), Some(child));
+    conn.post("Target.setAutoAttach", auto_attach(), Some(child));
+    conn.post("Runtime.runIfWaitingForDebugger", json!({}), Some(child));
 }
 
-fn bidi_event(captured: &Mutex<Captured>, event: Value) {
-    match event["method"].as_str() {
+fn keep_request(captures: &Captures, session: &str, direct: Direct) {
+    captures.tell(CaptureEvent::Request {
+        session: session.to_owned(),
+        direct,
+    });
+}
+
+fn cdp_console(captures: &Captures, session: &str, event: &Value) {
+    let kind = str_at(event, "/params/type").unwrap_or("");
+    if !matches!(kind, "error" | "warning") {
+        return;
+    }
+    let parts: Vec<String> = event
+        .pointer("/params/args")
+        .and_then(Value::as_array)
+        .map(|args| {
+            args.iter()
+                .map(|a| {
+                    str_at(a, "/value").map_or_else(
+                        || str_at(a, "/description").unwrap_or("").to_owned(),
+                        str::to_owned,
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    keep_console(captures, session, &format!("{kind}: {}", parts.join(" ")));
+}
+
+fn keep_console(captures: &Captures, session: &str, text: &str) {
+    captures.tell(CaptureEvent::Console {
+        session: session.to_owned(),
+        text: text.chars().take(CONSOLE_LINE_CHARS_MAX).collect(),
+    });
+}
+
+fn bidi_event(captures: &Captures, event: &Value) {
+    match str_at(event, "/method") {
         Some("network.beforeRequestSent") => {
-            let request = &event["params"]["request"];
+            let request = event.pointer("/params/request").unwrap_or(&Value::Null);
             let direct = Direct {
-                method: request["method"].as_str().unwrap_or("").to_owned(),
-                url: request["url"].as_str().unwrap_or("").to_owned(),
+                method: str_at(request, "/method").unwrap_or("").to_owned(),
+                url: str_at(request, "/url").unwrap_or("").to_owned(),
                 body: None,
             };
-            captured
-                .lock()
-                .unwrap()
-                .requests
-                .entry(String::new())
-                .or_default()
-                .push(direct);
+            captures.tell(CaptureEvent::Keyed {
+                key: BIDI_CAPTURE_KEY.to_owned(),
+                direct,
+            });
         }
         Some("log.entryAdded") => {
-            let level = event["params"]["level"].as_str().unwrap_or("");
+            let level = str_at(event, "/params/level").unwrap_or("");
             if matches!(level, "error" | "warn") {
-                let text = event["params"]["text"].as_str().unwrap_or("");
-                keep_console(captured, "", &format!("{level}: {text}"));
+                let text = str_at(event, "/params/text").unwrap_or("");
+                keep_console(captures, BIDI_CAPTURE_KEY, &format!("{level}: {text}"));
             }
         }
         _ => {}
@@ -851,58 +1196,71 @@ fn bidi_event(captured: &Mutex<Captured>, event: Value) {
 
 enum PageKind {
     Cdp {
-        conn: Arc<Conn>,
+        conn: Conn,
         session: String,
         context: Option<String>,
         capture: bool,
         preload: String,
-        /// Whether the page's loopback is a device's, which needs the port carried over.
-        reverse: bool,
+        device_loopback: bool,
     },
     Bidi {
-        conn: Arc<Conn>,
+        conn: Conn,
         context: String,
         user: String,
     },
     Safari {
-        session: Arc<SafariSession>,
+        session: SafariSession,
         window: String,
         preload: String,
-        seeded: Mutex<bool>,
     },
 }
 
-pub struct Page {
-    captured: Arc<Mutex<Captured>>,
+pub(crate) struct Page {
+    captures: Captures,
     kind: PageKind,
 }
 
-/// The origin of a URL, and whether it has one.
 fn origin_of(url: &str) -> Option<&str> {
-    let start = url.find("://")? + 3;
-    let end = url[start..].find('/').map_or(url.len(), |at| start + at);
-    Some(&url[..end])
+    let (scheme, rest) = url.split_once("://")?;
+    let host_len = rest.find('/').unwrap_or(rest.len());
+    url.get(..scheme.len() + "://".len() + host_len)
+}
+
+fn reverse_device_port(url: &str) -> Result<(), String> {
+    let port = origin_of(url)
+        .and_then(|origin| origin.rsplit(':').next())
+        .ok_or("no port")?;
+    let rule = format!("tcp:{port}");
+    adb(&android_serial(), &["reverse", &rule, &rule]).map(|_| ())
+}
+
+fn safari_new_tab(session: &SafariSession) -> Result<String, String> {
+    let reply = webdriver(
+        session.port,
+        "POST",
+        &format!("/session/{}/window/new", session.session),
+        &json!({ "type": "tab" }),
+    )?;
+    str_at(&reply, "/handle")
+        .map(str::to_owned)
+        .ok_or_else(|| "no window handle".to_owned())
 }
 
 impl Page {
-    pub fn navigate(&self, url: &str) -> Result<(), String> {
+    pub(crate) fn navigate(&self, url: &str) -> Result<(), String> {
         match &self.kind {
             PageKind::Cdp {
                 conn,
                 session,
-                reverse,
+                device_loopback,
                 ..
             } => {
-                if *reverse {
-                    let port = origin_of(url)
-                        .and_then(|origin| origin.rsplit(':').next())
-                        .ok_or("no port")?;
-                    let rule = format!("tcp:{port}");
-                    adb(&android_serial(), &["reverse", &rule, &rule])?;
+                if *device_loopback {
+                    reverse_device_port(url)?;
                 }
                 let reply =
                     conn.call("Page.navigate", json!({ "url": url }), Some(session), CALL)?;
-                match reply["errorText"].as_str() {
+                match str_at(&reply, "/errorText") {
                     Some(error) => Err(format!("navigate {url}: {error}")),
                     None => Ok(()),
                 }
@@ -919,39 +1277,11 @@ impl Page {
                 session,
                 window,
                 preload,
-                seeded,
-            } => {
-                // WebDriver classic has no preload, so the settings go in on a
-                // page with no app, before the app's page loads. A small static
-                // file is on every site: the server serves index.html otherwise,
-                // which would start the app.
-                let mut seeded = seeded.lock().unwrap();
-                if !*seeded {
-                    let origin = origin_of(url).ok_or("no origin")?;
-                    session.in_window(
-                        window,
-                        "POST",
-                        "/url",
-                        &json!({ "url": format!("{origin}/robots.txt") }),
-                    )?;
-                    session.in_window(
-                        window,
-                        "POST",
-                        "/execute/sync",
-                        &json!({ "script": format!("({preload})()"), "args": [] }),
-                    )?;
-                    *seeded = true;
-                }
-                session
-                    .in_window(window, "POST", "/url", &json!({ "url": url }))
-                    .map(|_| ())
-            }
+            } => session.navigate(window, preload, url),
         }
     }
 
-    /// Evaluates an expression and returns its value, by way of JSON. A promise
-    /// is awaited.
-    pub fn eval(&self, expression: &str) -> Result<Value, String> {
+    pub(crate) fn eval(&self, expression: &str) -> Result<Value, String> {
         let wrapped = format!("(async () => JSON.stringify(await ({expression})))()");
         let text = match &self.kind {
             PageKind::Cdp { conn, session, .. } => {
@@ -964,13 +1294,12 @@ impl Page {
                 if let Some(detail) = reply.get("exceptionDetails") {
                     return Err(format!(
                         "page threw: {}",
-                        detail["exception"]["description"]
-                            .as_str()
-                            .or(detail["text"].as_str())
+                        str_at(detail, "/exception/description")
+                            .or(str_at(detail, "/text"))
                             .unwrap_or("?")
                     ));
                 }
-                reply["result"]["value"].as_str().map(str::to_owned)
+                str_at(&reply, "/result/value").map(str::to_owned)
             }
             PageKind::Bidi { conn, context, .. } => {
                 let reply = conn.call(
@@ -979,10 +1308,13 @@ impl Page {
                     None,
                     CALL,
                 )?;
-                if reply["type"].as_str() == Some("exception") {
-                    return Err(format!("page threw: {}", reply["exceptionDetails"]["text"]));
+                if str_at(&reply, "/type") == Some("exception") {
+                    let thrown = reply
+                        .pointer("/exceptionDetails/text")
+                        .unwrap_or(&Value::Null);
+                    return Err(format!("page threw: {thrown}"));
                 }
-                reply["result"]["value"].as_str().map(str::to_owned)
+                str_at(&reply, "/result/value").map(str::to_owned)
             }
             PageKind::Safari {
                 session, window, ..
@@ -1002,16 +1334,14 @@ impl Page {
         let Some(text) = text else {
             return Ok(Value::Null);
         };
-        let value: Value = serde_json::from_str(&text).map_err(|e| format!("eval result: {e}"))?;
+        let value: Value = json::from_str(&text).map_err(|e| format!("eval result: {e}"))?;
         if let Some(thrown) = value.get("__thrown") {
             return Err(format!("page threw: {thrown}"));
         }
         Ok(value)
     }
 
-    /// Slows this page's main thread and workers by `rate`, on Chrome. It stands
-    /// in for a slow device, for one sample.
-    pub fn throttle_cpu(&self, rate: f64) -> Result<(), String> {
+    pub(crate) fn throttle_cpu(&self, rate: f64) -> Result<(), String> {
         match &self.kind {
             PageKind::Cdp { conn, session, .. } => conn
                 .call(
@@ -1025,181 +1355,130 @@ impl Page {
         }
     }
 
-    /// Another page in the same context, sharing this page's storage.
-    pub fn sibling(&self) -> Result<Page, String> {
-        match &self.kind {
+    pub(crate) fn sibling(&self) -> Result<Page, String> {
+        let kind = match &self.kind {
             PageKind::Cdp {
                 conn,
                 context,
                 capture,
                 preload,
-                reverse,
+                device_loopback,
                 ..
             } => {
-                let mut target = json!({ "url": "about:blank" });
-                if let Some(context) = context {
-                    target["browserContextId"] = json!(context);
-                    target["newWindow"] = json!(true);
-                }
-                let target = conn.call("Target.createTarget", target, None, CALL)?["targetId"]
-                    .as_str()
-                    .ok_or("no targetId")?
-                    .to_owned();
-                let session = conn.call(
-                    "Target.attachToTarget",
-                    json!({ "targetId": target, "flatten": true }),
-                    None,
-                    CALL,
-                )?["sessionId"]
-                    .as_str()
-                    .ok_or("no sessionId")?
-                    .to_owned();
+                let target = create_target(conn, context.as_deref(), false)?;
+                let session = attach_target(conn, &target)?;
                 let on = Some(session.as_str());
                 conn.call("Page.enable", json!({}), on, CALL)?;
-                conn.call(
-                    "Page.addScriptToEvaluateOnNewDocument",
-                    json!({ "source": format!("({preload})()") }),
-                    on,
-                    CALL,
-                )?;
-                Ok(Page {
-                    captured: self.captured.clone(),
-                    kind: PageKind::Cdp {
-                        conn: conn.clone(),
-                        session,
-                        context: context.clone(),
-                        capture: *capture,
-                        preload: preload.clone(),
-                        reverse: *reverse,
-                    },
-                })
+                add_preload(conn, on, preload)?;
+                PageKind::Cdp {
+                    conn: conn.clone(),
+                    session,
+                    context: context.clone(),
+                    capture: *capture,
+                    preload: preload.clone(),
+                    device_loopback: *device_loopback,
+                }
             }
-            PageKind::Bidi { conn, user, .. } => {
-                let context = conn.call(
-                    "browsingContext.create",
-                    json!({ "type": "window", "userContext": user }),
-                    None,
-                    CALL,
-                )?["context"]
-                    .as_str()
-                    .ok_or("no context")?
-                    .to_owned();
-                Ok(Page {
-                    captured: self.captured.clone(),
-                    kind: PageKind::Bidi {
-                        conn: conn.clone(),
-                        context,
-                        user: user.clone(),
-                    },
-                })
-            }
+            PageKind::Bidi { conn, user, .. } => PageKind::Bidi {
+                conn: conn.clone(),
+                context: bidi_window(conn, user)?,
+                user: user.clone(),
+            },
             PageKind::Safari {
                 session, preload, ..
             } => {
-                let reply = webdriver(
-                    session.port,
-                    "POST",
-                    &format!("/session/{}/window/new", session.session),
-                    &json!({ "type": "tab" }),
-                )?;
-                let window = reply["handle"]
-                    .as_str()
-                    .ok_or("no window handle")?
-                    .to_owned();
-                Ok(Page {
-                    captured: self.captured.clone(),
-                    kind: PageKind::Safari {
-                        session: session.clone(),
-                        window,
-                        preload: preload.clone(),
-                        seeded: Mutex::new(true),
-                    },
-                })
+                let window = safari_new_tab(session)?;
+                session.seeded(&window);
+                PageKind::Safari {
+                    session: session.clone(),
+                    window,
+                    preload: preload.clone(),
+                }
             }
-        }
+        };
+        Ok(Page {
+            captures: self.captures.clone(),
+            kind,
+        })
     }
 
-    /// The requests captured so far for this page.
-    pub fn requests(&self) -> Vec<Direct> {
-        self.captured
-            .lock()
-            .unwrap()
-            .requests
-            .get(self.capture_key())
-            .cloned()
-            .unwrap_or_default()
+    pub(crate) fn requests(&self) -> Vec<Direct> {
+        let key = self.capture_key().to_owned();
+        self.captures
+            .ask(|reply| CaptureEvent::Requests { key, reply })
     }
 
-    /// The console errors and warnings so far.
-    pub fn console(&self) -> Vec<String> {
-        self.captured
-            .lock()
-            .unwrap()
-            .console
-            .get(self.capture_key())
-            .cloned()
-            .unwrap_or_default()
+    pub(crate) fn console(&self) -> Vec<String> {
+        let key = self.capture_key().to_owned();
+        self.captures
+            .ask(|reply| CaptureEvent::Lines { key, reply })
     }
 
     fn capture_key(&self) -> &str {
         match &self.kind {
             PageKind::Cdp { session, .. } => session,
-            _ => "",
+            _ => BIDI_CAPTURE_KEY,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use json::Value;
+    use std::io::Read;
 
-    #[test]
-    fn reads_chromes_devtools_port_file() {
-        let text = "60123\n/devtools/browser/8c1f2d0e-0d5a-4a2e-9a55-5b3c1d7a9e10\n";
-        assert_eq!(
-            parse_devtools_port(text).unwrap(),
-            "ws://127.0.0.1:60123/devtools/browser/8c1f2d0e-0d5a-4a2e-9a55-5b3c1d7a9e10"
-        );
-        assert_eq!(parse_devtools_port("60123\n"), None);
+    use super::{origin_of, parse_bidi_line, parse_devtools_port, read_response, unchunk};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "browser.json has no {key} cases");
+        cases
+    }
+
+    fn text<'a>(case: &'a Value, key: &str) -> &'a str {
+        case[key].as_str().unwrap()
     }
 
     #[test]
-    fn reads_firefoxs_listening_line() {
-        let text = "*** You are running in headless mode.\nWebDriver BiDi listening on ws://127.0.0.1:60503\n";
-        assert_eq!(
-            parse_bidi_line(text).unwrap(),
-            "ws://127.0.0.1:60503/session"
-        );
-        assert_eq!(
-            parse_bidi_line("*** You are running in headless mode.\n"),
-            None
-        );
-    }
-
-    #[test]
-    fn reads_an_origin() {
-        assert_eq!(
-            origin_of("http://127.0.0.1:9200/explore?x=1"),
-            Some("http://127.0.0.1:9200")
-        );
-        assert_eq!(
-            origin_of("http://127.0.0.1:9200"),
-            Some("http://127.0.0.1:9200")
-        );
-        assert_eq!(origin_of("about:blank"), None);
-    }
-
-    #[test]
-    fn a_stated_length_ends_a_response() {
-        let mut text: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokEXTRA";
-        assert_eq!(read_response(&mut text).unwrap(), "ok");
-        let mut chunked: &[u8] =
-            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
-        assert_eq!(read_response(&mut chunked).unwrap(), "ok");
-    }
-
-    #[test]
-    fn joins_chunks() {
-        assert_eq!(unchunk("3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"), "abcde");
+    fn reads_what_browsers_print_and_serve() {
+        let vectors: Value = json::from_str(include_str!("../vectors/browser.json")).unwrap();
+        for case in cases(&vectors, "devtools_port") {
+            let url = parse_devtools_port(text(case, "text"));
+            assert_eq!(url.as_deref(), case["url"].as_str(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "bidi_line") {
+            let url = parse_bidi_line(text(case, "text"));
+            assert_eq!(url.as_deref(), case["url"].as_str(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "origin") {
+            let origin = origin_of(text(case, "url"));
+            assert_eq!(origin, case["origin"].as_str(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "response") {
+            let mut raw = text(case, "raw").as_bytes();
+            let body = read_response(&mut raw).unwrap();
+            assert_eq!(body, text(case, "body"), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "response_cap") {
+            let fill_len = case["fill_len"].as_u64().unwrap();
+            let mut raw = text(case, "head")
+                .as_bytes()
+                .chain(std::io::repeat(b'x').take(fill_len));
+            match (read_response(&mut raw), case["body_len"].as_u64()) {
+                (Ok(body), Some(len)) => assert_eq!(body.len() as u64, len, "{}", case["name"]),
+                (Err(error), None) => {
+                    assert_eq!(error.to_string(), text(case, "error"), "{}", case["name"]);
+                }
+                (got, _) => panic!("{}: got {:?}", case["name"], got.map(|b| b.len())),
+            }
+        }
+        for case in cases(&vectors, "unchunk") {
+            assert_eq!(
+                unchunk(text(case, "text")),
+                text(case, "body"),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

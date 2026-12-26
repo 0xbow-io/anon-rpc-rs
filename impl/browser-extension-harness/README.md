@@ -27,9 +27,9 @@ The package, the browser harness it depends on, and the harness core both depend
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.3.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-browser-extension-harness-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-browser-harness-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-harness-core-0.5.0-beta.1.tgz
 ```
 
 Then depend on the package's tar file, and resolve its browser harness and harness core dependencies from their tar files. Use the override field your package manager reads: `overrides` for npm and Bun, `pnpm.overrides` for pnpm, and `resolutions` for Yarn 4 (with `nodeLinker: node-modules` in `.yarnrc.yml`). For npm and Bun:
@@ -37,11 +37,11 @@ Then depend on the package's tar file, and resolve its browser harness and harne
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.4.0-beta.3.tgz"
+    "@0xbow/anon-rpc-rs-browser-extension-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-extension-harness-0.5.0-beta.1.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.4.0-beta.3.tgz",
-    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.4.0-beta.3.tgz"
+    "@0xbow/anon-rpc-rs-browser-harness": "file:./vendor/0xbow-anon-rpc-rs-browser-harness-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-harness-core": "file:./vendor/0xbow-anon-rpc-rs-harness-core-0.5.0-beta.1.tgz"
   }
 }
 ```
@@ -190,7 +190,7 @@ carries it twice: about 18 KB minified and gzipped.
 
 Copy only the assets each browser uses: `sandbox.html` and `sandbox.js` for
 both, and `offscreen.html` and `offscreen.js` only for Chromium. A Firefox
-build that copies the whole directory carries about 160 KB that it never
+build that copies the whole directory carries about 177 KB that it never
 loads.
 
 The Firefox manifest differs from Chrome's in three places:
@@ -400,22 +400,23 @@ follows:
   encoding and arrive exactly, including `undefined`, `NaN`, `-0`, and bytes.
   In both modes, a value that is not plain throws a `TypeError` that gives its
   path: from the constructor for `config`, and from `fetch` for an `init`
-  entry.
+  entry. §13 log arguments cross in the same encoding, so `acceptLog()`
+  yields bytes as a `Uint8Array`; an argument that is not plain arrives as
+  a string.
 
-Three behaviors on Chromium are incomplete by design:
+Two behaviors on Chromium are incomplete by design:
 
-- **Log arguments arrive as rendered strings.** §13 entries cross the
-  service-worker boundary as JSON, which turns a `Uint8Array` into
-  `{"0":72,…}` without an error, so `acceptLog()` yields arguments that are
-  already rendered: bytes as `<n bytes>`, and structured values as JSON.
-  Strings are valid `LogArg` values, so this conforms, but it is a lossier
-  snapshot than a harness in the same context produces.
 - **Bodies are always base64.** Chrome 148's opt-in structured clone lets a
   `Uint8Array` cross directly, but it depends on a manifest key the integrator
   sets and on the Chrome version. Base64 works in every case, so the harness
   uses it.
-- **Errors cross as their name, message, and `code`.** A `TypeError`, a
-  `SpecifierChainError` (with its chain IDs), and a `WorkerHashMismatchError`
-  (with its hashes) are rebuilt as those classes. Any other error arrives as an
-  `Error`, so branch on `name` or `code`; `instanceof` doesn't match its
+- **Errors cross as their name, message, and `code`.** A failed call also
+  carries its error's §8 details, such as tor-js's `torKind`, so
+  `isTorExitFailure(error)` works on it. A `SpecifierChainError` (with its
+  chain IDs) and a `WorkerHashMismatchError` (with its hashes) are rebuilt as
+  those classes. The service worker checks the address, `expectedWorkerHash`,
+  `config`, and a `fetch` call's `init` entries itself, so those failures
+  keep their `TypeError` class. Any other error, including a `TypeError`
+  raised in the offscreen document, arrives as an `RpcError` with the original
+  `name`. Branch on `name` or `code`, because `instanceof` doesn't match its
   original class.

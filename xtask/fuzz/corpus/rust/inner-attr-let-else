@@ -1,0 +1,6 @@
+fn f() {
+    let Some(x) = y else {
+        #![a]
+        return;
+    };
+}

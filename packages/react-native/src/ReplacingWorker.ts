@@ -2,19 +2,12 @@
 // anon-rpc crate runs the replacement rule and the budget (SPEC §5.1, §5.2).
 
 import native from "./NativeAnonRpc";
-import {
-  create,
-  created,
-  fetchThrough,
-  forgetProvider,
-  nativeStart,
-  nextNativeId,
-  rpcError,
-} from "./AnonRpcWorker";
+import { created, fetchThrough, nextNativeId, rpcError } from "./AnonRpcWorker";
 import type { AnonFetch } from "./plain-values";
 import {
   poolInit,
   replacingInit,
+  wireStart,
   type ReplacingWorkerOptions,
   type WorkerGroup,
   type WorkerPoolOptions,
@@ -36,9 +29,8 @@ export class ReplacingWorker {
   #id = nextNativeId();
 
   constructor(options: ReplacingWorkerOptions) {
-    const [start, bundle, provider] = nativeStart(options.start);
-    const init = JSON.stringify(encodeReplacingInit(replacingInit(start, options)));
-    create(this.#id, provider, (id) => native.createReplacing(id, init, bundle));
+    const init = JSON.stringify(encodeReplacingInit(replacingInit(wireStart(options.start), options)));
+    created(native.createReplacing(this.#id, init));
     this.fetch = (input, init) => fetchThrough(this.#id, input, init);
   }
 
@@ -49,7 +41,6 @@ export class ReplacingWorker {
 
   /** Close the worker in use; pending and later calls fail with code `closed`. */
   close(): void {
-    forgetProvider(this.#id);
     native.close(this.#id);
   }
 }
@@ -65,9 +56,8 @@ export class WorkerPool {
   #groups = new Map<string, WorkerGroup>();
 
   constructor(options: WorkerPoolOptions) {
-    const [start, bundle, provider] = nativeStart(options.start);
-    const init = JSON.stringify(encodePoolInit(poolInit(start, options)));
-    create(this.#id, provider, (id) => native.createPool(id, init, bundle));
+    const init = JSON.stringify(encodePoolInit(poolInit(wireStart(options.start), options)));
+    created(native.createPool(this.#id, init));
   }
 
   /**
@@ -95,7 +85,6 @@ export class WorkerPool {
 
   /** Close every group and spare; waiting and later calls fail with code `closed`. */
   close(): void {
-    forgetProvider(this.#id);
     native.closePool(this.#id);
     // Release each group's handle, which the closed pool no longer serves.
     for (const group of [...this.#groups.values()]) group.close();

@@ -1,0 +1,315 @@
+[package]
+name = "anon-rpc-tor-fuzz"
+version = "0.0.0"
+description = "libFuzzer targets comparing anon-rpc-tor's parsers with Arti's."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+httparse = "=1.10.1"
+anon-rpc-tor = { path = ".." }
+libfuzzer-sys = "0.4"
+# The oracles: the Arti release anon-rpc shipped before this client replaced it.
+# Refuses a stream target only on the way into `TorClient::connect`.
+arti-client = { version = "=0.49.0", default-features = false }
+tor-bytes = "=0.49.0"
+tor-cell = "=0.49.0"
+tor-cert = "=0.49.0"
+tor-checkable = "=0.49.0"
+tor-llcrypto = "=0.49.0"
+tor-proto = { version = "=0.49.0", features = ["bench", "hs-client", "hs-service"] }
+# The CGO oracle's block cipher: tor-proto builds its CGO layers on aes directly.
+aes = "=0.9.4"
+keccak-kmac = { path = "../../../libs/keccak/crates/keccak-kmac" }
+tor-netdoc = { version = "=0.49.0", features = ["hs-client", "build_docs"] }
+tor-hscrypto = "=0.49.0"
+tor-error = "=0.49.0"
+rand_core = "=0.10.1"
+tor-dircommon = "=0.49.0"
+tor-linkspec = { version = "=0.49.0", features = ["decode"] }
+tor-protover = "=0.49.0"
+tor-basic-utils = "=0.49.0"
+tor-guardmgr = { version = "=0.49.0", features = ["testing"] }
+tor-netdir = { version = "=0.49.0", features = ["testing", "hs-common"] }
+tor-persist = { version = "=0.49.0", features = ["testing"] }
+tor-relay-selection = { version = "=0.49.0", features = ["vanguards"] }
+tor-rtmock = "=0.49.0"
+tor-rtcompat = "=0.49.0"
+rand = "=0.10.5"
+futures = "=0.3.34"
+serde_json = "=1.0.157"
+humantime = "=2.4.0"
+# Reads the directory cache beta.3 left, as the importer's oracle: Arti 0.49's rusqlite.
+rusqlite = { version = "=0.42.0", features = ["bundled"] }
+# Inflates the directory fixtures; first-party.
+zstd-decoder = { path = "../../../libs/zstd-decoder" }
+# Arti 0.49 congestion and stream flow control, copied because tor-proto keeps
+# them private. See oracle/README.md.
+anon-rpc-tor-cc-oracle = { path = "oracle" }
+
+[dev-dependencies]
+# The benchmarks' oracles and their glue, at the versions Arti 0.49 resolves here.
+bytes = "=1.12.2"
+cipher = "=0.5.2"
+digest = "=0.11.3"
+hkdf = "=0.13.0"
+hmac = "=0.13.0"
+rsa = { version = "=0.9.10", default-features = false, features = ["std"] }
+subtle = "=2.6.1"
+polyval = "=0.7.3"
+ctr = "=0.10.1"
+ed25519 = { package = "provisional-ed25519", path = "../../../libs/ecc/crates/ed25519" }
+sha2-hmac = { path = "../../../libs/sha2/crates/sha2-hmac" }
+x25519 = { package = "provisional-x25519", path = "../../../libs/ecc/crates/x25519" }
+aes-gcm = { package = "provisional-aes-gcm", path = "../../../libs/aead/crates/aes-gcm", default-features = false }
+sha1-digest = { path = "../../../libs/sha1/crates/sha1" }
+
+[workspace]
+
+# The congestion oracle is Arti's u32 arithmetic; fuzzed parameters can
+# overflow it. Overflow panics there mark the input inconclusive.
+[profile.release.package.anon-rpc-tor-cc-oracle]
+overflow-checks = true
+debug-assertions = true
+
+# The benchmark times the oracle as Arti ships it, without the checks above.
+[profile.bench.package.anon-rpc-tor-cc-oracle]
+overflow-checks = false
+debug-assertions = false
+
+[profile.bench-release]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+[[test]]
+name = "real_consensus"
+path = "tests/real_consensus.rs"
+
+[[test]]
+name = "zstd_once"
+path = "tests/zstd_once.rs"
+
+[lib]
+name = "dir_common"
+path = "fuzz_targets/dir_common.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link"
+path = "fuzz_targets/link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypt"
+path = "fuzz_targets/crypt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relay"
+path = "fuzz_targets/relay.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream_target"
+path = "fuzz_targets/stream_target.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relay_begin"
+path = "fuzz_targets/relay_begin.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dirclient"
+path = "fuzz_targets/dirclient.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "congestion"
+path = "fuzz_targets/congestion.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "congestion_negotiate"
+path = "fuzz_targets/congestion_negotiate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "congestion_flow"
+path = "fuzz_targets/congestion_flow.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dir_consensus"
+path = "fuzz_targets/dir_consensus.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dir_authcert"
+path = "fuzz_targets/dir_authcert.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dir_microdesc"
+path = "fuzz_targets/dir_microdesc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "md_file"
+path = "fuzz_targets/md_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bench]]
+name = "congestion"
+path = "benches/congestion.rs"
+harness = false
+
+[[example]]
+name = "bench"
+path = "examples/bench/main.rs"
+
+[[bin]]
+name = "onion_address"
+path = "fuzz_targets/onion_address.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onion_desc"
+path = "fuzz_targets/onion_desc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onion_ntor"
+path = "fuzz_targets/onion_ntor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onion_choose"
+path = "fuzz_targets/onion_choose.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onion_crypt"
+path = "fuzz_targets/onion_crypt.rs"
+test = false
+doc = false
+bench = false
+
+[[bench]]
+name = "onion"
+path = "benches/onion.rs"
+harness = false
+
+[[bin]]
+name = "path_select"
+path = "fuzz_targets/path_select.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_cbt"
+path = "fuzz_targets/path_cbt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_state"
+path = "fuzz_targets/path_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_guard"
+path = "fuzz_targets/path_guard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_bench"
+path = "bench/path_bench.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_response"
+path = "fuzz_targets/client_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "order"
+path = "fuzz_targets/order.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "upgrade_import"
+path = "fuzz_targets/upgrade_import.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "handshake_refused"
+path = "fuzz_targets/handshake_refused.rs"
+test = false
+doc = false
+bench = false

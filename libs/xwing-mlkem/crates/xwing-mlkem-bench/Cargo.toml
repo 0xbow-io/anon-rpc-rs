@@ -1,0 +1,56 @@
+[package]
+name = "xwing-mlkem-bench"
+description = "Instruction-count and wall-time benchmarks of ml-kem against libcrux-ml-kem, RustCrypto ml-kem and aws-lc-rs, and of the first-party X25519 against x25519-dalek."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/privacy-pools-sdk-rs-v2"
+publish = false
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "ops"
+path = "src/main.rs"
+
+[[bin]]
+name = "measure"
+path = "src/bin/measure.rs"
+
+[[bench]]
+name = "x25519_insns"
+harness = false
+
+[dependencies]
+libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem768", "mlkem1024"] }
+ml-kem = { package = "provisional-ml-kem", path = "../ml-kem", default-features = false }
+ml-kem-reference = { package = "ml-kem", version = "0.3.4" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# aws-lc-rs, rustls's default provider; it doesn't build for wasm32.
+aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem768", "mlkem1024", "simd128"] }
+
+[dev-dependencies]
+curve25519-dalek = "5.0.0"
+x25519 = { package = "provisional-x25519", path = "../../../ecc/crates/x25519" }
+x25519-dalek = "3.0.0"

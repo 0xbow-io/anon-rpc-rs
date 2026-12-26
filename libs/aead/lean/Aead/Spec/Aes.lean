@@ -1,0 +1,193 @@
+import Aead.Spec.Bytes
+import Aead.Spec.Gf256
+
+/-!
+# AES (FIPS 197, 2023 update)
+
+`CIPHER()`, `KEYEXPANSION()`, `INVCIPHER()` and `EQINVCIPHER()` with `KEYEXPANSIONEIC()`
+(sections 5.1 to 5.3) for AES-128, AES-192 and AES-256 (equation 5.1). GCM needs only the forward
+cipher (SP 800-38D section 5.1); the two inverse ciphers are here because FIPS 197 Appendix C
+traces them round by round, which checks the shared transformations from a second direction.
+
+The state is the sixteen bytes `s[r, c] = in[r + 4c]` (equation 3.6), stored in input order, so
+index `r + 4c` holds row `r` of column `c`. A word is four bytes `[a0, a1, a2, a3]`
+(section 3.5).
+-/
+
+namespace Aead.Spec.Aes
+
+open Aead.Spec
+
+/-- The state array (section 3.4): sixteen bytes, `s[r, c]` at index `r + 4c`. -/
+abbrev State := Vector UInt8 16
+
+/-- A word (section 3.5): four bytes `[a0, a1, a2, a3]`. -/
+abbrev Word := Vector UInt8 4
+
+/-- Section 5.1.1 step 1 (equation 5.2): `{00}` for `b = {00}`, else `b^{-1}`. -/
+def sboxInverse (b : UInt8) : UInt8 := if b = 0 then 0 else Gf256.inv b
+
+/-- Section 5.1.1's constant byte `c = {01100011}`. -/
+def c : UInt8 := 0x63
+
+/-- Bit `i` of a byte (`b_i`, section 3.2). -/
+def bit (b : UInt8) (i : Nat) : Bool := (b >>> i.toUInt8) &&& 1 = 1
+
+/-- Section 5.1.1 step 2, equation 5.3: `b'_i = b̃_i ⊕ b̃_{(i+4) mod 8} ⊕ b̃_{(i+5) mod 8} ⊕
+b̃_{(i+6) mod 8} ⊕ b̃_{(i+7) mod 8} ⊕ c_i`. -/
+def affine (t : UInt8) : UInt8 :=
+  (List.range 8).foldl (fun acc i =>
+    let bi := bit t i ^^ bit t ((i + 4) % 8) ^^ bit t ((i + 5) % 8) ^^ bit t ((i + 6) % 8) ^^
+      bit t ((i + 7) % 8) ^^ bit c i
+    if bi then acc ||| (1 <<< i.toUInt8) else acc) 0
+
+/-- Section 5.1.1's `SBOX(b)`: the affine transformation of `b`'s inverse. `Tables.sbox_eq_table`
+checks it against Table 4. -/
+def sbox (b : UInt8) : UInt8 := affine (sboxInverse b)
+
+/-- Section 5.3.2's `INVSBOX()`, "derived from Table 4 by switching the roles of inputs and
+outputs": the byte `x` with `SBOX(x) = y`. `Tables.invSbox_eq_table` checks it against
+Table 6. -/
+def invSbox (y : UInt8) : UInt8 :=
+  ((List.range 256).find? fun x => sbox (UInt8.ofNat x) = y).elim 0 UInt8.ofNat
+
+/-- `SBOX()` of every byte, evaluated once: a compiled run then looks each byte up instead of
+inverting it in GF(2^8). -/
+def sboxValues : Vector UInt8 256 := Vector.ofFn fun b => sbox b.val.toUInt8
+
+/-- `INVSBOX()` of every byte, evaluated once, for the same reason. -/
+def invSboxValues : Vector UInt8 256 := Vector.ofFn fun y => invSbox y.val.toUInt8
+
+/-- Section 5.1.1's `SUBBYTES()`: `SBOX()` on each byte of the state. -/
+def subBytes (s : State) : State := s.map fun b => sboxValues[b.toFin]
+
+/-- Section 5.3.2's `INVSUBBYTES()`. -/
+def invSubBytes (s : State) : State := s.map fun b => invSboxValues[b.toFin]
+
+/-- Section 5.1.2's `SHIFTROWS()` (equation 5.5): `s'[r, c] = s[r, (c + r) mod 4]`. -/
+def shiftRows (s : State) : State :=
+  Vector.ofFn fun i => s[i.val % 4 + 4 * ((i.val / 4 + i.val % 4) % 4)]'(by omega)
+
+/-- Section 5.3.1's `INVSHIFTROWS()` (equation 5.12): `s'[r, c] = s[r, (c - r) mod 4]`. -/
+def invShiftRows (s : State) : State :=
+  Vector.ofFn fun i => s[i.val % 4 + 4 * ((i.val / 4 + 4 - i.val % 4) % 4)]'(by omega)
+
+/-- Section 4.3's multiplication of the word `b` by the fixed matrix of the word `a` (equation
+4.8): `d_i = ⊕_j a_{(i - j) mod 4} • b_j`. -/
+def matMul (a b : Word) : Word :=
+  Vector.ofFn fun i => (List.finRange 4).foldl (fun acc j =>
+    Gf256.add acc (Gf256.mul a[(i.val + 4 - j.val) % 4] b[j])) 0
+
+/-- Column `c` of the state as a word (section 3.5, equation 3.8). -/
+def column (s : State) (c : Fin 4) : Word := Vector.ofFn fun r => s[r.val + 4 * c.val]
+
+/-- The state whose column `c` is `f c` (section 3.5). -/
+def ofColumns (f : Fin 4 → Word) : State :=
+  Vector.ofFn fun i => (f ⟨i.val / 4, by omega⟩)[i.val % 4]
+
+/-- Section 5.1.3's `MIXCOLUMNS()`: each column times the matrix of `[{02}, {01}, {01}, {03}]`
+(equation 5.6). -/
+def mixColumns (s : State) : State := ofColumns fun c => matMul #v[0x02, 0x01, 0x01, 0x03] (column s c)
+
+/-- Section 5.3.3's `INVMIXCOLUMNS()`: each column times the matrix of `[{0e}, {09}, {0d}, {0b}]`
+(equation 5.13). -/
+def invMixColumns (s : State) : State :=
+  ofColumns fun c => matMul #v[0x0e, 0x09, 0x0d, 0x0b] (column s c)
+
+/-- Section 5.1.4's `ADDROUNDKEY()` (equation 5.9): column `c` XOR `w[4 · round + c]`. Section
+5.3.4: it is its own inverse. -/
+def addRoundKey (s : State) (w : Array Word) (round : Nat) : State :=
+  ofColumns fun c => Vector.zipWith (· ^^^ ·) (column s c) (w.getD (4 * round + c.val) #v[0, 0, 0, 0])
+
+/-- Section 5.2's `ROTWORD([a0, a1, a2, a3]) = [a1, a2, a3, a0]` (equation 5.10). -/
+def rotWord (a : Word) : Word := #v[a[1], a[2], a[3], a[0]]
+
+/-- Section 5.2's `SUBWORD()` (equation 5.11): `SBOX()` on each byte. -/
+def subWord (a : Word) : Word := a.map fun b => sboxValues[b.toFin]
+
+/-- Section 5.2: the left-most byte of `Rcon[j]` "in polynomial form is x^(j-1)", generated by
+`XTIMES()` from `{01}`. `Tables.rcon_eq_table` checks Table 5. -/
+def rconByte (j : Nat) : UInt8 := Nat.repeat Gf256.xtimes (j - 1) 1
+
+/-- Section 5.2's round constant `Rcon[j] = [x^(j-1), {00}, {00}, {00}]`, `1 ≤ j ≤ 10`. -/
+def rcon (j : Nat) : Word := #v[rconByte j, 0, 0, 0]
+
+/-- Word-wise exclusive-or. -/
+def xorWord (a b : Word) : Word := Vector.zipWith (· ^^^ ·) a b
+
+/-- Section 5.2's `KEYEXPANSION()` (Algorithm 2) for a key of `Nk` words and `Nr` rounds: the
+`4 · (Nr + 1)` words `w[0..4Nr+3]`. The first `Nk` are `key[4i..4i+3]`; then
+`temp ← w[i-1]`, `SUBWORD(ROTWORD(temp)) ⊕ Rcon[i/Nk]` when `i mod Nk = 0`, `SUBWORD(temp)` when
+`Nk > 6` and `i mod Nk = 4`, and `w[i] ← w[i-Nk] ⊕ temp`. -/
+def keyExpansion (Nk Nr : Nat) (key : ByteArray) : Array Word :=
+  let w0 : Array Word := Array.ofFn (n := Nk) fun i =>
+    Vector.ofFn fun j => key.get! (4 * i.val + j.val)
+  (List.range' Nk (4 * Nr + 4 - Nk)).foldl (fun w i =>
+    let temp := w.getD (i - 1) #v[0, 0, 0, 0]
+    let temp :=
+      if i % Nk = 0 then xorWord (subWord (rotWord temp)) (rcon (i / Nk))
+      else if Nk > 6 ∧ i % Nk = 4 then subWord temp
+      else temp
+    w.push (xorWord (w.getD (i - Nk) #v[0, 0, 0, 0]) temp)) w0
+
+/-- Section 5.1's `CIPHER(in, Nr, w)` (Algorithm 1): `ADDROUNDKEY` with `w[0..3]`; rounds 1 to
+`Nr - 1` of `SUBBYTES`, `SHIFTROWS`, `MIXCOLUMNS`, `ADDROUNDKEY`; a final round without
+`MIXCOLUMNS`. -/
+def cipher (input : State) (Nr : Nat) (w : Array Word) : State :=
+  let state := addRoundKey input w 0
+  let state := (List.range' 1 (Nr - 1)).foldl (fun state round =>
+    addRoundKey (mixColumns (shiftRows (subBytes state))) w round) state
+  addRoundKey (shiftRows (subBytes state)) w Nr
+
+/-- Section 5.3's `INVCIPHER(in, Nr, w)` (Algorithm 3): `ADDROUNDKEY` with `w[4Nr..4Nr+3]`; rounds
+`Nr - 1` down to 1 of `INVSHIFTROWS`, `INVSUBBYTES`, `ADDROUNDKEY`, `INVMIXCOLUMNS`; a final
+`INVSHIFTROWS`, `INVSUBBYTES`, `ADDROUNDKEY` with `w[0..3]`. -/
+def invCipher (input : State) (Nr : Nat) (w : Array Word) : State :=
+  let state := addRoundKey input w Nr
+  let state := (List.range' 1 (Nr - 1)).reverse.foldl (fun state round =>
+    invMixColumns (addRoundKey (invSubBytes (invShiftRows state)) w round)) state
+  addRoundKey (invSubBytes (invShiftRows state)) w 0
+
+/-- Section 5.3.5's `KEYEXPANSIONEIC()` (Algorithm 5): `KEYEXPANSION()`'s words with
+`INVMIXCOLUMNS()` applied to round keys 1 to `Nr - 1`, each read as a state (Line 21). -/
+def keyExpansionEIC (Nk Nr : Nat) (key : ByteArray) : Array Word :=
+  let w := keyExpansion Nk Nr key
+  (List.range' 1 (Nr - 1)).foldl (fun dw round =>
+    let i := 4 * round
+    let s := invMixColumns (ofColumns fun c => dw.getD (i + c.val) #v[0, 0, 0, 0])
+    (List.finRange 4).foldl (fun dw c => dw.set! (i + c.val) (column s c)) dw) w
+
+/-- Section 5.3.5's `EQINVCIPHER(in, Nr, dw)` (Algorithm 4): rounds of `INVSUBBYTES`,
+`INVSHIFTROWS`, `INVMIXCOLUMNS`, `ADDROUNDKEY`, in the cipher's order. -/
+def eqInvCipher (input : State) (Nr : Nat) (dw : Array Word) : State :=
+  let state := addRoundKey input dw Nr
+  let state := (List.range' 1 (Nr - 1)).reverse.foldl (fun state round =>
+    addRoundKey (invMixColumns (invShiftRows (invSubBytes state))) dw round) state
+  addRoundKey (invShiftRows (invSubBytes state)) dw 0
+
+/-- Table 3's key-block-round combinations: `Nk` key words and `Nr` rounds. -/
+structure Variant where
+  Nk : Nat
+  Nr : Nat
+
+/-- Table 3: AES-128, `Nk = 4`, `Nr = 10`. -/
+def aes128 : Variant := ⟨4, 10⟩
+/-- Table 3: AES-192, `Nk = 6`, `Nr = 12`. -/
+def aes192 : Variant := ⟨6, 12⟩
+/-- Table 3: AES-256, `Nk = 8`, `Nr = 14`. -/
+def aes256 : Variant := ⟨8, 14⟩
+
+/-- Equation 5.1: `AES(in, key) = CIPHER(in, Nr, KEYEXPANSION(key))`, for a key of `4 · Nk`
+bytes. -/
+def encrypt (v : Variant) (key : Vector UInt8 (4 * v.Nk)) (input : State) : State :=
+  cipher input v.Nr (keyExpansion v.Nk v.Nr (toBytes key))
+
+/-- Equation 5.1's inverse: `INVCIPHER(in, Nr, KEYEXPANSION(key))`. -/
+def decrypt (v : Variant) (key : Vector UInt8 (4 * v.Nk)) (input : State) : State :=
+  invCipher input v.Nr (keyExpansion v.Nk v.Nr (toBytes key))
+
+/-- Section 5.3.5: the same inverse through `EQINVCIPHER(in, Nr, KEYEXPANSIONEIC(key))`. -/
+def eqDecrypt (v : Variant) (key : Vector UInt8 (4 * v.Nk)) (input : State) : State :=
+  eqInvCipher input v.Nr (keyExpansionEIC v.Nk v.Nr (toBytes key))
+
+end Aead.Spec.Aes

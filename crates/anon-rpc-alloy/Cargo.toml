@@ -1,0 +1,43 @@
+[package]
+name = "anon-rpc-alloy"
+version = "0.5.0-beta.1"
+description = "An alloy transport that sends JSON-RPC through anon-rpc workers"
+readme = "README.md"
+keywords = ["tor", "alloy", "ethereum", "rpc", "privacy"]
+categories = ["network-programming", "cryptography::cryptocurrencies"]
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+repository = "https://github.com/0xbow-io/anon-rpc-rs"
+
+# Its own workspace: an adapter for a third-party API, outside the root
+# workspace, which resolves no third-party crate.
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[dependencies]
+alloy-json-rpc = "2"
+alloy-transport = "2"
+anon-rpc = { path = "../anon-rpc", default-features = false }
+serde_json = "1"
+tower-service = "0.3"
+
+[dev-dependencies]
+alloy-rpc-client = "2"
+anon-rpc = { path = "../anon-rpc", default-features = false, features = ["test-route"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt"] }

@@ -1,0 +1,96 @@
+{
+  "round_trip": [
+    {
+      "name": "an empty payload",
+      "length": 0,
+      "mask": "01020304"
+    },
+    {
+      "name": "the longest seven-bit length",
+      "length": 125,
+      "mask": "01020304"
+    },
+    {
+      "name": "the shortest 16-bit length",
+      "length": 126,
+      "mask": "01020304"
+    },
+    {
+      "name": "the longest 16-bit length",
+      "length": 65535,
+      "mask": "01020304"
+    },
+    {
+      "name": "the shortest 64-bit length",
+      "length": 65536,
+      "mask": "01020304"
+    }
+  ],
+  "read": [
+    {
+      "name": "fragments join",
+      "frames": "01026162800163",
+      "messages": [
+        {
+          "text": "abc"
+        }
+      ]
+    },
+    {
+      "name": "fragments hold across a ping",
+      "frames": "01026162890170800163",
+      "messages": [
+        {
+          "ping": "70"
+        },
+        {
+          "text": "abc"
+        }
+      ]
+    },
+    {
+      "name": "a ping",
+      "frames": "890170",
+      "messages": [
+        {
+          "ping": "70"
+        }
+      ]
+    },
+    {
+      "name": "a close",
+      "frames": "8800",
+      "messages": [
+        {
+          "close": true
+        }
+      ]
+    }
+  ],
+  "refuse": [
+    {
+      "name": "a frame that states more bytes than arrive",
+      "frames": "817f0000000001000000616263",
+      "kind": "UnexpectedEof",
+      "held_max": 4096
+    },
+    {
+      "name": "a masked frame that states more bytes than arrive",
+      "frames": "81ff000000000100000001020304616263",
+      "kind": "UnexpectedEof",
+      "held_max": 4096
+    },
+    {
+      "name": "a frame longer than the message cap",
+      "frames": "817f0000000010000001616263",
+      "kind": "Other",
+      "held_max": 4096
+    },
+    {
+      "name": "a fragment that takes the message past the cap",
+      "frames": "0103616263807f000000000ffffffe",
+      "kind": "Other",
+      "held_max": 4096
+    }
+  ]
+}

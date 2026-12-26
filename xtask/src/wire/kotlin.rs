@@ -1,7 +1,3 @@
-//! `anonrpc/Wire.kt`: the wire's types and their codecs over `org.json`
-//! trees. The codecs are opt-in API, `@AnonRpcWireApi`, for the React
-//! Native module; applications see only the public types.
-
 use std::fmt::Write as _;
 
 use anon_rpc_catalog::wire::{CATALOG, Def, Enum, Form, Presence, Record, Ty, Union, Visibility};
@@ -15,8 +11,6 @@ pub fn render() -> String {
          @file:OptIn(AnonRpcWireApi::class)\n\n\
          package anonrpc\n\n\
          import anonrpc.generated.ErrorCode\n\
-         import okio.ByteString.Companion.decodeBase64\n\
-         import okio.ByteString.Companion.toByteString\n\
          import org.json.JSONArray\n\
          import org.json.JSONObject\n\
          import org.json.JSONTokener\n\n\
@@ -63,7 +57,6 @@ fn opt_in(out: &mut String, visibility: Visibility) {
     }
 }
 
-/// The codec functions every type has: from and to the JSON's bytes.
 fn codec_members(out: &mut String, name: &str) {
     let _ = write!(
         out,
@@ -108,7 +101,6 @@ fn enum_type(out: &mut String, enumeration: &Enum) {
     codec_members(out, name);
 }
 
-/// The Kotlin name of a union's alternative, clear of `kotlin.String`.
 fn variant_name(name: &str) -> String {
     if name == "string" {
         "Text".into()
@@ -148,8 +140,13 @@ fn union_type(out: &mut String, union: &Union) {
         out.push_str("\n\n");
     }
     out.push_str("    companion object\n}\n\n");
+    union_decoder(out, union);
+    union_encoder(out, union);
+    codec_members(out, name);
+}
 
-    // Decoding.
+fn union_decoder(out: &mut String, union: &Union) {
+    let name = union.name;
     let _ = write!(
         out,
         "@AnonRpcWireApi\nfun {name}.Companion.fromJson(json: Any?): {name} = when (json) {{\n"
@@ -182,14 +179,14 @@ fn union_type(out: &mut String, union: &Union) {
                 format!("{class}.also {{ Wire.unit(content, \"{name}\") }}"),
             )),
             Form::Bytes(tag) | Form::Buffer(tag) => {
-                tagged.push((tag, format!("{class}(Wire.bytes(content, \"{name}\"))")))
+                tagged.push((tag, format!("{class}(Wire.bytes(content, \"{name}\"))")));
             }
             Form::Entries(tag) => tagged.push((
                 tag,
                 format!("{class}(Wire.entries(content, \"{name}\") {{ fromJson(it) }})"),
             )),
             Form::Text(tag) => {
-                tagged.push((tag, format!("{class}(Wire.string(content, \"{name}\"))")))
+                tagged.push((tag, format!("{class}(Wire.string(content, \"{name}\"))")));
             }
             Form::Json(tag) => tagged.push((tag, format!("{class}(content)"))),
         }
@@ -208,8 +205,10 @@ fn union_type(out: &mut String, union: &Union) {
         );
     }
     let _ = writeln!(out, "    else -> throw Wire.invalid(\"{name}\")\n}}\n");
+}
 
-    // Encoding.
+fn union_encoder(out: &mut String, union: &Union) {
+    let name = union.name;
     let _ = write!(
         out,
         "@AnonRpcWireApi\nfun {name}.toJson(): Any = when (this) {{\n"
@@ -226,9 +225,9 @@ fn union_type(out: &mut String, union: &Union) {
                 "    is {class} -> JSONArray().also {{ array -> items.forEach {{ array.put(it.toJson()) }} }}"
             ),
             Form::Unit(tag) => format!("    {class} -> JSONObject().put(\"{tag}\", true)"),
-            Form::Bytes(tag) | Form::Buffer(tag) => format!(
-                "    is {class} -> JSONObject().put(\"{tag}\", value.toByteString().base64())"
-            ),
+            Form::Bytes(tag) | Form::Buffer(tag) => {
+                format!("    is {class} -> JSONObject().put(\"{tag}\", Base64.encode(value))")
+            }
             Form::Entries(tag) => format!(
                 "    is {class} -> JSONObject().put(\"{tag}\", Wire.entries(entries) {{ it.toJson() }})"
             ),
@@ -241,10 +240,8 @@ fn union_type(out: &mut String, union: &Union) {
         out.push('\n');
     }
     out.push_str("}\n");
-    codec_members(out, name);
 }
 
-/// The Kotlin type of a field.
 fn field_type(ty: Ty) -> String {
     match ty {
         Ty::String => "String".into(),
@@ -259,7 +256,6 @@ fn field_type(ty: Ty) -> String {
     }
 }
 
-/// An expression decoding the JSON tree `value` as `ty`.
 fn decode(ty: Ty, value: &str, what: &str) -> String {
     match ty {
         Ty::String => format!("Wire.string({value}, \"{what}\")"),
@@ -274,7 +270,6 @@ fn decode(ty: Ty, value: &str, what: &str) -> String {
     }
 }
 
-/// An expression encoding `value` of `ty` as a JSON tree.
 fn encode(ty: Ty, value: &str) -> String {
     match ty {
         Ty::String | Ty::Bool | Ty::U16 | Ty::U64 => value.into(),
@@ -289,6 +284,12 @@ fn encode(ty: Ty, value: &str) -> String {
 }
 
 fn record_type(out: &mut String, record: &Record) {
+    record_declaration(out, record);
+    record_decoder(out, record);
+    record_encoder(out, record);
+}
+
+fn record_declaration(out: &mut String, record: &Record) {
     let name = record.name;
     doc(out, record.doc, "");
     opt_in(out, record.visibility);
@@ -304,8 +305,10 @@ fn record_type(out: &mut String, record: &Record) {
         let _ = writeln!(out, "    val {}: {ty},", camel(field.name));
     }
     out.push_str(") {\n    companion object\n}\n\n");
+}
 
-    // Decoding.
+fn record_decoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let fields: Vec<String> = record
         .fields
         .iter()
@@ -340,8 +343,10 @@ fn record_type(out: &mut String, record: &Record) {
         let _ = writeln!(out, "        {} = {value},", camel(field.name));
     }
     out.push_str("    )\n}\n\n");
+}
 
-    // Encoding.
+fn record_encoder(out: &mut String, record: &Record) {
+    let name = record.name;
     let _ = write!(
         out,
         "@AnonRpcWireApi\nfun {name}.toJson(): JSONObject = JSONObject().also {{ o ->\n"
@@ -469,8 +474,7 @@ internal object Wire {
 
     fun bytes(json: Any?, what: String): ByteArray {
         val encoded = string(json, what)
-        return encoded.decodeBase64()?.toByteArray()?.takeIf { it.isNotEmpty() || encoded.isEmpty() }
-            ?: throw invalid(what)
+        return Base64.decode(encoded) ?: throw invalid(what)
     }
 
     fun nonFinite(json: Any?, what: String): Double = when (json) {

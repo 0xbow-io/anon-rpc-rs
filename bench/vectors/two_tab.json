@@ -1,0 +1,94 @@
+{
+  "verdict": [
+    {
+      "name": "an overwritten guard record fails",
+      "a_full": true,
+      "b_full": true,
+      "a_still": true,
+      "after_a": {
+        "guards": {
+          "0x700d|state:guards": "10396:5a1b"
+        },
+        "held": [
+          "anon-rpc-storage:0x700d"
+        ],
+        "pending": []
+      },
+      "after_b": {
+        "guards": {
+          "0x700d|state:guards": "10396:ffff"
+        },
+        "held": [
+          "anon-rpc-storage:0x700d"
+        ],
+        "pending": []
+      },
+      "verdict": "fail"
+    },
+    {
+      "name": "unchanged guards pass",
+      "a_full": true,
+      "b_full": true,
+      "a_still": true,
+      "after_a": {
+        "guards": {
+          "0x700d|state:guards": "10396:5a1b"
+        },
+        "held": [
+          "anon-rpc-storage:0x700d"
+        ],
+        "pending": []
+      },
+      "after_b": {
+        "guards": {
+          "0x700d|state:guards": "10396:5a1b"
+        },
+        "held": [
+          "anon-rpc-storage:0x700d"
+        ],
+        "pending": []
+      },
+      "verdict": "pass"
+    },
+    {
+      "name": "no guard record says nothing",
+      "a_full": true,
+      "b_full": true,
+      "a_still": true,
+      "after_a": {
+        "guards": {},
+        "held": []
+      },
+      "after_b": {
+        "guards": {},
+        "held": []
+      },
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "losing APYs in the first tab fails",
+      "a_full": true,
+      "b_full": true,
+      "a_still": false,
+      "after_a": {
+        "guards": {
+          "0x700d|state:guards": "a"
+        },
+        "held": [
+          "anon-rpc-storage:0x700d"
+        ],
+        "pending": []
+      },
+      "after_b": {
+        "guards": {
+          "0x700d|state:guards": "a"
+        },
+        "held": [
+          "anon-rpc-storage:0x700d"
+        ],
+        "pending": []
+      },
+      "verdict": "fail"
+    }
+  ]
+}

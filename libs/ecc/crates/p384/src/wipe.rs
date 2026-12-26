@@ -1,0 +1,41 @@
+use ct_wipe::Wipe;
+
+use crate::{AffinePoint, Point};
+
+impl Wipe for AffinePoint {
+    fn wipe(&mut self) {
+        self.x.wipe();
+        self.y.wipe();
+        *self = Self::GENERATOR;
+    }
+}
+
+impl AffinePoint {
+    pub fn wipe(&mut self) {
+        Wipe::wipe(self);
+        assert!(
+            self.to_uncompressed() == Self::GENERATOR.to_uncompressed(),
+            "a wiped affine point is the generator"
+        );
+    }
+}
+
+impl Wipe for Point {
+    fn wipe(&mut self) {
+        *self = Self::Affine(AffinePoint::GENERATOR);
+        if let Self::Affine(point) = self {
+            point.wipe();
+        }
+    }
+}
+
+impl Point {
+    pub fn wipe(&mut self) {
+        Wipe::wipe(self);
+        assert!(
+            matches!(self, Self::Affine(point)
+                if point.to_uncompressed() == AffinePoint::GENERATOR.to_uncompressed()),
+            "a wiped point is the affine generator"
+        );
+    }
+}

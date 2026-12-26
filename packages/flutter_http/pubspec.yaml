@@ -1,0 +1,20 @@
+name: anon_rpc_rs_http
+description: A package:http client over an anon_rpc_rs worker, for code written against http.Client.
+version: 0.5.0-beta.1
+repository: https://github.com/0xbow-io/anon-rpc-rs
+homepage: https://0xbow-io.github.io/anon-rpc-rs/packages/flutter/#packagehttp
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  anon_rpc_rs:
+    path: ../flutter
+  http: ^1.6.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

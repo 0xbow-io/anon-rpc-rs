@@ -1,11 +1,8 @@
-//! The command line, its JSON errors and exit codes, and `upload-github`
-//! against a local bare repository.
-
 mod support;
 
 use std::{path::Path, process::Command};
 
-use serde_json::json;
+use json::json;
 use support::{ADDRESS_0, KEY_0, Sandbox, serve};
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -34,8 +31,8 @@ fn keccak(bytes: &[u8]) -> String {
 #[test]
 fn hashes_a_bundle() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../anon-rpc/src/tests/fixtures");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(fixtures.join("manifest.json")).unwrap()).unwrap();
+    let manifest: json::Value =
+        json::from_slice(&std::fs::read(fixtures.join("manifest.json")).unwrap()).unwrap();
     let bundle = fixtures.join("passthrough-worker.js");
     let result = Sandbox::new()
         .run(&["--json", "hash", bundle.to_str().unwrap()], &[])
@@ -62,7 +59,7 @@ fn usage_errors_are_json_and_exit_2() {
         let error = run.assert_code(2);
         assert_eq!(error["error"]["kind"], "usage", "{args:?}");
         assert!(error["error"]["message"].is_string());
-        assert!(run.stdout.trim().lines().count() == 1);
+        assert_eq!(run.stdout.trim().lines().count(), 1);
     }
 }
 
@@ -116,7 +113,7 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
     let sandbox = Sandbox::new();
     let server = serve(|request| {
         let id = request.json()["id"].clone();
-        support::ok_json(json!({ "jsonrpc": "2.0", "id": id, "result": "0x1" }))
+        support::ok_json(&json!({ "jsonrpc": "2.0", "id": id, "result": "0x1" }))
     });
     let unreachable = "http://127.0.0.1:1";
     sandbox.file(
@@ -141,10 +138,7 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         sandbox.run(&args, env)
     };
-    // The file's RPC_URL is unreachable: a chain error.
     assert_eq!(run(&[], &[]).assert_code(4)["error"]["kind"], "chain");
-    // The environment's RPC_URL beats it; the file's CHAIN_ID 5 differs
-    // from the server's 1.
     let error = run(&[], &[("RPC_URL", &server.url)]).assert_code(2);
     assert!(
         error["error"]["message"]
@@ -152,7 +146,6 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
             .unwrap()
             .contains("--chain-id 5")
     );
-    // The flag beats the environment.
     let error = run(
         &["--chain-id", "7"],
         &[("RPC_URL", &server.url), ("CHAIN_ID", "6")],
@@ -168,8 +161,6 @@ fn settings_come_from_flags_then_the_environment_then_the_env_file() {
     assert_eq!(error["error"]["kind"], "chain");
 }
 
-/// A working repository whose `origin` fetches from a GitHub-looking URL
-/// and pushes to a local bare repository.
 struct Repo {
     sandbox: Sandbox,
 }
@@ -328,7 +319,6 @@ fn upload_github_dry_run_leaves_the_remote_unchanged() {
 fn git_failures_exit_6_without_prompting() {
     let repo = Repo::new();
     let work = repo.work();
-    // A remote that demands credentials nobody can supply.
     let server = serve(|_| {
         (
             401,
@@ -351,4 +341,62 @@ fn git_failures_exit_6_without_prompting() {
 
     let run = repo.upload(b"bundle-a-bytes", &["--remote", "nowhere"]);
     assert_eq!(run.assert_code(6)["error"]["kind"], "git");
+}
+
+fn vectors(text: &str) -> Vec<json::Value> {
+    let vectors: json::Value = json::from_str(text).unwrap();
+    let cases = vectors["cases"].as_array().unwrap().clone();
+    assert_ne!(cases, [] as [json::Value; 0]);
+    cases
+}
+
+#[test]
+fn env_file_vectors() {
+    let sandbox = Sandbox::new();
+    let server = serve(|request| {
+        let id = request.json()["id"].clone();
+        support::ok_json(&json!({ "jsonrpc": "2.0", "id": id, "result": "0x1" }))
+    });
+    for case in vectors(include_str!("../vectors/dotenv.json")) {
+        sandbox.file(".env", case["env_file"].as_str().unwrap().as_bytes());
+        let args = [
+            "--json",
+            "--rpc-url",
+            &server.url,
+            "renounce",
+            ADDRESS_0,
+            "--irreversible",
+            "--dry-run",
+            "--from",
+            ADDRESS_0,
+        ];
+        let error = sandbox.run(&args, &[]).assert_code(2);
+        let message = error["error"]["message"].as_str().unwrap();
+        let expected = case["message_contains"].as_str().unwrap();
+        assert!(message.contains(expected), "{}: {message}", case["name"]);
+    }
+}
+
+#[test]
+fn github_remote_vectors() {
+    for case in vectors(include_str!("../vectors/github-remotes.json")) {
+        let repo = Repo::new();
+        let work = repo.work();
+        let remote = case["remote"].as_str().unwrap();
+        git(&work, &["remote", "set-url", "origin", remote]);
+        git(&work, &["config", "http.proxy", "http://127.0.0.1:1"]);
+        let run = repo.upload(b"bundle-a-bytes", &["--dry-run"]);
+        if let Some(prefix) = case["url_prefix"].as_str() {
+            let planned = run.assert_code(0);
+            let url = planned["url"].as_str().unwrap();
+            assert!(url.starts_with(prefix), "{}: {url}", case["name"]);
+        } else {
+            let error = run.assert_code(6);
+            assert_eq!(
+                error["error"]["kind"], case["error_kind"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
 }

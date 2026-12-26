@@ -30,14 +30,14 @@ The [specification](SPEC.md) adds these to upstream's:
 | [Rust](crates/anon-rpc/) | `anon-rpc` | Rust applications |
 | [Specifier CLI](crates/anon-rpc-specifier/) | `anon-rpc-specifier` | macOS, Linux, and Windows |
 
-The native packages run the worker in an embedded sandbox, or send every request over an [Arti](https://gitlab.torproject.org/tpo/core/arti) Tor client in your process. The specifier CLI manages the onchain contract that pins a worker's code by hash.
+The native packages run no worker bundles: they send every request over a Tor client in your process, written in this repository, or directly without Tor for tests. The specifier CLI manages the onchain contract that pins a worker's code by hash.
 
 ## Install
 
 Each GitHub release carries every package in the [Packages](#packages) table except the Rust crate, which installs from the release's git tag. To download an asset, run the following command:
 
 ```sh
-curl -fLO https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/ASSET_NAME
+curl -fLO https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/ASSET_NAME
 ```
 
 Replace `ASSET_NAME` with the filename of an asset. Each package's README lists the assets it needs and how to depend on them.
@@ -53,12 +53,13 @@ Replace `ASSET_NAME` with the filename of an asset. Each package's README lists 
 
 ### Documentation site
 
-On each push to `main`, the `pages` workflow deploys the site and its live demo to [GitHub Pages](https://0xbow-io.github.io/anon-rpc-rs/). To run the site locally, build the workspace and start the development server:
+On each push to `main`, the `pages` workflow deploys the site and its live demo to [GitHub Pages](https://0xbow-io.github.io/anon-rpc-rs/). To run the site locally, build the workspaces, install the site from its own lockfile, and start the development server:
 
 ```sh
 bun install --frozen-lockfile --cwd impl
 npm --prefix impl run build
-npm --prefix impl run dev -w anon-rpc-site
+bun install --frozen-lockfile --cwd impl/site
+npm --prefix impl/site run dev
 ```
 
 The site serves at `http://localhost:5173/anon-rpc-rs/`.

@@ -1,0 +1,36 @@
+[package]
+name = "channel"
+description = "Bounded mpsc and oneshot channels whose ends poll from any executor or thread."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/anon-rpc-rs"
+publish = false
+
+[lib]
+name = "channel"
+
+[dev-dependencies]
+poll-loop = { path = "../../../poll-loop/crates/poll-loop", features = ["sim"] }
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+missing_safety_doc = "deny"
+module_name_repetitions = "allow"
+multiple_unsafe_ops_per_block = "deny"
+must_use_candidate = "allow"
+undocumented_unsafe_blocks = "deny"

@@ -9,10 +9,6 @@ const host = "http://127.0.0.1:8765";
 
 type Result = { name: string; ok: boolean; detail: string };
 
-async function bundle(source: string): Promise<AnonRpcWorker> {
-  return AnonRpcWorker.bundle(new TextEncoder().encode(source), { allowPrivateNetworks: true });
-}
-
 async function fixture(name: string): Promise<string> {
   return (await fetch(`${host}/${name}`)).text();
 }
@@ -25,73 +21,17 @@ function rejection(promise: Promise<unknown>): Promise<unknown> {
   );
 }
 
-const passthroughAddress = "0x4fd77be300f31c5fe6ab266d35d27750a3478d27";
-
-/** The ABI encoding of a `string[]` return. */
-function abiStrings(strings: string[]): string {
-  const word = (n: number) => n.toString(16).padStart(64, "0");
-  let head = word(32) + word(strings.length);
-  let tail = "";
-  for (const string of strings) {
-    head += word(strings.length * 32 + tail.length / 2);
-    const bytes = [...new TextEncoder().encode(string)];
-    tail += word(bytes.length) + bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
-    tail = tail.padEnd(Math.ceil(tail.length / 64) * 64, "0");
-  }
-  return `0x${head}${tail}`;
-}
-
 const cases: [string, () => Promise<string>][] = [
   [
-    "the passthrough bundle serves a fetch",
+    "a direct worker serves a fetch",
     async () => {
-      const worker = await bundle(await fixture("passthrough-worker.js"));
+      const worker = AnonRpcWorker.direct();
       try {
         const response = await worker.fetch(`${host}/hello`);
         const text = await response.text();
-        if (text !== "hello" || response.url !== `${host}/hello`) throw new Error(`got ${response.url} ${text}`);
-        return text;
-      } finally {
-        worker.close();
-      }
-    },
-  ],
-  [
-    "the address constructor reads the specifier through its provider",
-    async () => {
-      const methods: string[] = [];
-      const passthroughHash = JSON.parse(await fixture("manifest.json")).workers["passthrough-worker.js"];
-      const worker = new AnonRpcWorker({
-        address: passthroughAddress,
-        allowPrivateNetworks: true,
-        preExisting: {
-          rpcProvider: {
-            async request({ method, params }) {
-              methods.push(method);
-              const [{ data }] = params as [{ data: string }];
-              return data === "0x3898587d" ? passthroughHash : abiStrings([`${host}/passthrough-worker.js`]);
-            },
-          },
-        },
-      });
-      try {
-        await worker.ready;
-        const text = await (await worker.fetch(`${host}/hello`)).text();
-        if (text !== "hello" || methods.join() !== "eth_call,eth_call") throw new Error(`got ${methods.join()} ${text}`);
-        return text;
-      } finally {
-        worker.close();
-      }
-    },
-  ],
-  [
-    "the streaming guest serves a fetch",
-    async () => {
-      const worker = await bundle(await fixture("streaming-worker.js"));
-      try {
-        const response = await worker.fetch(`${host}/hello`);
-        const text = await response.text();
-        if (text !== "hello" || response.status !== 200) throw new Error(`got ${response.status} ${text}`);
+        if (text !== "hello" || response.url !== `${host}/hello` || response.status !== 200) {
+          throw new Error(`got ${response.status} ${response.url} ${text}`);
+        }
         return text;
       } finally {
         worker.close();
@@ -101,7 +41,7 @@ const cases: [string, () => Promise<string>][] = [
   [
     "an AbortSignal cancels the transfer at the local server",
     async () => {
-      const worker = await bundle(await fixture("streaming-worker.js"));
+      const worker = AnonRpcWorker.direct();
       try {
         const controller = new AbortController();
         const pending = worker.fetch(`${host}/hold/abort`, { signal: controller.signal });
@@ -120,7 +60,7 @@ const cases: [string, () => Promise<string>][] = [
   [
     "close fails a pending fetch with closed",
     async () => {
-      const worker = await bundle(await fixture("streaming-worker.js"));
+      const worker = AnonRpcWorker.direct();
       const pending = worker.fetch(`${host}/hold/close`);
       await (await fetch(`${host}/held/close`)).text();
       worker.close();
@@ -138,20 +78,26 @@ const cases: [string, () => Promise<string>][] = [
       const { cases } = JSON.parse(await fixture("header-cases.json")) as {
         cases: { name: string; request: Pairs; response: Pairs; ordered: Pairs }[];
       };
-      const worker = await bundle(await fixture("header-echo-worker.js"));
+      // The fields the local server adds to every response.
+      const added = new Set(["content-length", "connection"]);
+      const worker = AnonRpcWorker.direct();
       try {
         for (const { name, request, response, ordered } of cases) {
-          const reply = await worker.fetch("https://echo.test/", {
+          const reply = await worker.fetch(`${host}/echo`, {
             headers: [...request, ["x-respond", JSON.stringify(response)]],
           });
-          // What the facade hands the native module, and what the worker
-          // host's ordered response fields become in a React Native Response.
-          // The harness adds the empty user-agent (§9.1).
-          const sent = JSON.stringify([...(new Headers(request) as unknown as Iterable<[string, string]>), ["user-agent", ""]]);
+          // What the facade hands the native module, and what the library's
+          // ordered response fields become in a React Native Response. The
+          // library adds the empty user-agent (§9.1), and asks for gzip when
+          // the call doesn't set accept-encoding (§9.2).
+          const fromHost = [...(new Headers(request) as unknown as Iterable<[string, string]>), ["user-agent", ""]];
+          const gzip = new Headers(request).has("accept-encoding") ? [] : [["accept-encoding", "gzip"]];
+          const sent = JSON.stringify([...fromHost, ...gzip]);
           const received = JSON.stringify(await reply.json());
-          if (received !== sent) throw new Error(`${name}: the worker received ${received}, not ${sent}`);
+          if (received !== sent) throw new Error(`${name}: the server received ${received}, not ${sent}`);
           const expected = JSON.stringify([...(new Headers(ordered) as unknown as Iterable<[string, string]>)]);
-          const headers = JSON.stringify([...(reply.headers as unknown as Iterable<[string, string]>)]);
+          const fields = [...(reply.headers as unknown as Iterable<[string, string]>)].filter(([field]) => !added.has(field));
+          const headers = JSON.stringify(fields);
           if (headers !== expected) throw new Error(`${name}: the response carried ${headers}, not ${expected}`);
         }
         return `${cases.length} cases`;
@@ -161,33 +107,12 @@ const cases: [string, () => Promise<string>][] = [
     },
   ],
   [
-    "a worker-defined code reaches RpcError.code",
-    async () => {
-      const worker = await bundle(`(async () => {
-        anonRpcWorker.signalReady();
-        const call = await anonRpcWorker.acceptCall();
-        call.respond(Promise.reject(Object.assign(new Error("chain 7"), { code: "unsupported-chain" })));
-      })();`);
-      try {
-        const error = await rejection(worker.fetch("http://x.invalid/"));
-        if (!(error instanceof RpcError) || error.code !== "unsupported-chain") throw new Error(String(error));
-        return error.code;
-      } finally {
-        worker.close();
-      }
-    },
-  ],
-  [
     "a retained log entry is read after close",
     async () => {
-      // The guest logs once a call arrives, so the first take is pending.
-      const worker = await bundle(`(async () => {
-        anonRpcWorker.signalReady();
-        const call = await anonRpcWorker.acceptCall();
-        anonRpcWorker.log.info("retained", 7);
-        call.respond({ status: 200, headers: [], body: new Uint8Array() });
-      })();`);
+      const worker = AnonRpcWorker.direct();
       await worker.ready;
+      const first = await worker.acceptLog();
+      if (JSON.stringify(first) !== '{"level":"info","args":["Tor is ready"]}') throw new Error(JSON.stringify(first));
       // An aborted take consumes nothing, including one the native side is waiting on.
       const controller = new AbortController();
       const take = worker.acceptLog({ signal: controller.signal });
@@ -195,10 +120,9 @@ const cases: [string, () => Promise<string>][] = [
       controller.abort();
       const aborted = await rejection(take);
       if ((aborted as Error | undefined)?.name !== "AbortError") throw new Error(`take settled with ${String(aborted)}`);
-      await worker.fetch("http://x.invalid/");
       worker.close();
       const entry = await worker.acceptLog();
-      if (JSON.stringify(entry) !== '{"level":"info","args":["retained",7]}') throw new Error(JSON.stringify(entry));
+      if (JSON.stringify(entry) !== '{"level":"info","args":["worker closed"]}') throw new Error(JSON.stringify(entry));
       return JSON.stringify(entry.args);
     },
   ],

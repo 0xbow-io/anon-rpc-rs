@@ -1,7 +1,10 @@
-//! Statuses, handles and the panic boundary.
-
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ANON_RPC_STATUS_CANCELLED, ANON_RPC_STATUS_INTERNAL_ERROR, ANON_RPC_STATUS_INVALID_HANDLE,
+    ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, AnonRpcStatus, ERROR_CODES, ErrorCode,
+    anon_rpc_body_free, anon_rpc_operation_cancel, anon_rpc_operation_free,
+    anon_rpc_operation_wait, anon_rpc_worker_close, anon_rpc_worker_free, anon_rpc_worker_ready,
+    direct_worker, empty, json, status, wait,
+};
 
 #[test]
 fn statuses_follow_the_specification_codes() {
@@ -31,8 +34,9 @@ fn statuses_follow_the_specification_codes() {
     let spellings: Vec<&str> = codes.iter().map(|code| code.as_str()).collect();
     assert_eq!(ERROR_CODES, &spellings[..]);
 
-    for (i, code) in codes.iter().enumerate() {
-        assert_eq!(status(*code), i as AnonRpcStatus + 1);
+    for (code, expected) in codes.iter().zip(1..) {
+        let expected: AnonRpcStatus = expected;
+        assert_eq!(status(*code), expected);
     }
     assert_eq!(status(ErrorCode::Cancelled), ANON_RPC_STATUS_CANCELLED);
     assert_eq!(status(ErrorCode::Unsupported), ANON_RPC_STATUS_UNSUPPORTED);
@@ -56,7 +60,7 @@ fn unknown_freed_and_mistyped_handles_are_invalid() {
     assert_eq!(anon_rpc_worker_free(worker), ANON_RPC_STATUS_INVALID_HANDLE);
     let mut operation = 0;
     assert_eq!(
-        unsafe { anon_rpc_worker_ready(worker, &mut operation) },
+        unsafe { anon_rpc_worker_ready(worker, &raw mut operation) },
         ANON_RPC_STATUS_INVALID_HANDLE
     );
 }
@@ -65,17 +69,19 @@ fn unknown_freed_and_mistyped_handles_are_invalid() {
 fn a_panic_inside_an_export_returns_internal_error() {
     let worker = direct_worker();
     let mut operation = 0;
-    unsafe { anon_rpc_worker_ready(worker, &mut operation) };
+    unsafe { anon_rpc_worker_ready(worker, &raw mut operation) };
 
-    // A blocking wait on a thread that runs a Tokio runtime panics inside
-    // the library.
-    let mut out = empty();
-    let status = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(async { unsafe { anon_rpc_operation_wait(operation, &mut out) } });
+    let (sender, outcome) = std::sync::mpsc::channel();
+    crate::executor::Home::Host
+        .spawn(Box::pin(async move {
+            let mut out = empty();
+            let status = unsafe { anon_rpc_operation_wait(operation, &raw mut out) };
+            let _ = sender.send((status, json(out)));
+        }))
+        .unwrap();
+    let (status, out) = outcome.recv_timeout(super::PROMPTLY).unwrap();
     assert_eq!(status, ANON_RPC_STATUS_INTERNAL_ERROR);
-    assert_eq!(json(out)["code"], "internal-error");
+    assert_eq!(out["code"], "internal-error");
 
     assert_eq!(wait(operation).0, ANON_RPC_STATUS_OK);
     anon_rpc_operation_free(operation);

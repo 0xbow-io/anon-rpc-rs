@@ -1,24 +1,9 @@
 import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-react-native";
 
-const worker = new AnonRpcWorker({
-  // The anonymizing network's specifier contract, on mainnet.
-  address: "0x4fd77be300f31c5fe6ab266d35d27750a3478d27",
-  preExisting: {
-    // Reads the specifier contract once; any EIP-1193-style provider works.
-    rpcProvider: {
-      request: async ({ method, params }) => {
-        const response = await fetch("https://ethereum-rpc.publicnode.com", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        });
-        return ((await response.json()) as { result: unknown }).result;
-      },
-    },
-  },
-});
+// Bootstraps Tor in the background; fetches made before readiness wait for it.
+const worker = AnonRpcWorker.tor();
 
-// A standard fetch, routed through the hash-pinned worker.
+// A standard fetch, routed over Tor.
 const res = await worker.fetch("https://ethereum-rpc.publicnode.com", {
   method: "POST",
   headers: { "content-type": "application/json" },

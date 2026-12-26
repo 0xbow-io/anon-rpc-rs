@@ -1,19 +1,19 @@
-//! The workspace version, written into each package manifest that declares
-//! one of its own.
-
 use std::{fs, path::Path};
 
-/// The Cargo workspace's version, which xtask inherits.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+use crate::toml;
 
-/// Each manifest that carries the version.
+pub const ROOT_MANIFEST: &str = "Cargo.toml";
+
 pub const MANIFESTS: &[&str] = &[
     "impl/harness-core/package.json",
     "impl/browser-harness/package.json",
     "impl/browser-extension-harness/package.json",
     "impl/bun.lock",
     "packages/flutter/pubspec.yaml",
+    "packages/flutter/darwin/anon_rpc_rs.podspec",
     "packages/flutter/example/pubspec.lock",
+    "packages/flutter_http/pubspec.yaml",
+    "packages/flutter_http/pubspec.lock",
     "packages/node/package.json",
     "packages/node/bun.lock",
     "packages/node/npm/darwin-arm64/package.json",
@@ -25,7 +25,29 @@ pub const MANIFESTS: &[&str] = &[
     "packages/swift/AnonRpc.podspec",
 ];
 
-/// Each document whose install steps name the release.
+pub const CARGO_FILES: &[&str] = &[
+    "crates/anon-rpc/Cargo.toml",
+    "crates/anon-rpc-tor-native/Cargo.toml",
+    "crates/anon-rpc-alloy/Cargo.lock",
+    "crates/anon-rpc-alloy/Cargo.toml",
+    "crates/anon-rpc-specifier/bench/Cargo.lock",
+    "crates/anon-rpc-specifier/fuzz/Cargo.lock",
+    "crates/anon-rpc-tor-native/compare/Cargo.lock",
+    "crates/anon-rpc-tor-sim/arti/Cargo.lock",
+    "crates/anon-rpc-tor-sim/bench/Cargo.lock",
+    "crates/anon-rpc-tor-wasm/fuzz/Cargo.lock",
+    "crates/anon-rpc-tor-wasm/interop/Cargo.lock",
+    "crates/anon-rpc-tor-wasm/roots/oracle/Cargo.lock",
+    "crates/anon-rpc-tor/bench/Cargo.lock",
+    "crates/anon-rpc-tor/fuzz/Cargo.lock",
+    "crates/anon-rpc-tower/Cargo.lock",
+    "crates/anon-rpc-tower/Cargo.toml",
+    "crates/anon-rpc-wire/bench/Cargo.lock",
+    "crates/anon-rpc-wire/fuzz/Cargo.lock",
+    "crates/anon-rpc/bench/Cargo.lock",
+    "crates/anon-rpc/interop/Cargo.lock",
+];
+
 pub const DOCS: &[&str] = &[
     "README.md",
     "crates/anon-rpc/README.md",
@@ -35,13 +57,33 @@ pub const DOCS: &[&str] = &[
     "impl/browser-harness/README.md",
     "impl/browser-extension-harness/README.md",
     "packages/flutter/README.md",
+    "packages/flutter_http/README.md",
     "packages/kotlin/README.md",
     "packages/node/README.md",
     "packages/react-native/README.md",
     "packages/swift/README.md",
 ];
 
-/// The npm packages the workspace versions, besides the platform packages.
+const PACKAGED_DEPENDENTS: &[&str] = &[
+    "crates/anon-rpc/Cargo.toml",
+    "crates/anon-rpc-tor-native/Cargo.toml",
+];
+
+const RELEASE_CRATES: &[&str] = &[
+    "anon-rpc",
+    "anon-rpc-alloy",
+    "anon-rpc-c-abi",
+    "anon-rpc-catalog",
+    "anon-rpc-node",
+    "anon-rpc-specifier",
+    "anon-rpc-tor",
+    "anon-rpc-tor-native",
+    "anon-rpc-tor-sim",
+    "anon-rpc-tor-wasm",
+    "anon-rpc-tower",
+    "anon-rpc-wire",
+];
+
 const NPM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-harness-core",
     "@0xbow/anon-rpc-rs-browser-harness",
@@ -50,7 +92,6 @@ const NPM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-react-native",
 ];
 
-/// The Node add-on's platform packages.
 const PLATFORM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-node-darwin-arm64",
     "@0xbow/anon-rpc-rs-node-darwin-x64",
@@ -59,25 +100,88 @@ const PLATFORM_PACKAGES: &[&str] = &[
     "@0xbow/anon-rpc-rs-node-win32-x64-msvc",
 ];
 
-/// The Dart package the workspace versions.
 const DART_PACKAGE: &str = "anon_rpc_rs";
 
-/// The manifest at `path` with the workspace version in place of its own.
-pub fn synced(root: &Path, path: &str) -> Result<String, String> {
-    let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
-    rewrite(path, &contents, VERSION)
+pub fn release(root: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(root.join(ROOT_MANIFEST))
+        .map_err(|e| format!("read {ROOT_MANIFEST}: {e}"))?;
+    let manifest = toml::parse(&text).map_err(|e| format!("parse {ROOT_MANIFEST}: {e}"))?;
+    manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("package"))
+        .and_then(|package| package.get("version"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{ROOT_MANIFEST} sets no workspace.package.version"))
 }
 
-/// The document at `path` with the workspace version in each of its
-/// references to the release.
-pub fn doc_synced(root: &Path, path: &str) -> Result<String, String> {
+pub fn synced(root: &Path, path: &str, version: &str) -> Result<String, String> {
     let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
-    rewrite_doc(path, &contents, VERSION)
+    rewrite_file(path, &contents, version)
 }
 
-/// `contents`, the document at `path`, with `version` in place of each
-/// version that follows `v`, `-` or `:` on a line naming anon-rpc-rs: a
-/// release tag, an asset's file name or a Maven coordinate.
+fn rewrite_file(path: &str, contents: &str, version: &str) -> Result<String, String> {
+    if path.ends_with("Cargo.toml") || path.ends_with("Cargo.lock") {
+        return rewrite_cargo(path, contents, version);
+    }
+    rewrite(path, contents, version)
+}
+
+pub fn doc_synced(root: &Path, path: &str, version: &str) -> Result<String, String> {
+    let contents = fs::read_to_string(root.join(path)).map_err(|e| format!("read {path}: {e}"))?;
+    rewrite_doc(path, &contents, version)
+}
+
+fn rewrite_cargo(path: &str, contents: &str, version: &str) -> Result<String, String> {
+    let lockfile = path.ends_with("Cargo.lock");
+    let mut out = String::with_capacity(contents.len());
+    let mut in_package = false;
+    let mut replaced = 0;
+    for line in contents.split_inclusive('\n') {
+        let ending = if line.ends_with('\n') { "\n" } else { "" };
+        let trimmed = line.trim_end();
+        if trimmed.starts_with('[') {
+            in_package = !lockfile && trimmed == "[package]";
+        } else if lockfile && trimmed.starts_with("name = ") {
+            in_package = RELEASE_CRATES
+                .iter()
+                .any(|name| trimmed == format!("name = \"{name}\""));
+        }
+        if in_package && trimmed.starts_with("version = \"") {
+            out.push_str("version = \"");
+            out.push_str(version);
+            out.push('"');
+            out.push_str(ending);
+            replaced += 1;
+            in_package = false;
+        } else if let Some(synced) = PACKAGED_DEPENDENTS
+            .contains(&path)
+            .then(|| dependency_synced(trimmed, version))
+            .flatten()
+        {
+            out.push_str(&synced);
+            out.push_str(ending);
+            replaced += 1;
+        } else {
+            out.push_str(line);
+        }
+    }
+    if replaced == 0 {
+        return Err(format!("{path} declares no version"));
+    }
+    Ok(out)
+}
+
+fn dependency_synced(line: &str, version: &str) -> Option<String> {
+    let (name, table) = line.split_once(" = {")?;
+    if !RELEASE_CRATES.contains(&name) {
+        return None;
+    }
+    let (before, rest) = table.split_once("version = \"")?;
+    let (_, after) = rest.split_once('"')?;
+    Some(format!("{name} = {{{before}version = \"{version}\"{after}"))
+}
+
 fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, String> {
     let mut out = String::with_capacity(contents.len());
     let mut replaced = 0;
@@ -89,10 +193,13 @@ fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, Stri
         let bytes = line.as_bytes();
         let mut copied = 0;
         let mut i = 1;
-        while i < bytes.len() {
-            let after_v = bytes[i - 1] == b'v' && (i < 2 || !bytes[i - 2].is_ascii_alphanumeric());
-            let follows = after_v || matches!(bytes[i - 1], b'-' | b':');
-            match version_len(&bytes[i..]).filter(|_| follows) {
+        // Bound: each pass advances `i` by at least one byte of the line.
+        while let Some(rest) = bytes.get(i..).filter(|rest| !rest.is_empty()) {
+            let before = bytes.get(i - 1).copied().unwrap_or_default();
+            let word_before = i.checked_sub(2).and_then(|at| bytes.get(at));
+            let after_v = before == b'v' && word_before.is_none_or(|b| !b.is_ascii_alphanumeric());
+            let follows = after_v || matches!(before, b'-' | b':');
+            match version_len(rest).filter(|_| follows) {
                 Some(len) => {
                     out.push_str(&line[copied..i]);
                     out.push_str(version);
@@ -111,10 +218,11 @@ fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, Stri
     Ok(out)
 }
 
-/// The length of the version `s` starts with: `major.minor.patch`, with a
-/// pre-release part such as `-alpha.1` when one follows.
 fn version_len(s: &[u8]) -> Option<usize> {
-    let digits = |from: usize| s[from..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let digits = |from: usize| {
+        let rest = s.get(from..).unwrap_or_default();
+        rest.iter().take_while(|b| b.is_ascii_digit()).count()
+    };
     let mut end = 0;
     for part in 0..3 {
         if part > 0 {
@@ -136,12 +244,15 @@ fn version_len(s: &[u8]) -> Option<usize> {
     };
     if s.get(end) == Some(&b'-') {
         let mut pre = end + 1;
-        let letters = s[pre..]
+        let letters = s
+            .get(pre..)
+            .unwrap_or_default()
             .iter()
             .take_while(|b| b.is_ascii_lowercase())
             .count();
         if letters > 0 {
             pre += letters;
+            // Bound: each pass advances `pre` past a dot and at least one digit.
             while s.get(pre) == Some(&b'.') && digits(pre + 1) > 0 {
                 pre += 1 + digits(pre + 1);
             }
@@ -153,7 +264,6 @@ fn version_len(s: &[u8]) -> Option<usize> {
     ends(end).then_some(end)
 }
 
-/// `contents`, the manifest at `path`, declaring `version`.
 fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> {
     let mut out = String::with_capacity(contents.len());
     let mut names_package = false;
@@ -162,16 +272,13 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
         let trimmed = line.trim_start();
         let indent = &line[..line.len() - trimmed.len()];
         let ending = if line.ends_with('\n') { "\n" } else { "" };
-        let rewritten = if path.ends_with(".json") || path.ends_with("bun.lock") {
-            // A version that follows the name of one of the workspace's npm
-            // packages: a package.json, or its entry in a lockfile.
+        let extension = Path::new(path).extension().and_then(|ext| ext.to_str());
+        let rewritten = if extension == Some("json") || path.ends_with("bun.lock") {
             let follows = names_package && trimmed.starts_with("\"version\": ");
             names_package = NPM_PACKAGES
                 .iter()
                 .chain(PLATFORM_PACKAGES)
                 .any(|name| trimmed.starts_with(&format!("\"name\": \"{name}\"")));
-            // A dependency on one of them at an exact version. A `file:`
-            // dependency, or one on any version, already accepts it.
             let dependency = NPM_PACKAGES.iter().chain(PLATFORM_PACKAGES).find(|name| {
                 trimmed
                     .strip_prefix(&format!("\"{name}\": \""))
@@ -189,13 +296,12 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
                 }
             }
         } else if path.ends_with("pubspec.lock") {
-            // The version of the package's entry in a lockfile.
             if indent == "  " {
                 names_package = trimmed.trim_end() == format!("{DART_PACKAGE}:");
             }
             (names_package && indent == "    " && trimmed.starts_with("version: "))
                 .then(|| format!("{indent}version: \"{version}\"{ending}"))
-        } else if path.ends_with(".yaml") {
+        } else if extension == Some("yaml") {
             trimmed
                 .starts_with("version: ")
                 .then(|| format!("version: {version}{ending}"))
@@ -221,130 +327,28 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{rewrite, rewrite_doc};
+    use json::Value;
+
+    use super::{rewrite_doc, rewrite_file};
 
     #[test]
-    fn rewrites_only_the_workspace_packages_versions() {
-        let lock = r#"{
-  "name": "@0xbow/anon-rpc-rs-react-native",
-  "version": "0.1.0",
-  "packages": {
-    "": {
-      "name": "@0xbow/anon-rpc-rs-react-native",
-      "version": "0.1.0",
-      "dependencies": {
-        "@0xbow/anon-rpc-rs-browser-harness": "file:../../impl/browser-harness"
-      }
-    },
-    "../../impl/browser-harness": {
-      "name": "@0xbow/anon-rpc-rs-browser-harness",
-      "version": "0.1.0",
-      "dependencies": {
-        "@kpstreams/webrtc-client": "^0.2.1"
-      }
-    },
-    "node_modules/@kpstreams/webrtc-client": {
-      "version": "0.2.1"
-    }
-  }
-}
-"#;
-        let out = rewrite("bun.lock", lock, "1.2.3").unwrap();
-        assert_eq!(out, lock.replace("0.1.0", "1.2.3"));
-    }
-
-    #[test]
-    fn rewrites_an_exact_dependency_on_a_harness_and_keeps_a_range() {
-        let manifest = r#"{
-  "name": "@0xbow/anon-rpc-rs-browser-extension-harness",
-  "version": "0.1.0",
-  "dependencies": {
-    "@0xbow/anon-rpc-rs-browser-harness": "0.1.0"
-  }
-}
-"#;
-        let out = rewrite("package.json", manifest, "1.2.3").unwrap();
-        assert_eq!(out, manifest.replace("0.1.0", "1.2.3"));
-        let site = "{\n  \"name\": \"anon-rpc-site\",\n  \"version\": \"0.0.0\",\n  \"dependencies\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"*\"\n  }\n}\n";
-        assert!(rewrite("package.json", site, "1.2.3").is_err());
-    }
-
-    #[test]
-    fn rewrites_the_platform_packages_and_the_dependencies_on_them() {
-        let manifest = r#"{
-  "name": "@0xbow/anon-rpc-rs-node",
-  "version": "0.1.0",
-  "optionalDependencies": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "0.1.0",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "0.1.0"
-  },
-  "devDependencies": {
-    "typescript": "^5.6.0"
-  }
-}
-"#;
-        let out = rewrite("package.json", manifest, "1.2.3").unwrap();
-        assert_eq!(out, manifest.replace("0.1.0", "1.2.3"));
-        let platform = "{\n  \"name\": \"@0xbow/anon-rpc-rs-node-linux-x64-gnu\",\n  \"version\": \"0.1.0\",\n  \"os\": [\"linux\"]\n}\n";
-        assert_eq!(
-            rewrite("package.json", platform, "1.2.3").unwrap(),
-            platform.replace("0.1.0", "1.2.3")
-        );
-    }
-
-    #[test]
-    fn rewrites_a_pubspec_its_lockfile_and_a_podspec() {
-        let pubspec = "name: anon_rpc_rs\nversion: 0.1.0\nenvironment:\n  sdk: ^3.13.0\n";
-        assert_eq!(
-            rewrite("pubspec.yaml", pubspec, "1.2.3").unwrap(),
-            pubspec.replace("0.1.0", "1.2.3")
-        );
-        let lock = "packages:\n  anon_rpc_rs:\n    source: path\n    version: \"0.1.0\"\n  args:\n    source: hosted\n    version: \"2.7.0\"\n";
-        assert_eq!(
-            rewrite("pubspec.lock", lock, "1.2.3").unwrap(),
-            lock.replace("0.1.0", "1.2.3")
-        );
-        let podspec =
-            "Pod::Spec.new do |s|\n  s.version = \"0.1.0\"\n  s.swift_version = \"6.0\"\nend\n";
-        assert_eq!(
-            rewrite("AnonRpc.podspec", podspec, "1.2.3").unwrap(),
-            podspec.replace("0.1.0", "1.2.3")
-        );
-    }
-
-    #[test]
-    fn rewrites_a_documents_release_references_and_nothing_else() {
-        let doc = r#"Requires Node 24.21.0 and glibc 2.28.
-
-```sh
-gh release download v0.3.9 --repo 0xbow-io/anon-rpc-rs --pattern 'anon-rpc-rs-specifier-0.3.9-x86_64-pc-windows-msvc.zip'
-gh release download v0.3.9-rc.2 --repo 0xbow-io/anon-rpc-rs --pattern '0xbow-anon-rpc-rs-node-darwin-arm64-0.3.9-rc.2.tgz'
-```
-
-anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.3.9" }
-    implementation("io.0xbow:anon-rpc-rs:0.3.9")
-    "@0xbow/anon-rpc-rs-browser-harness": "^0.3.9", "anon-rpc-rs-flutter-0.3.9.1"
-"#;
-        let expected = r#"Requires Node 24.21.0 and glibc 2.28.
-
-```sh
-gh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern 'anon-rpc-rs-specifier-1.2.3-alpha.1-x86_64-pc-windows-msvc.zip'
-gh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern '0xbow-anon-rpc-rs-node-darwin-arm64-1.2.3-alpha.1.tgz'
-```
-
-anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v1.2.3-alpha.1" }
-    implementation("io.0xbow:anon-rpc-rs:1.2.3-alpha.1")
-    "@0xbow/anon-rpc-rs-browser-harness": "^0.3.9", "anon-rpc-rs-flutter-0.3.9.1"
-"#;
-        assert_eq!(
-            rewrite_doc("README.md", doc, "1.2.3-alpha.1").unwrap(),
-            expected
-        );
-        assert!(rewrite_doc("README.md", "Node 24.21.0\n", "1.2.3").is_err());
-    }
-
-    #[test]
-    fn a_manifest_without_a_version_is_an_error() {
-        assert!(rewrite("pubspec.yaml", "name: anon_rpc_rs\n", "1.2.3").is_err());
+    fn rewrites() {
+        let vectors: Value = json::from_str(include_str!("../vectors/version.json")).unwrap();
+        let cases = vectors["rewrite"].as_array().unwrap();
+        assert!(!cases.is_empty(), "version.json has no cases");
+        for case in cases {
+            let text = |key: &str| case[key].as_str().unwrap();
+            let name = text("name");
+            let (path, input, version) = (text("path"), text("input"), text("version"));
+            let out = if case["doc"] == true {
+                rewrite_doc(path, input, version)
+            } else {
+                rewrite_file(path, input, version)
+            };
+            match case["output"].as_str() {
+                Some(expected) => assert_eq!(out.as_deref(), Ok(expected), "{name}"),
+                None => assert!(out.is_err(), "{name}"),
+            }
+        }
     }
 }

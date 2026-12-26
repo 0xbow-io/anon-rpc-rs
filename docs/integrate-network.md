@@ -9,6 +9,10 @@ wallets run the bundle in a sandbox that grants it a small capability API.
 The sandbox limits a wallet's trust to the RPC path, and the hash pins that
 trust to bytes anyone can audit.
 
+The browser harnesses run bundles: in a web page, in a browser extension,
+and in React Native on the web. The native packages run no bundles, as
+[Worker isolation outside the browser](worker-isolation.md) explains.
+
 This guide is for network developers. It covers three deliverables:
 
 1. A conforming worker bundle: your network client, in one file.
@@ -156,15 +160,17 @@ or a Tor client. To install it and publish a bundle, run:
 
 ```sh
 cargo install --locked \
-  --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.4.0-beta.3 anon-rpc-specifier
+  --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.5.0-beta.1 anon-rpc-specifier
 # RPC_URL and PRIVATE_KEY from the environment or ./.env
 anon-rpc-specifier publish --bundle dist/worker.js \
   --resolver https://example.org/worker.js --github --chain-id 1 --verify sourcify
 ```
 
 `publish` hashes the bundle and runs two checks before spending gas. Each
-resolver (`http:` and `https:` URLs and `kps:` resolver strings) must serve
-the pinned bytes, and the balance must cover the estimated cost. `publish`
+resolver must be an `http:` or `https:` URL that serves the pinned bytes,
+and the balance must cover the estimated cost. The tool doesn't fetch
+`kps:` resolvers, so a `kps:` entry fails the check: to list one, pass
+`--skip-resolver-check` and check that resolver yourself. `publish`
 then deploys, reads the contract back, and, with `--verify`, verifies the
 source. Deployment costs about 1.1 million gas. `--github` also commits the
 bundle to a content-addressed branch of your repository and adds its raw URL
@@ -188,8 +194,11 @@ resolvers so that one host's outage doesn't block a wallet's boot:
   bundle from your KPS endpoint, pinned by certificate hash, with no domain,
   certificate authority, or hosting provider involved. Each stream carries
   one `GET` in plain HTTP/1.1 syntax; §4.2 is self-contained and about a
-  page long. Harnesses advertise `Accept-Encoding` and decode the codings
-  they advertise, such as gzip and deflate. KPS hosting is optional, but if
+  page long. The browser harnesses list in `Accept-Encoding` each of
+  `zstd`, `br`, `gzip` and `deflate` that the browser's
+  `DecompressionStream` decodes, and decode the one coding your response
+  names in `Content-Encoding` before they check the hash, so you can serve
+  the bundle compressed. KPS hosting is optional, but if
   your network already runs KPS endpoints, it makes wallet bootstrap as
   decentralized as the network. A reference responder over
   `@kpstreams/server` is about 40 lines; see the bundle server in

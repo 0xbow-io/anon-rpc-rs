@@ -1,17 +1,10 @@
-//! The newest release of a crate on crates.io or a package on npm, and what
-//! it requires.
-
 use std::env;
 
-use semver::Version;
-use serde_json::Value;
+use super::semver::Version;
+use json::Value;
 
 use super::run_ok;
 
-/// The newest release of `package`, and its requirements on `dependency`,
-/// from the crates.io sparse index when `crates` is set and the npm
-/// registry otherwise. The newest crate is the highest version neither
-/// yanked nor a pre-release; the newest npm package is the `latest` tag.
 pub fn newest(
     crates: bool,
     package: &str,
@@ -60,11 +53,15 @@ fn crate_release(name: &str) -> Result<Release, String> {
     let mut newest: Option<(Version, Value)> = None;
     for line in index.lines() {
         let entry: Value =
-            serde_json::from_str(line).map_err(|e| format!("parse the index of {name}: {e}"))?;
-        let Some(version) = entry["vers"].as_str().and_then(|v| Version::parse(v).ok()) else {
+            json::from_str(line).map_err(|e| format!("parse the index of {name}: {e}"))?;
+        let Some(version) = entry
+            .get("vers")
+            .and_then(Value::as_str)
+            .and_then(Version::parse)
+        else {
             continue;
         };
-        if entry["yanked"] == true || !version.pre.is_empty() {
+        if entry.get("yanked") == Some(&Value::Bool(true)) || !version.pre.is_empty() {
             continue;
         }
         if newest.as_ref().is_none_or(|(v, _)| version > *v) {
@@ -72,8 +69,9 @@ fn crate_release(name: &str) -> Result<Release, String> {
         }
     }
     let (version, entry) = newest.ok_or(format!("crates.io has no release of {name}"))?;
-    let requires = entry["deps"]
-        .as_array()
+    let requires = entry
+        .get("deps")
+        .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter(|dep| dep["kind"] != "dev")
@@ -87,12 +85,16 @@ fn crate_release(name: &str) -> Result<Release, String> {
 
 fn npm_release(name: &str) -> Result<Release, String> {
     let url = format!("https://registry.npmjs.org/{}", name.replace('/', "%2f"));
-    let document: Value = serde_json::from_str(&get(&url, "application/vnd.npm.install-v1+json")?)
+    let document: Value = json::from_str(&get(&url, "application/vnd.npm.install-v1+json")?)
         .map_err(|e| format!("parse the npm metadata of {name}: {e}"))?;
-    let latest = document["dist-tags"]["latest"]
-        .as_str()
+    let latest = document
+        .pointer("/dist-tags/latest")
+        .and_then(Value::as_str)
         .ok_or(format!("npm has no latest release of {name}"))?;
-    let manifest = &document["versions"][latest];
+    let manifest = document
+        .get("versions")
+        .and_then(|versions| versions.get(latest))
+        .unwrap_or(&Value::Null);
     let requires = ["dependencies", "optionalDependencies", "peerDependencies"]
         .iter()
         .flat_map(|key| manifest[*key].as_object().into_iter().flatten())

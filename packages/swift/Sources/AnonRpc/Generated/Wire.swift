@@ -374,7 +374,7 @@ extension TorInit {
     }
 }
 
-/// The configuration of `anon_rpc_worker_from_bundle`.
+/// The settings of a worker started from bundle bytes, which only a browser lane runs.
 @_spi(AnonRpcWire) public struct WorkerSettings: Sendable {
     /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
     public var config: AnonRpcValue?
@@ -431,7 +431,7 @@ extension WorkerSettings {
     }
 }
 
-/// The configuration of `anon_rpc_worker_new`, which reads a worker's specifier contract.
+/// The configuration of a worker that reads its specifier contract, which only a browser lane runs.
 @_spi(AnonRpcWire) public struct SpecifierInit: Sendable {
     /// The specifier contract's address.
     public var address: String
@@ -513,30 +513,34 @@ extension SpecifierInit {
 }
 
 /// How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching
-/// constructor takes it.
+/// constructor takes it. A `direct` of false names no start.
 @_spi(AnonRpcWire) public struct WorkerStart: Sendable {
     /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
     public var tor: TorInit?
-    /// Start each worker from its specifier contract, as `anon_rpc_worker_new`, every one reading
-    /// through one provider.
+    /// Start each worker from its specifier contract, every one reading through one provider. A
+    /// native build refuses it with `unsupported`.
     public var specifier: SpecifierInit?
-    /// Start each worker from the bundle bytes passed beside this document, as
-    /// `anon_rpc_worker_from_bundle`.
+    /// Start each worker from bundle bytes. A native build refuses it with `unsupported`.
     public var bundle: WorkerSettings?
+    /// When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
+    /// call goes straight from this device.
+    public var direct: Bool?
 
-    public init(tor: TorInit? = nil, specifier: SpecifierInit? = nil, bundle: WorkerSettings? = nil) {
+    public init(tor: TorInit? = nil, specifier: SpecifierInit? = nil, bundle: WorkerSettings? = nil, direct: Bool? = nil) {
         self.tor = tor
         self.specifier = specifier
         self.bundle = bundle
+        self.direct = direct
     }
 }
 
 extension WorkerStart {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "WorkerStart", fields: ["tor", "specifier", "bundle"])
+        let object = try Wire.object(json, "WorkerStart", fields: ["tor", "specifier", "bundle", "direct"])
         self.tor = try Wire.present(object["tor"]).map { try TorInit(json: $0) }
         self.specifier = try Wire.present(object["specifier"]).map { try SpecifierInit(json: $0) }
         self.bundle = try Wire.present(object["bundle"]).map { try WorkerSettings(json: $0) }
+        self.direct = try Wire.present(object["direct"]).map { try Wire.bool($0, "WorkerStart") }
     }
 
     @_spi(AnonRpcWire) public func json() -> Any {
@@ -549,6 +553,9 @@ extension WorkerStart {
         }
         if let bundle {
             object["bundle"] = bundle.json()
+        }
+        if let direct {
+            object["direct"] = direct
         }
         return object
     }
@@ -847,21 +854,31 @@ extension ResponseHead {
 @_spi(AnonRpcWire) public struct BufferedRequest: Sendable {
     /// The request without its body.
     public var head: RequestHead
-    /// The whole body, in base64; none when absent.
+    /// The whole body, in base64; none when absent or when `text` holds it.
     public var body: String?
+    /// The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when
+    /// `body` holds it. A request can't carry both.
+    public var text: String?
+    /// When true, a response body that is valid UTF-8 comes back in `text`, and any other body in
+    /// `body`; false when absent.
+    public var textResponse: Bool?
 
-    public init(head: RequestHead, body: String? = nil) {
+    public init(head: RequestHead, body: String? = nil, text: String? = nil, textResponse: Bool? = nil) {
         self.head = head
         self.body = body
+        self.text = text
+        self.textResponse = textResponse
     }
 }
 
 extension BufferedRequest {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "BufferedRequest", fields: ["head", "body"])
+        let object = try Wire.object(json, "BufferedRequest", fields: ["head", "body", "text", "text_response"])
         guard let head = Wire.present(object["head"]) else { throw Wire.invalid("BufferedRequest") }
         self.head = try RequestHead(json: head)
         self.body = try Wire.present(object["body"]).map { try Wire.string($0, "BufferedRequest") }
+        self.text = try Wire.present(object["text"]).map { try Wire.string($0, "BufferedRequest") }
+        self.textResponse = try Wire.present(object["text_response"]).map { try Wire.bool($0, "BufferedRequest") }
     }
 
     @_spi(AnonRpcWire) public func json() -> Any {
@@ -869,6 +886,12 @@ extension BufferedRequest {
         object["head"] = head.json()
         if let body {
             object["body"] = body
+        }
+        if let text {
+            object["text"] = text
+        }
+        if let textResponse {
+            object["text_response"] = textResponse
         }
         return object
     }
@@ -891,20 +914,24 @@ extension BufferedRequest {
     /// The URL the response came from, after any followed redirects; the request's URL when none
     /// was followed.
     public var url: String
-    /// The whole body, in base64.
+    /// The whole body, in base64; empty when `text` holds it.
     public var body: String
+    /// The whole body as a string, when the request set `text_response` and the body is valid
+    /// UTF-8; none otherwise.
+    public var text: String?
 
-    public init(status: UInt16, headers: [(name: String, value: String)], url: String, body: String) {
+    public init(status: UInt16, headers: [(name: String, value: String)], url: String, body: String, text: String? = nil) {
         self.status = status
         self.headers = headers
         self.url = url
         self.body = body
+        self.text = text
     }
 }
 
 extension BufferedResponse {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "BufferedResponse", fields: ["status", "headers", "url", "body"])
+        let object = try Wire.object(json, "BufferedResponse", fields: ["status", "headers", "url", "body", "text"])
         guard let status = Wire.present(object["status"]) else { throw Wire.invalid("BufferedResponse") }
         self.status = try Wire.integer(status, "BufferedResponse")
         guard let headers = Wire.present(object["headers"]) else { throw Wire.invalid("BufferedResponse") }
@@ -913,6 +940,7 @@ extension BufferedResponse {
         self.url = try Wire.string(url, "BufferedResponse")
         guard let body = Wire.present(object["body"]) else { throw Wire.invalid("BufferedResponse") }
         self.body = try Wire.string(body, "BufferedResponse")
+        self.text = try Wire.present(object["text"]).map { try Wire.string($0, "BufferedResponse") }
     }
 
     @_spi(AnonRpcWire) public func json() -> Any {
@@ -921,6 +949,9 @@ extension BufferedResponse {
         object["headers"] = Wire.pairs(headers)
         object["url"] = url
         object["body"] = body
+        if let text {
+            object["text"] = text
+        }
         return object
     }
 
@@ -1016,7 +1047,7 @@ extension ProviderResponse {
     }
 }
 
-/// The configuration of `anon_rpc_http_provider_new`.
+/// The configuration of an RPC provider that posts JSON-RPC to a URL.
 @_spi(AnonRpcWire) public struct HttpProviderInit: Sendable {
     /// The JSON-RPC endpoint, reached over the plain network.
     public var url: String
@@ -1048,8 +1079,7 @@ extension HttpProviderInit {
     }
 }
 
-/// One JSON-RPC request, as `anon_rpc_http_provider_request` takes it and as the Node add-on hands
-/// it to a JavaScript provider.
+/// One JSON-RPC request to an RPC provider.
 @_spi(AnonRpcWire) public struct RpcCall {
     /// The JSON-RPC method.
     public var method: String

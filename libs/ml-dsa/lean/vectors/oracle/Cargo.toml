@@ -1,0 +1,19 @@
+[package]
+name = "mldsa-oracle"
+version = "0.0.0"
+description = "Writes the ML-DSA Lean spec's external-interface vectors from three Rust oracles."
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Standalone: the oracle crates stay out of the SDK's dependency graph and lockfile.
+[workspace]
+
+[dependencies]
+# The hex codec.
+ct-hex = { path = "../../../../ct/crates/hex" }
+fips204 = { version = "=0.5.2", features = ["default-rng"] }
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+libcrux-ml-dsa = "=0.0.12"
+sha2 = "0.10"
+sha3 = "0.10"

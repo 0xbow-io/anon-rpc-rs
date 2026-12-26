@@ -1,0 +1,297 @@
+# anon-rpc-tor's error kinds against Arti 0.49's tor-error ErrorKind, written by
+# `cargo run --bin kind-vectors` in crates/anon-rpc-tor-sim/arti.
+# `kind <name>`: Arti's name for each kind, in the order of `Kind::ALL`.
+# `end-reason <reason> <name>`: the kind Arti gives each END reason byte.
+kind BadApiUsage
+kind BootstrapRequired
+kind CacheAccessFailed
+kind CacheCorrupted
+kind CircuitCollapse
+kind CircuitRefused
+kind ClockSkew
+kind ExitPolicyRejected
+kind ExitTimeout
+kind ForbiddenStreamTarget
+kind FsPermissions
+kind Internal
+kind InvalidStreamTarget
+kind LocalNetworkError
+kind NoPath
+kind OnionServiceConnectionFailed
+kind OnionServiceMissingClientAuth
+kind OnionServiceNotFound
+kind OnionServiceProtocolViolation
+kind PersistentStateAccessFailed
+kind PersistentStateCorrupted
+kind RelayIdMismatch
+kind RelayTooBusy
+kind RemoteConnectionRefused
+kind RemoteHostNotFound
+kind RemoteHostResolutionFailed
+kind RemoteNetworkFailed
+kind RemoteNetworkTimeout
+kind RemoteStreamClosed
+kind RemoteStreamError
+kind RemoteStreamReset
+kind SoftwareDeprecated
+kind TorAccessFailed
+kind TorDirectoryError
+kind TorNetworkTimeout
+kind TorProtocolViolation
+kind TransientFailure
+end-reason 0 RemoteStreamError
+end-reason 1 RemoteStreamError
+end-reason 2 RemoteHostResolutionFailed
+end-reason 3 RemoteConnectionRefused
+end-reason 4 ExitPolicyRejected
+end-reason 5 CircuitCollapse
+end-reason 6 RemoteStreamClosed
+end-reason 7 ExitTimeout
+end-reason 8 RemoteNetworkFailed
+end-reason 9 RelayTooBusy
+end-reason 10 TorProtocolViolation
+end-reason 11 RelayTooBusy
+end-reason 12 RemoteStreamReset
+end-reason 13 TorProtocolViolation
+end-reason 14 TorProtocolViolation
+end-reason 15 RemoteStreamError
+end-reason 16 RemoteStreamError
+end-reason 17 RemoteStreamError
+end-reason 18 RemoteStreamError
+end-reason 19 RemoteStreamError
+end-reason 20 RemoteStreamError
+end-reason 21 RemoteStreamError
+end-reason 22 RemoteStreamError
+end-reason 23 RemoteStreamError
+end-reason 24 RemoteStreamError
+end-reason 25 RemoteStreamError
+end-reason 26 RemoteStreamError
+end-reason 27 RemoteStreamError
+end-reason 28 RemoteStreamError
+end-reason 29 RemoteStreamError
+end-reason 30 RemoteStreamError
+end-reason 31 RemoteStreamError
+end-reason 32 RemoteStreamError
+end-reason 33 RemoteStreamError
+end-reason 34 RemoteStreamError
+end-reason 35 RemoteStreamError
+end-reason 36 RemoteStreamError
+end-reason 37 RemoteStreamError
+end-reason 38 RemoteStreamError
+end-reason 39 RemoteStreamError
+end-reason 40 RemoteStreamError
+end-reason 41 RemoteStreamError
+end-reason 42 RemoteStreamError
+end-reason 43 RemoteStreamError
+end-reason 44 RemoteStreamError
+end-reason 45 RemoteStreamError
+end-reason 46 RemoteStreamError
+end-reason 47 RemoteStreamError
+end-reason 48 RemoteStreamError
+end-reason 49 RemoteStreamError
+end-reason 50 RemoteStreamError
+end-reason 51 RemoteStreamError
+end-reason 52 RemoteStreamError
+end-reason 53 RemoteStreamError
+end-reason 54 RemoteStreamError
+end-reason 55 RemoteStreamError
+end-reason 56 RemoteStreamError
+end-reason 57 RemoteStreamError
+end-reason 58 RemoteStreamError
+end-reason 59 RemoteStreamError
+end-reason 60 RemoteStreamError
+end-reason 61 RemoteStreamError
+end-reason 62 RemoteStreamError
+end-reason 63 RemoteStreamError
+end-reason 64 RemoteStreamError
+end-reason 65 RemoteStreamError
+end-reason 66 RemoteStreamError
+end-reason 67 RemoteStreamError
+end-reason 68 RemoteStreamError
+end-reason 69 RemoteStreamError
+end-reason 70 RemoteStreamError
+end-reason 71 RemoteStreamError
+end-reason 72 RemoteStreamError
+end-reason 73 RemoteStreamError
+end-reason 74 RemoteStreamError
+end-reason 75 RemoteStreamError
+end-reason 76 RemoteStreamError
+end-reason 77 RemoteStreamError
+end-reason 78 RemoteStreamError
+end-reason 79 RemoteStreamError
+end-reason 80 RemoteStreamError
+end-reason 81 RemoteStreamError
+end-reason 82 RemoteStreamError
+end-reason 83 RemoteStreamError
+end-reason 84 RemoteStreamError
+end-reason 85 RemoteStreamError
+end-reason 86 RemoteStreamError
+end-reason 87 RemoteStreamError
+end-reason 88 RemoteStreamError
+end-reason 89 RemoteStreamError
+end-reason 90 RemoteStreamError
+end-reason 91 RemoteStreamError
+end-reason 92 RemoteStreamError
+end-reason 93 RemoteStreamError
+end-reason 94 RemoteStreamError
+end-reason 95 RemoteStreamError
+end-reason 96 RemoteStreamError
+end-reason 97 RemoteStreamError
+end-reason 98 RemoteStreamError
+end-reason 99 RemoteStreamError
+end-reason 100 RemoteStreamError
+end-reason 101 RemoteStreamError
+end-reason 102 RemoteStreamError
+end-reason 103 RemoteStreamError
+end-reason 104 RemoteStreamError
+end-reason 105 RemoteStreamError
+end-reason 106 RemoteStreamError
+end-reason 107 RemoteStreamError
+end-reason 108 RemoteStreamError
+end-reason 109 RemoteStreamError
+end-reason 110 RemoteStreamError
+end-reason 111 RemoteStreamError
+end-reason 112 RemoteStreamError
+end-reason 113 RemoteStreamError
+end-reason 114 RemoteStreamError
+end-reason 115 RemoteStreamError
+end-reason 116 RemoteStreamError
+end-reason 117 RemoteStreamError
+end-reason 118 RemoteStreamError
+end-reason 119 RemoteStreamError
+end-reason 120 RemoteStreamError
+end-reason 121 RemoteStreamError
+end-reason 122 RemoteStreamError
+end-reason 123 RemoteStreamError
+end-reason 124 RemoteStreamError
+end-reason 125 RemoteStreamError
+end-reason 126 RemoteStreamError
+end-reason 127 RemoteStreamError
+end-reason 128 RemoteStreamError
+end-reason 129 RemoteStreamError
+end-reason 130 RemoteStreamError
+end-reason 131 RemoteStreamError
+end-reason 132 RemoteStreamError
+end-reason 133 RemoteStreamError
+end-reason 134 RemoteStreamError
+end-reason 135 RemoteStreamError
+end-reason 136 RemoteStreamError
+end-reason 137 RemoteStreamError
+end-reason 138 RemoteStreamError
+end-reason 139 RemoteStreamError
+end-reason 140 RemoteStreamError
+end-reason 141 RemoteStreamError
+end-reason 142 RemoteStreamError
+end-reason 143 RemoteStreamError
+end-reason 144 RemoteStreamError
+end-reason 145 RemoteStreamError
+end-reason 146 RemoteStreamError
+end-reason 147 RemoteStreamError
+end-reason 148 RemoteStreamError
+end-reason 149 RemoteStreamError
+end-reason 150 RemoteStreamError
+end-reason 151 RemoteStreamError
+end-reason 152 RemoteStreamError
+end-reason 153 RemoteStreamError
+end-reason 154 RemoteStreamError
+end-reason 155 RemoteStreamError
+end-reason 156 RemoteStreamError
+end-reason 157 RemoteStreamError
+end-reason 158 RemoteStreamError
+end-reason 159 RemoteStreamError
+end-reason 160 RemoteStreamError
+end-reason 161 RemoteStreamError
+end-reason 162 RemoteStreamError
+end-reason 163 RemoteStreamError
+end-reason 164 RemoteStreamError
+end-reason 165 RemoteStreamError
+end-reason 166 RemoteStreamError
+end-reason 167 RemoteStreamError
+end-reason 168 RemoteStreamError
+end-reason 169 RemoteStreamError
+end-reason 170 RemoteStreamError
+end-reason 171 RemoteStreamError
+end-reason 172 RemoteStreamError
+end-reason 173 RemoteStreamError
+end-reason 174 RemoteStreamError
+end-reason 175 RemoteStreamError
+end-reason 176 RemoteStreamError
+end-reason 177 RemoteStreamError
+end-reason 178 RemoteStreamError
+end-reason 179 RemoteStreamError
+end-reason 180 RemoteStreamError
+end-reason 181 RemoteStreamError
+end-reason 182 RemoteStreamError
+end-reason 183 RemoteStreamError
+end-reason 184 RemoteStreamError
+end-reason 185 RemoteStreamError
+end-reason 186 RemoteStreamError
+end-reason 187 RemoteStreamError
+end-reason 188 RemoteStreamError
+end-reason 189 RemoteStreamError
+end-reason 190 RemoteStreamError
+end-reason 191 RemoteStreamError
+end-reason 192 RemoteStreamError
+end-reason 193 RemoteStreamError
+end-reason 194 RemoteStreamError
+end-reason 195 RemoteStreamError
+end-reason 196 RemoteStreamError
+end-reason 197 RemoteStreamError
+end-reason 198 RemoteStreamError
+end-reason 199 RemoteStreamError
+end-reason 200 RemoteStreamError
+end-reason 201 RemoteStreamError
+end-reason 202 RemoteStreamError
+end-reason 203 RemoteStreamError
+end-reason 204 RemoteStreamError
+end-reason 205 RemoteStreamError
+end-reason 206 RemoteStreamError
+end-reason 207 RemoteStreamError
+end-reason 208 RemoteStreamError
+end-reason 209 RemoteStreamError
+end-reason 210 RemoteStreamError
+end-reason 211 RemoteStreamError
+end-reason 212 RemoteStreamError
+end-reason 213 RemoteStreamError
+end-reason 214 RemoteStreamError
+end-reason 215 RemoteStreamError
+end-reason 216 RemoteStreamError
+end-reason 217 RemoteStreamError
+end-reason 218 RemoteStreamError
+end-reason 219 RemoteStreamError
+end-reason 220 RemoteStreamError
+end-reason 221 RemoteStreamError
+end-reason 222 RemoteStreamError
+end-reason 223 RemoteStreamError
+end-reason 224 RemoteStreamError
+end-reason 225 RemoteStreamError
+end-reason 226 RemoteStreamError
+end-reason 227 RemoteStreamError
+end-reason 228 RemoteStreamError
+end-reason 229 RemoteStreamError
+end-reason 230 RemoteStreamError
+end-reason 231 RemoteStreamError
+end-reason 232 RemoteStreamError
+end-reason 233 RemoteStreamError
+end-reason 234 RemoteStreamError
+end-reason 235 RemoteStreamError
+end-reason 236 RemoteStreamError
+end-reason 237 RemoteStreamError
+end-reason 238 RemoteStreamError
+end-reason 239 RemoteStreamError
+end-reason 240 RemoteStreamError
+end-reason 241 RemoteStreamError
+end-reason 242 RemoteStreamError
+end-reason 243 RemoteStreamError
+end-reason 244 RemoteStreamError
+end-reason 245 RemoteStreamError
+end-reason 246 RemoteStreamError
+end-reason 247 RemoteStreamError
+end-reason 248 RemoteStreamError
+end-reason 249 RemoteStreamError
+end-reason 250 RemoteStreamError
+end-reason 251 RemoteStreamError
+end-reason 252 RemoteStreamError
+end-reason 253 RemoteStreamError
+end-reason 254 RemoteStreamError
+end-reason 255 RemoteStreamError

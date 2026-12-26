@@ -1,0 +1,9 @@
+desc-auth-type x25519
+desc-auth-ephemeral-key FhCQVx5ttRfAyFkc5SSlbfF7rj/43NUHNfmuuJY0Bz4=
+auth-client YKkuUpQC0yo ZnUdvLhQ ftuH/A
+auth-client yevdvFPGrmc hJppioPw g3g8iZZx06phGMw
+auth-client ofygFzs 82xsnUHUHa/HQPRxrhq0JA 8gLEs0a2m+dc+zvN5Q
+encrypted
+-----BEGIN MESSAGE-----
+5ITG5gC/5y7K/OITi4Ui9Pe0onGfD/bc03kbt0sdYoYd3hto
+-----END MESSAGE-----
