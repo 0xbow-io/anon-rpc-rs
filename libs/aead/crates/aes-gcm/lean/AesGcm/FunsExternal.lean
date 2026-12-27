@@ -128,11 +128,6 @@ def core.option.Option.unwrap_or_default {T : Type _} (inst : core.default.Defau
   | some x => ok x
   | none => inst.default
 
-@[rust_fun "core::option::{core::option::Option<&'0 @T>}::copied"]
-def core.option.OptionShared0T.copied {T : Type _} (_ : core.marker.Copy T) (o : Option T) :
-    Result (Option T) :=
-  ok o
-
 @[rust_fun "core::result::{core::result::Result<@T, @E>}::unwrap_or_default"]
 def core.result.Result.unwrap_or_default {T : Type _} {E : Type _}
     (inst : core.default.Default T) : core.result.Result T E → Result T

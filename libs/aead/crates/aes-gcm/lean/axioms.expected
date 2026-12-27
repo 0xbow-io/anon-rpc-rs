@@ -1,4 +1,4 @@
-axiom-audit: 14292 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 14293 declarations, none beyond propext, Classical.choice, Quot.sound
 'AesGcm.GhashPortable.portable_hash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Gf128.reduce_mul' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.ClmulSoft.clmul_pmull_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

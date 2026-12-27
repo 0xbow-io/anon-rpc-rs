@@ -266,7 +266,7 @@ fn apply_armv8(
     }
     let blocks = rest.len().div_ceil(BLOCK_BYTES) as u128;
     if rest.len() > BLOCK_BYTES && *counter % LOW_WORD_BLOCKS + blocks <= LOW_WORD_BLOCKS {
-        let next = aes::armv8::ctr_run(keys, rounds, &counter.to_be_bytes(), rest);
+        let mut next = aes::armv8::ctr_run(keys, rounds, &counter.to_be_bytes(), rest);
         let tail_len = rest.len() % BLOCK_BYTES;
         if tail_len != 0 {
             *pad = next;
@@ -274,6 +274,7 @@ fn apply_armv8(
             assert!(left.is_ok());
             *used = left.unwrap_or_default();
         }
+        next.wipe();
         *counter = counter.wrapping_add(blocks);
         return;
     }
@@ -381,7 +382,9 @@ fn armv8_four(
     let taken = rest.len().div_ceil(BLOCK_BYTES);
     let tail_len = rest.len() % BLOCK_BYTES;
     if tail_len != 0 {
-        *pad = blocks.get(taken - 1).copied().unwrap_or_default();
+        if let Some(last) = blocks.get(taken - 1) {
+            *pad = *last;
+        }
         let next = u8::try_from(tail_len);
         assert!(next.is_ok());
         *used = next.unwrap_or_default();
@@ -402,12 +405,14 @@ fn armv8_tail(
     assert_eq!(*used, 0);
     assert_ne!(tail.len(), 0);
     assert!(tail.len() < BLOCK_BYTES);
-    *pad = aes::armv8::encrypt_one(keys, rounds, &counter.to_be_bytes());
+    let mut next = aes::armv8::encrypt_one(keys, rounds, &counter.to_be_bytes());
+    *pad = next;
+    next.wipe();
     xor(tail, pad);
     *counter = counter.wrapping_add(1);
-    let next = u8::try_from(tail.len());
-    assert!(next.is_ok());
-    *used = next.unwrap_or_default();
+    let left = u8::try_from(tail.len());
+    assert!(left.is_ok());
+    *used = left.unwrap_or_default();
 }
 
 #[cfg(any(

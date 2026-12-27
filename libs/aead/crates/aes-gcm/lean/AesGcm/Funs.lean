@@ -4015,7 +4015,7 @@ def ctr.Ctr.accelerated
   ok true
 
 /-- [aes_gcm::ctr::xor_octets]: loop body 0:
-    Source: 'src/ctr.rs', lines 591:4-594:5 -/
+    Source: 'src/ctr.rs', lines 596:4-599:5 -/
 @[rust_loop_body]
 def ctr.xor_octets_loop.body
   (keys : Slice Std.U8) (octets : Slice Std.U8) (i : Std.Usize) :
@@ -4037,7 +4037,7 @@ def ctr.xor_octets_loop.body
   else ok (done octets)
 
 /-- [aes_gcm::ctr::xor_octets]: loop 0:
-    Source: 'src/ctr.rs', lines 591:4-594:5 -/
+    Source: 'src/ctr.rs', lines 596:4-599:5 -/
 @[rust_loop]
 def ctr.xor_octets_loop
   (octets : Slice Std.U8) (keys : Slice Std.U8) (i : Std.Usize) :
@@ -4048,14 +4048,14 @@ def ctr.xor_octets_loop
     (octets, i)
 
 /-- [aes_gcm::ctr::xor_octets]:
-    Source: 'src/ctr.rs', lines 588:0-595:1 -/
+    Source: 'src/ctr.rs', lines 593:0-600:1 -/
 @[reducible]
 def ctr.xor_octets
   (octets : Slice Std.U8) (keys : Slice Std.U8) : Result (Slice Std.U8) := do
   ctr.xor_octets_loop octets keys 0#usize
 
 /-- [aes_gcm::ctr::xor_words]: loop body 0:
-    Source: 'src/ctr.rs', lines 578:4-581:5 -/
+    Source: 'src/ctr.rs', lines 583:4-586:5 -/
 @[rust_loop_body]
 def ctr.xor_words_loop.body
   (keys : Slice (Array Std.U8 8#usize)) (words : Slice (Array Std.U8 8#usize))
@@ -4082,7 +4082,7 @@ def ctr.xor_words_loop.body
   else ok (done words)
 
 /-- [aes_gcm::ctr::xor_words]: loop 0:
-    Source: 'src/ctr.rs', lines 578:4-581:5 -/
+    Source: 'src/ctr.rs', lines 583:4-586:5 -/
 @[rust_loop]
 def ctr.xor_words_loop
   (words : Slice (Array Std.U8 8#usize)) (keys : Slice (Array Std.U8 8#usize))
@@ -4094,7 +4094,7 @@ def ctr.xor_words_loop
     (words, i)
 
 /-- [aes_gcm::ctr::xor_words]:
-    Source: 'src/ctr.rs', lines 575:0-582:1 -/
+    Source: 'src/ctr.rs', lines 580:0-587:1 -/
 @[reducible]
 def ctr.xor_words
   (words : Slice (Array Std.U8 8#usize)) (keys : Slice (Array Std.U8 8#usize))
@@ -4104,7 +4104,7 @@ def ctr.xor_words
   ctr.xor_words_loop words keys 0#usize
 
 /-- [aes_gcm::ctr::xor]:
-    Source: 'src/ctr.rs', lines 564:0-569:1 -/
+    Source: 'src/ctr.rs', lines 569:0-574:1 -/
 def ctr.xor
   (data : Slice Std.U8) (keystream : Slice Std.U8) :
   Result (Slice Std.U8)
@@ -4128,7 +4128,7 @@ def ctr.xor
   ok (as_chunks_mut_back (words1, rest1))
 
 /-- [aes_gcm::ctr::armv8_tail]:
-    Source: 'src/ctr.rs', lines 394:0-411:1 -/
+    Source: 'src/ctr.rs', lines 397:0-416:1 -/
 def ctr.armv8_tail
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (pad : Array Std.U8 16#usize) (used : Std.U8) (counter : Std.U128)
@@ -4141,20 +4141,23 @@ def ctr.armv8_tail
   let i := Slice.len tail
   massert (i < ctr.BLOCK_BYTES)
   let a ← lift (core.num.U128.to_be_bytes counter)
-  let pad1 ← aes.armv8.encrypt_one keys rounds a
-  let s ← lift (Array.to_slice pad1)
+  let next ← aes.armv8.encrypt_one keys rounds a
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) next
+  let s ← lift (Array.to_slice next)
   let tail1 ← ctr.xor tail s
   let counter1 ← lift (core.num.U128.wrapping_add counter 1#u128)
   let i1 := Slice.len tail1
-  let next ← U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i1
-  let b ← core.result.Result.is_ok next
+  let left ← U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i1
+  let b ← core.result.Result.is_ok left
   massert b
   let used1 ←
-    core.result.Result.unwrap_or_default core.default.DefaultU8 next
-  ok (pad1, used1, counter1, tail1)
+    core.result.Result.unwrap_or_default core.default.DefaultU8 left
+  ok (next, used1, counter1, tail1)
 
 /-- [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnMut<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}::call_mut]:
-    Source: 'src/ctr.rs', lines 378:29-378:76 -/
+    Source: 'src/ctr.rs', lines 379:29-379:76 -/
 def
   ctr.armv8_four.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU816.call_mut
   (c : ctr.armv8_four.closure) (tupled_args : Std.Usize) :
@@ -4166,7 +4169,7 @@ def
   ok (a, c)
 
 /-- [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnOnce<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}::call_once]:
-    Source: 'src/ctr.rs', lines 378:29-378:76 -/
+    Source: 'src/ctr.rs', lines 379:29-379:76 -/
 def
   ctr.armv8_four.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU816.call_once
   (c : ctr.armv8_four.closure) (i : Std.Usize) :
@@ -4178,7 +4181,7 @@ def
   ok a
 
 /-- Trait implementation: [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnOnce<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}]
-    Source: 'src/ctr.rs', lines 378:29-378:76 -/
+    Source: 'src/ctr.rs', lines 379:29-379:76 -/
 @[reducible]
 def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU816 :
   core.ops.function.FnOnce ctr.armv8_four.closure Std.Usize (Array Std.U8
@@ -4188,7 +4191,7 @@ def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU816 :
 }
 
 /-- Trait implementation: [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnMut<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}]
-    Source: 'src/ctr.rs', lines 378:29-378:76 -/
+    Source: 'src/ctr.rs', lines 379:29-379:76 -/
 @[reducible]
 def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU816 :
   core.ops.function.FnMut ctr.armv8_four.closure Std.Usize (Array Std.U8
@@ -4200,12 +4203,12 @@ def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU816 :
 }
 
 /-- [aes_gcm::ctr::FOUR_BYTES]
-    Source: 'src/ctr.rs', lines 362:0-362:42 -/
+    Source: 'src/ctr.rs', lines 363:0-363:42 -/
 @[global_simps, irreducible]
 def ctr.FOUR_BYTES : Result Std.Usize := 4#usize * ctr.BLOCK_BYTES
 
 /-- [aes_gcm::ctr::armv8_four]:
-    Source: 'src/ctr.rs', lines 365:0-391:1 -/
+    Source: 'src/ctr.rs', lines 366:0-394:1 -/
 def ctr.armv8_four
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (pad : Array Std.U8 16#usize) (used : Std.U8) (counter : Std.U128)
@@ -4239,12 +4242,9 @@ def ctr.armv8_four
       let o ←
         core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Array
           Std.U8 16#usize)) s2 i4
-      let o1 ←
-        core.option.OptionShared0T.copied (Array.Insts.CoreMarkerCopy 16#usize
-          core.marker.CopyU8) o
-      let pad2 ←
-        core.option.Option.unwrap_or_default (core.default.DefaultArray
-          16#usize core.default.DefaultU8) o1
+      let pad2 ← match o with
+                   | none => ok pad
+                   | some last => ok last
       let next ←
         U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from tail_len
       let b ← core.result.Result.is_ok next
@@ -4261,7 +4261,7 @@ def ctr.armv8_four
   ok (pad1, used1, counter1, rest1)
 
 /-- [aes_gcm::ctr::armv8_one]:
-    Source: 'src/ctr.rs', lines 311:0-316:1 -/
+    Source: 'src/ctr.rs', lines 312:0-317:1 -/
 def ctr.armv8_one
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (counter : Std.U128) (block : Slice Std.U8) :
@@ -4279,7 +4279,7 @@ def ctr.armv8_one
   ok block1
 
 /-- [aes_gcm::ctr::armv8_whole]: loop body 0:
-    Source: 'src/ctr.rs', lines 329:4-358:5 -/
+    Source: 'src/ctr.rs', lines 330:4-359:5 -/
 @[rust_loop_body]
 def ctr.armv8_whole_loop.body
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
@@ -4355,7 +4355,7 @@ def ctr.armv8_whole_loop.body
                        back s1, counter1, later))
 
 /-- [aes_gcm::ctr::armv8_whole]: loop 0:
-    Source: 'src/ctr.rs', lines 329:4-358:5 -/
+    Source: 'src/ctr.rs', lines 330:4-359:5 -/
 @[rust_loop]
 def ctr.armv8_whole_loop
   (back : Slice Std.U8 → Slice Std.U8)
@@ -4369,7 +4369,7 @@ def ctr.armv8_whole_loop
     (back, counter, whole)
 
 /-- [aes_gcm::ctr::armv8_whole]:
-    Source: 'src/ctr.rs', lines 319:0-359:1 -/
+    Source: 'src/ctr.rs', lines 320:0-360:1 -/
 def ctr.armv8_whole
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (counter : Std.U128) (whole : Slice Std.U8) :
@@ -4381,7 +4381,7 @@ def ctr.armv8_whole
   ctr.armv8_whole_loop (fun s => s) keys rounds counter whole
 
 /-- [aes_gcm::ctr::xor_buffered]:
-    Source: 'src/ctr.rs', lines 294:0-308:1 -/
+    Source: 'src/ctr.rs', lines 295:0-309:1 -/
 def ctr.xor_buffered
   (pad : Array Std.U8 16#usize) (used : Std.U8) (data : Slice Std.U8) :
   Result ((Slice Std.U8) × (Slice Std.U8 → Slice Std.U8) × Std.U8)
@@ -4422,7 +4422,7 @@ def ctr.xor_buffered
       ok (rest, back'a, used1)
 
 /-- [aes_gcm::ctr::apply_armv8]:
-    Source: 'src/ctr.rs', lines 245:0-291:1 -/
+    Source: 'src/ctr.rs', lines 245:0-292:1 -/
 def ctr.apply_armv8
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (pad : Array Std.U8 16#usize) (used : Std.U8) (counter : Std.U128)
@@ -4478,6 +4478,9 @@ def ctr.apply_armv8
                       left
                   ok (next, used3)
                 else ok (pad, used1)
+              let _ ←
+                Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+                  U8.Insts.Ct_wipeWipePlain) next
               let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
               let data1 := xor_buffered_back rest1
               ok (pad1, used2, counter1, data1)
@@ -4642,6 +4645,9 @@ def ctr.apply_armv8
                         core.default.DefaultU8 left
                     ok (next, used3)
                   else ok (pad, used1)
+                let _ ←
+                  Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+                    U8.Insts.Ct_wipeWipePlain) next
                 let counter1 ←
                   lift (core.num.U128.wrapping_add counter blocks1)
                 let data1 := xor_buffered_back rest1
@@ -4794,6 +4800,9 @@ def ctr.apply_armv8
                     left
                 ok (next, used3)
               else ok (pad, used1)
+            let _ ←
+              Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+                U8.Insts.Ct_wipeWipePlain) next
             let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
             let data1 := xor_buffered_back rest1
             ok (pad1, used2, counter1, data1)
@@ -4945,6 +4954,9 @@ def ctr.apply_armv8
                   left
               ok (next, used3)
             else ok (pad, used1)
+          let _ ←
+            Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+              U8.Insts.Ct_wipeWipePlain) next
           let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
           let data1 := xor_buffered_back rest1
           ok (pad1, used2, counter1, data1)
@@ -5080,7 +5092,7 @@ def ctr.Ctr.apply
   ok ({ engine := (ctr.Engine.Armv8 keys pad1 used1), counter := i1 }, data1)
 
 /-- [aes_gcm::ctr::{impl core::ops::drop::Drop for aes_gcm::ctr::Ctr<ROUND_KEYS>}::drop]:
-    Source: 'src/ctr.rs', lines 598:4-623:5
+    Source: 'src/ctr.rs', lines 603:4-628:5
     Visibility: public -/
 def ctr.Ctr.Insts.CoreOpsDropDrop.drop
   {ROUND_KEYS : Std.Usize} (self : ctr.Ctr ROUND_KEYS) :
@@ -5096,7 +5108,7 @@ def ctr.Ctr.Insts.CoreOpsDropDrop.drop
   ok { engine := (ctr.Engine.Armv8 keys1 pad1 i), counter := 0#u128 }
 
 /-- Trait implementation: [aes_gcm::ctr::{impl core::ops::drop::Drop for aes_gcm::ctr::Ctr<ROUND_KEYS>}]
-    Source: 'src/ctr.rs', lines 597:0-624:1 -/
+    Source: 'src/ctr.rs', lines 602:0-629:1 -/
 @[reducible]
 def ctr.Ctr.Insts.CoreOpsDropDrop (ROUND_KEYS : Std.Usize) : core.ops.drop.Drop
   (ctr.Ctr ROUND_KEYS) := {
