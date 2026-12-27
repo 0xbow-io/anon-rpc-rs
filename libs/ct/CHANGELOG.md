@@ -27,6 +27,7 @@ The ct library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- `ct-wipe`: the `residue` example also runs with one codegen unit and fat LTO, the release profile's settings. Its allocator hides each zeroed block from the optimizer, which under fat LTO on wasm32 left a struct's padding unzeroed, so the example counted its earlier test data as a copy.
 - `ct-choice`: the `Debug` form of `Choice` hides the boolean, which can be secret. It printed the mask.
 - `ct-choice`: on aarch64, x86-64, 32-bit Arm, x86, RISC-V and LoongArch, every mask a constructor makes passes through an empty inline-assembly block on a register. The other targets keep `core::hint::black_box`. `black_box` stored each mask to the stack and loaded it back. On an Apple M5 Max with DIT off, the scalar multiplication of `babyjubjub-eddsa` then took a time that depended on the masks. The constructors are not `const fn`, because inline assembly can't run in a `const` context; `Choice::TRUE` and `Choice::FALSE` remain for constants.
 - `ct-choice`: a slice's `ct_difference` passes each item's difference through the register barrier on the targets where `hide` is an assembly block, so on aarch64 the ORed differences don't leave a vector register through `FMOV` (general). A 16-octet tag compare takes about 70 instructions more.
