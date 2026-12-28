@@ -149,6 +149,7 @@ theorem armv8_tail_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16
   have hpad' : sv pad1 = (fun B => Aes.cipher B rounds.val W) (Ctr.counter T1 q) := by
     rw [hpad, counter_eq, ← hc]
     exact congrArg (fun B => Aes.cipher B rounds.val W) (blk_to_be_bytes counter)
+  step
   step with xor_spec tail (Array.to_slice pad1) (by have e : (Array.to_slice pad1).length = 16 := to_slice_length pad1; omega)
     as ⟨r, hr⟩
   step with u8_try_from_step (Slice.len r) as ⟨nx, hnx⟩
@@ -352,8 +353,7 @@ theorem armv8_four_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16
     step as ⟨i4, hi4⟩
     have hi4v : i4.val = (rest.length + 15) / 16 - 1 := by rw [hi4, htv]
     have hi4l : i4.val < 4 := by rw [hi4v]; omega
-    simp only [core.slice.Slice.get, core.slice.index.Usize.get, core.option.OptionShared0T.copied,
-      core.option.Option.unwrap_or_default, bind_ok]
+    simp only [core.slice.Slice.get, core.slice.index.Usize.get, bind_ok]
     have hget : (Array.to_slice b1)[i4]? = some (b1.val[i4.val]!) := by
       have hl : i4.val < b1.val.length := by simp; omega
       simp [Array.to_slice, getElem!_pos b1.val i4.val hl]
@@ -917,6 +917,8 @@ theorem run_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usize)
               let used3 ← core.result.Result.unwrap_or_default core.default.DefaultU8 left
               ok (next, used3)
             else ok (pad, u1)
+          let _ ← Array.Insts.Ct_wipeWipeWipe.wipe
+            (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain) next
           let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
           ok (pad1, used2, counter1, xb rest1)
         else shortPath keys rounds pad counter rest xb u1 i2

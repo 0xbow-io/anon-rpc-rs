@@ -15,8 +15,9 @@ const PARTIAL_OCTETS: usize = MESSAGE_OCTETS % 64;
 const LAST_BLOCK: u32 = 4;
 const ONE_PASS_OCTETS: usize = 1024 + 8;
 const CTR_OCTETS: usize = 15 * 16 + 4;
+const BEFORE_WRAP: u32 = u32::MAX;
 
-pub(crate) const LIBRARIES: [Library; 10] = [
+pub(crate) const LIBRARIES: [Library; 14] = [
     Library {
         name: "aes_gcm_short_keystream",
         place: Place::Stack,
@@ -70,6 +71,38 @@ pub(crate) const LIBRARIES: [Library; 10] = [
         place: Place::Stack,
         pieces: ctr_keystream_pieces,
         wiped: aes_ctr,
+        kept: None,
+        unreached: 0,
+    },
+    Library {
+        name: "aes_ctr_run_pad",
+        place: Place::Stack,
+        pieces: ctr_unboxed_pieces::<1, CTR_OCTETS>,
+        wiped: aes_ctr_unboxed::<1, CTR_OCTETS>,
+        kept: None,
+        unreached: 0,
+    },
+    Library {
+        name: "aes_ctr_tail_pad",
+        place: Place::Stack,
+        pieces: ctr_unboxed_pieces::<1, 4>,
+        wiped: aes_ctr_unboxed::<1, 4>,
+        kept: None,
+        unreached: 0,
+    },
+    Library {
+        name: "aes_ctr_block_pad",
+        place: Place::Stack,
+        pieces: ctr_unboxed_pieces::<1, 16>,
+        wiped: aes_ctr_unboxed::<1, 16>,
+        kept: None,
+        unreached: 0,
+    },
+    Library {
+        name: "aes_ctr_wrap_pad",
+        place: Place::Stack,
+        pieces: ctr_unboxed_pieces::<BEFORE_WRAP, 36>,
+        wiped: aes_ctr_unboxed::<BEFORE_WRAP, 36>,
         kept: None,
         unreached: 0,
     },
@@ -209,10 +242,7 @@ fn ctr_keystream_pieces() -> Vec<u64> {
 }
 
 fn ctr_iv(block: usize) -> [u8; 16] {
-    let mut iv = [0; 16];
-    iv[..12].copy_from_slice(&NONCE);
-    iv[12..].copy_from_slice(&u32::try_from(block + 1).unwrap_or_default().to_be_bytes());
-    iv
+    iv_from(u32::try_from(block + 1).unwrap_or_default())
 }
 
 fn ctr_key(key: &[u64; 8]) -> Aes256Ctr {
@@ -232,6 +262,34 @@ fn encrypt_ctr(cipher: &mut Aes256Ctr) -> u64 {
 fn aes_ctr(key: &[u64; 8]) -> u64 {
     let mut cipher = Box::new(ctr_key(key));
     encrypt_ctr(&mut cipher)
+}
+
+fn iv_from(low: u32) -> [u8; 16] {
+    let mut iv = [0; 16];
+    iv[..12].copy_from_slice(&NONCE);
+    iv[12..].copy_from_slice(&low.to_be_bytes());
+    iv
+}
+
+fn ctr_unboxed_pieces<const LOW: u32, const OCTETS: usize>() -> Vec<u64> {
+    let first = u128::from_be_bytes(iv_from(LOW));
+    (0..OCTETS.div_ceil(16) as u128)
+        .flat_map(|block| {
+            let counter = first.wrapping_add(block).to_be_bytes();
+            let pad = kat::aes_encrypt(Backends::Portable, &secret_key(), &counter);
+            pieces_of(&pad).collect::<Vec<u64>>()
+        })
+        .collect()
+}
+
+#[inline(never)]
+fn aes_ctr_unboxed<const LOW: u32, const OCTETS: usize>(key: &[u64; 8]) -> u64 {
+    let mut octets = key_octets::<32>(key);
+    let mut cipher = Aes256Ctr::new(&octets, &iv_from(LOW));
+    octets.wipe();
+    let mut buffer = [PLAINTEXT; OCTETS];
+    cipher.apply(&mut buffer);
+    mix_octets(&buffer)
 }
 
 #[inline(never)]

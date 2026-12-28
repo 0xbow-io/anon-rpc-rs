@@ -81,7 +81,7 @@ inductive block.Inverse where
 def block.Aes128Dec := block.Inverse
 
 /-- [aes_gcm::ctr::Batch]
-    Source: 'src/ctr.rs', lines 418:0-421:1 -/
+    Source: 'src/ctr.rs', lines 423:0-426:1 -/
 structure ctr.Batch where
   keystream : Array Std.U8 64#usize
   used : Std.U8
@@ -103,7 +103,7 @@ structure ctr.Ctr (ROUND_KEYS : Std.Usize) where
   counter : Std.U128
 
 /-- Trait declaration: [aes_gcm::ctr::Encrypt4]
-    Source: 'src/ctr.rs', lines 492:0-494:1 -/
+    Source: 'src/ctr.rs', lines 497:0-499:1 -/
 structure ctr.Encrypt4 (Self : Type _) where
   encrypt4 : Self → Array (Array Std.U8 16#usize) 4#usize → Result (Array
     (Array Std.U8 16#usize) 4#usize)

@@ -90,7 +90,6 @@ readonly EXTERNAL_FUNS=(
   core.num.Usize.saturating_mul
   core.ops.range.RangeInclusive.contains
   core.option.Option.unwrap_or_default
-  core.option.OptionShared0T.copied
   core.panicking.panic_bounds_check
   core.result.Result.unwrap_or_default
   core.slice.Slice.as_chunks

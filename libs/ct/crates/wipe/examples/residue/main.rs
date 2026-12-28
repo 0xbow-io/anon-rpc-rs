@@ -76,7 +76,7 @@ static ALLOCATOR: Reading = Reading;
 unsafe impl GlobalAlloc for Reading {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: the caller keeps `alloc`'s contract.
-        unsafe { System.alloc_zeroed(layout) }
+        black_box(unsafe { System.alloc_zeroed(layout) })
     }
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
