@@ -35,7 +35,7 @@ pub(crate) const INLINE_BODY_BYTES_MAX: usize = 64 * 1024;
 pub(crate) const OUT_FIRST_BYTES: usize = 512;
 const REQUEST_FIELDS_MAX: usize = http2::REQUEST_FIELDS_MAX;
 const LENGTH_DIGITS_MAX: usize = 20;
-const PING_PAYLOAD: [u8; 8] = *b"anon-rpc";
+const PING_PAYLOAD: [u8; 8] = [0; 8];
 
 const _: () = assert!(MUX_INBOX_BYTES >= 2 * http2::FRAME_BYTES_DEFAULT as usize);
 const _: () = assert!(MUX_INBOX_IDLE < MUX_INBOX_FIRST && MUX_INBOX_FIRST < MUX_INBOX_BYTES);

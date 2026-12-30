@@ -15,7 +15,7 @@ use crate::http::{
 pub const PING_QUIET_MS: u64 = HANDSHAKE_STALL_MS / 2;
 pub const QUEUED_MAX: usize = crate::client::CALLS_MAX;
 const LENGTH_DIGITS_MAX: usize = 20;
-const PING_PAYLOAD: [u8; 8] = *b"anon-rpc";
+const PING_PAYLOAD: [u8; 8] = [0; 8];
 const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
 const STATUSES_WITHOUT_BODY: [u16; 2] = [204, 304];
 const ACCEPT_ENCODING: &str = "accept-encoding";
