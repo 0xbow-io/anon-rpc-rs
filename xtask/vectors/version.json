@@ -8,6 +8,13 @@
       "output": "{\n  \"name\": \"@0xbow/anon-rpc-rs-react-native\",\n  \"version\": \"1.2.3\",\n  \"packages\": {\n    \"\": {\n      \"name\": \"@0xbow/anon-rpc-rs-react-native\",\n      \"version\": \"1.2.3\",\n      \"dependencies\": {\n        \"@0xbow/anon-rpc-rs-browser-harness\": \"file:../../impl/browser-harness\"\n      }\n    },\n    \"../../impl/browser-harness\": {\n      \"name\": \"@0xbow/anon-rpc-rs-browser-harness\",\n      \"version\": \"1.2.3\",\n      \"dependencies\": {\n        \"@kpstreams/webrtc-client\": \"^0.2.1\"\n      }\n    },\n    \"node_modules/@kpstreams/webrtc-client\": {\n      \"version\": \"0.2.1\"\n    }\n  }\n}\n"
     },
     {
+      "name": "a bun.lock moves an exact dependency inside a package's entry",
+      "path": "packages/react-native/bun.lock",
+      "input": "{\n  \"packages\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": [\"@0xbow/anon-rpc-rs-browser-harness@file:../../impl/browser-harness\", { \"dependencies\": { \"@0xbow/anon-rpc-rs-harness-core\": \"0.4.0-beta.0\" }, \"devDependencies\": { \"esbuild\": \"^0.28.0\" } }],\n\n    \"@0xbow/anon-rpc-rs-browser-harness/@0xbow/anon-rpc-rs-harness-core\": [\"@0xbow/anon-rpc-rs-harness-core@file:../../impl/harness-core\", { \"devDependencies\": { \"@noble/hashes\": \"^1.8.0 || ^2.0.0\" } }],\n\n    \"@jridgewell/gen-mapping\": [\"@jridgewell/gen-mapping@0.4.0-beta.0\", \"\", {}, \"sha512-AA==\"],\n  }\n}\n",
+      "version": "1.2.3",
+      "output": "{\n  \"packages\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": [\"@0xbow/anon-rpc-rs-browser-harness@file:../../impl/browser-harness\", { \"dependencies\": { \"@0xbow/anon-rpc-rs-harness-core\": \"1.2.3\" }, \"devDependencies\": { \"esbuild\": \"^0.28.0\" } }],\n\n    \"@0xbow/anon-rpc-rs-browser-harness/@0xbow/anon-rpc-rs-harness-core\": [\"@0xbow/anon-rpc-rs-harness-core@file:../../impl/harness-core\", { \"devDependencies\": { \"@noble/hashes\": \"^1.8.0 || ^2.0.0\" } }],\n\n    \"@jridgewell/gen-mapping\": [\"@jridgewell/gen-mapping@0.4.0-beta.0\", \"\", {}, \"sha512-AA==\"],\n  }\n}\n"
+    },
+    {
       "name": "an exact dependency on a harness moves",
       "path": "package.json",
       "input": "{\n  \"name\": \"@0xbow/anon-rpc-rs-browser-extension-harness\",\n  \"version\": \"0.1.0\",\n  \"dependencies\": {\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"0.1.0\"\n  }\n}\n",
