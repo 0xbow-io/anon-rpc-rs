@@ -7,6 +7,13 @@ workspace version.
 
 ## Unreleased
 
+- **Changed: `AnonRpcWorker.tor()` runs the first-party Tor worker**
+  (`impl/tor-worker`) in place of tor-js, from a specifier of its own on
+  mainnet. In `KNOWN_WORKERS` its id is `tor`, and `tor-js` is gone. It
+  takes the same `gateways`. The first start doesn't read the directory
+  that tor-js stored, so it downloads one. A key that isn't a string of 1 to
+  256 bytes fails the call with `unsupported`, where tor-js failed it with
+  `INVALID_OPTIONS`.
 - **Removed: the `@kpstreams/core` dependency.** The harness bundles a
   copy of `@kpstreams/core` 0.2.1 (`src/host/kps-core/`), so installing it
   installs no KPS package.

@@ -119,7 +119,7 @@ declare global {
 }
 
 window.__bench = {
-  // Sequential, not Promise.all: booting tor-js concurrently with anything else
+  // Sequential, not Promise.all: booting the Tor worker concurrently with anything else
   // makes both slower and neither number trustworthy.
   async boot(arms, bootstrapRpc) {
     const out: BootResult[] = [];

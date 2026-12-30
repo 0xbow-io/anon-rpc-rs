@@ -284,7 +284,7 @@ const list = (...items) => ({
   children: items.map((children) => ({ type: "listItem", spread: false, children: [para(...children)] })),
 });
 
-// "tor-js — fetch over Tor" carries two things the entry wants apart: the name
+// "Tor: fetch over the Tor network" carries two things the entry wants apart: the name
 // a worker calls itself, and its one-line tagline. The dropdown label is the
 // only place both are written, so it stays the single source and is split here.
 function splitLabel(label) {

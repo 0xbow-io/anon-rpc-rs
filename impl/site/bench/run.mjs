@@ -7,7 +7,7 @@
 //                mainnet, bundle fetched and keccak-verified, worker running)
 //   per-request  steady-state cost of one eth_getBalance thereafter
 //
-// Conflating those makes tor-js look far worse than it is, so they never share
+// Conflating those makes Tor look far worse than it is, so they never share
 // a statistic here.
 //
 // Method notes, because the numbers are only as good as these:
@@ -27,10 +27,10 @@
 // worker's opaque origin cannot use the page origin's preflight cache. This is
 // scoped to workers that fulfil calls with the BROWSER's fetch — passthrough is
 // the reference worker, so it does. Anonymizing workers bring their own
-// transport and are unaffected: probe-preflight.mjs shows tor-js making zero
+// transport and are unaffected: probe-preflight.mjs shows the Tor worker making zero
 // requests through the browser's HTTP stack, preflight or otherwise.
 //
-// Not measured yet: BANDWIDTH. tor-js's traffic rides a WebRTC data channel
+// Not measured yet: BANDWIDTH. The Tor worker's traffic rides a WebRTC data channel
 // inside a null-origin iframe, where neither CDP nor getStats() can see it from
 // the driving page. The right instrument is byte counters in the KPS gateway,
 // which is a change to tor-js-gateway rather than something this script can do.
@@ -295,7 +295,7 @@ if (SUMMARY_MD) {
     "visible over time.",
     "",
     "Bootstrap is one sample per arm and varies widely between runs — treat it as",
-    "indicative, not a measurement. Bandwidth is not measured: tor-js's bytes ride a",
+    "indicative, not a measurement. Bandwidth is not measured: the Tor worker's bytes ride a",
     "WebRTC data channel and need counters in the KPS gateway.",
     "",
   ].join("\n");
@@ -312,7 +312,7 @@ if (process.env.GITHUB_ACTIONS) {
     const r = summary.find((x) => x.arm === id);
     return !r || Number.isNaN(r.p50) ? `${id} —` : `${id} ${r.p50.toFixed(0)}ms`;
   };
-  const boot = boots.find((b) => b.id === "tor-js");
+  const boot = boots.find((b) => b.id === "tor");
   const bootTxt = boot?.ok ? `, boot ${(boot.bootMs / 1000).toFixed(1)}s` : "";
   const dropped = summary.reduce((n, r) => n + r.discarded, 0);
   console.log(
@@ -323,7 +323,7 @@ if (process.env.GITHUB_ACTIONS) {
   );
 }
 
-console.log("\nnote: bandwidth is not measured — tor-js's bytes ride a WebRTC data");
+console.log("\nnote: bandwidth is not measured — the Tor worker's bytes ride a WebRTC data");
 console.log("channel inside a null-origin iframe, so they need gateway-side counters.\n");
 
 // Teardown, awaited — cleanup() is synchronous, so the unawaited browser.close()

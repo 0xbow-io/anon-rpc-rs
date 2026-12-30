@@ -6,7 +6,7 @@
 
 import type { PlainValue, RpcProvider, WorkerInit } from "../spec-types.js";
 
-export type KnownWorkerId = "passthrough" | "tor-js" | "nym" | "nox";
+export type KnownWorkerId = "passthrough" | "tor" | "nym" | "nox";
 
 export type KnownWorker = {
   readonly id: KnownWorkerId;
@@ -44,10 +44,10 @@ const ENTRIES: KnownWorker[] = [
     isolatesByKey: false,
   },
   {
-    id: "tor-js",
-    label: "tor-js: fetch over Tor",
+    id: "tor",
+    label: "Tor: fetch over the Tor network",
     kind: "network",
-    specifier: "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e",
+    specifier: "0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d",
     specifierChainId: 1,
     // The KPS gateways Tor traffic leaves the browser through. The one in
     // adopters.json5 is a demonstration gateway, so it is not a default.

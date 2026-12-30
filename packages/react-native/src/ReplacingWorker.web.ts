@@ -14,7 +14,7 @@ import {
 /**
  * How a replacing worker or a pool starts each worker on the web: the
  * options of one of the harness's `AnonRpcWorker` constructors. A `tor`
- * start takes `{gateways, rpcProvider, iframeUrl?}` and runs tor-js.
+ * start takes `{gateways, rpcProvider, iframeUrl?}` and runs the Tor worker.
  */
 export type WorkerStart = { tor: TorInit } | { specifier: WorkerInit };
 

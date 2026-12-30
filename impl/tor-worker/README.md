@@ -19,8 +19,9 @@ Each `fetch` call runs on a Tor stream, over TLS 1.3 or TLS 1.2 for
 origin can share an HTTP/2 connection. A call that sets neither
 `Accept-Encoding` nor `Range` asks for gzip, and the worker hands the host
 the decoded body, as SPEC §9.2 states. The response body streams. The
-worker follows no redirects. Calls under
-different `anonOptions.isolationKey` values never share a circuit. A
+worker follows no redirects. Calls under different
+`anonOptions.isolationKey` values never share a circuit, and a key that
+isn't a string of 1 to 256 bytes fails the call with `unsupported`. A
 failed call's error carries `code` and, for a failure inside Tor,
 `torKind`. The [`anon-rpc-tor-wasm` README](../../crates/anon-rpc-tor-wasm/README.md)
 has the rules, the bounds and where the worker differs from Arti and
@@ -56,6 +57,20 @@ the module and its deflated copy to `build/` and the bundle to
 `dist/anon-rpc-tor-worker.js`. The bundle carries the module deflated and
 inflates it with `DecompressionStream("deflate-raw")` as it compiles, so
 it needs Chrome 103, Firefox 113 or Safari 16.4.
+
+## Specifier
+
+The worker's specifier is
+[`0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d`](https://etherscan.io/address/0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d#readContract)
+on mainnet, and `AnonRpcWorker.tor()` starts the bundle it pins. A single
+key held by 0xbow owns the contract and can change that bundle. To run only a
+bundle you have reviewed, build it, then pass its hash as
+`expectedWorkerHash`. To read the contract, run:
+
+```sh
+anon-rpc-specifier read 0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d \
+  --rpc-url https://ethereum-rpc.publicnode.com
+```
 
 ## Test
 

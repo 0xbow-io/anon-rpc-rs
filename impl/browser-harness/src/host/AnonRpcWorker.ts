@@ -41,11 +41,11 @@ declare const __IFRAME_BOOT_SRC__: string;
 /** What `AnonRpcWorker.tor` takes. */
 export type TorInit = {
   /**
-   * The KPS gateways tor-js relays Tor traffic through, as
+   * The KPS gateways the worker relays Tor traffic through, as
    * `<ip>:<port>:<certhash>`. Required: there is no default gateway.
    */
   gateways: string[];
-  /** Reads the tor-js specifier contract on mainnet, as `preExisting.rpcProvider`. */
+  /** Reads the Tor worker's specifier contract on mainnet, as `preExisting.rpcProvider`. */
   rpcProvider: RpcProvider;
   iframeUrl?: string;
 };
@@ -106,11 +106,11 @@ export class AnonRpcWorker {
   #quirks: WorkerQuirks = {};
 
   /**
-   * A worker running tor-js, the Tor client compiled to WebAssembly, whose
+   * A worker running the Tor client compiled to WebAssembly, whose
    * traffic leaves through `gateways`.
    */
   static tor({ gateways, rpcProvider, iframeUrl }: TorInit): AnonRpcWorker {
-    return new AnonRpcWorker(knownWorkerInit("tor-js", { rpcProvider, config: { gateways }, iframeUrl }));
+    return new AnonRpcWorker(knownWorkerInit("tor", { rpcProvider, config: { gateways }, iframeUrl }));
   }
 
   constructor(init: WorkerInit) {

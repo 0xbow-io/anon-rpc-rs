@@ -1,4 +1,4 @@
-// AnonRpcWorker.tor: the tor-js worker, read through the supplied provider.
+// AnonRpcWorker.tor: the Tor worker, read through the supplied provider.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { AnonRpcWorker } from "../src/host/AnonRpcWorker.js";
 import type { RpcProvider } from "../src/spec-types.js";
 import type { TorInit } from "../src/host/index.js";
 
-test("AnonRpcWorker.tor checks the chain, then reads the tor-js specifier through the supplied provider", async () => {
+test("AnonRpcWorker.tor checks the chain, then reads the Tor specifier through the supplied provider", async () => {
   const calls: unknown[] = [];
   const rpcProvider: RpcProvider = {
     async request(args) {
@@ -21,7 +21,7 @@ test("AnonRpcWorker.tor checks the chain, then reads the tor-js specifier throug
     { method: "eth_chainId", params: [] },
     {
       method: "eth_call",
-      params: [{ to: "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e", data: "0x3898587d" }, "latest"],
+      params: [{ to: "0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d", data: "0x3898587d" }, "latest"],
     },
   ]);
   worker.close();
