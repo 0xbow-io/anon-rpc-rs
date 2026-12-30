@@ -7,7 +7,7 @@
   "scripts": {
     "bundle": "./build.sh",
     "typecheck": "tsc --noEmit",
-    "test": "node test/clock.mjs",
+    "test": "node test/clock.mjs && node test/isolation.mjs",
     "test:browser": "node test/bootstrap.browser.mjs",
     "measure": "node test/measure.mjs build/anon_rpc_tor_wasm.wasm",
     "measure:tor-js": "node test/tor-js.mjs",

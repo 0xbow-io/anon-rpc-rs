@@ -11,6 +11,7 @@
 
 import type { AnonFetchResponse, AnonRpcWorkerApi, FetchCall, HeaderList, KpsConn, KpsStream } from "./spec-types.js";
 import { steadyClock } from "./clock.js";
+import { isolationKey } from "./isolation.js";
 import { WasmAbi as Abi } from "../../../libs/host-glue/crates/wasm-abi/js/wasm_abi.js";
 import packedModule from "../build/anon_rpc_tor_wasm.wasm.deflate";
 
@@ -354,6 +355,9 @@ class Worker {
 
   async #fetch(call: FetchCall, pending: Pending): Promise<void> {
     const init = call.requestInit ?? {};
+    const isolation = isolationKey(init);
+    if ("refused" in isolation) throw new FetchRefused("unsupported", isolation.refused);
+    const { key } = isolation;
     const url = parseUrl(call.url);
     const body = await collect(init.body);
     if (this.#over) throw new FetchRefused("network-error", "the Tor worker stopped");
@@ -364,7 +368,6 @@ class Worker {
     const signal = init.signal;
     signal?.addEventListener("abort", () => this.#cancel(id, signal.reason), { once: true });
     if (signal?.aborted) return this.#cancel(id, signal.reason);
-    const key = init.anonOptions?.isolationKey;
     const method = (init.method ?? "GET").toUpperCase();
     this.#event("tor_bundle_fetch", (h) => [
       id,
@@ -376,8 +379,8 @@ class Worker {
       ...h.string(`${url.pathname}${url.search}`),
       ...h.bytes(encodeHeaders(init.headers ?? [])),
       ...h.bytes(body),
-      typeof key === "string" ? ISOLATION_PRESENT : ISOLATION_ABSENT,
-      ...h.string(typeof key === "string" ? key : ""),
+      key === undefined ? ISOLATION_ABSENT : ISOLATION_PRESENT,
+      ...h.string(key ?? ""),
     ]);
   }
 
