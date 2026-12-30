@@ -12,6 +12,7 @@
 import type { AnonFetchResponse, AnonRpcWorkerApi, FetchCall, HeaderList, KpsConn, KpsStream } from "./spec-types.js";
 import { steadyClock } from "./clock.js";
 import { isolationKey } from "./isolation.js";
+import { FetchRefused, collect, encodeHeaders, methodOf, refusesRedirect } from "./request.js";
 import { WasmAbi as Abi } from "../../../libs/host-glue/crates/wasm-abi/js/wasm_abi.js";
 import packedModule from "../build/anon_rpc_tor_wasm.wasm.deflate";
 
@@ -42,9 +43,8 @@ const TAG = {
   finish: 13,
   callFailed: 14,
   remove: 15,
+  hangUp: 16,
 } as const;
-// The request body the module takes: crate::http::REQUEST_BODY_LEN_MAX.
-const REQUEST_BODY_LEN_MAX = 512 << 10;
 // The body queue's mark, the module's unread cap on HTTP/1.1
 // (crate::route::UNREAD_BYTES_MAX). On HTTP/2 the queue can grow to the
 // stream window, which grows to http2::STREAM_WINDOW_BYTES_MAX (1 MiB).
@@ -82,6 +82,7 @@ type Held = { stream: KpsStream; writer: WritableStreamDefaultWriter<Uint8Array>
 // arrives, then the body stream.
 type Pending = {
   url: string;
+  redirect: string | undefined;
   resolve(response: AnonFetchResponse): void;
   reject(error: Error): void;
   body?: ReadableStreamDefaultController<Uint8Array>;
@@ -89,21 +90,13 @@ type Pending = {
   reported?: number;
 };
 
-class FetchRefused extends Error {
-  readonly code: string;
-  constructor(code: string, message: string, details: Record<string, string> = {}) {
-    super(message);
-    this.code = code;
-    Object.assign(this, details);
-  }
-}
-
 class Worker {
   readonly #abi: WasmAbi = new Abi({ label: "anon-rpc-tor", initialBytes: 0, maximumBytes: 0 }) as WasmAbi;
   readonly #gateways: string[];
   readonly #streams = new Map<number, Held>();
   // Bound: one connection per entry of #gateways.
   readonly #conns = new Map<number, Promise<KpsConn>>();
+  readonly #up = new WeakSet<Promise<KpsConn>>();
   readonly #pending = new Map<number, Pending>();
   #nextCall = 1;
   #driver = 0;
@@ -223,6 +216,8 @@ class Worker {
         return this.#finish(stream);
       case TAG.callFailed:
         return this.#callFailed(stream, action);
+      case TAG.hangUp:
+        return this.#hangUp(view.getUint16(1, true));
       case TAG.remove:
         return this.#remove(decoder.decode(action.subarray(1)));
       default:
@@ -255,8 +250,23 @@ class Worker {
     const conn = anonRpcWorker.kps.dial(this.#gateways[gateway]);
     this.#conns.set(gateway, conn);
     const lost = () => this.#lost(gateway, conn);
-    conn.then((c) => c.closed.then(lost, lost), lost);
+    conn.then((c) => {
+      this.#up.add(conn);
+      return c.closed.then(lost, lost);
+    }, lost);
     return conn;
+  }
+
+  // The module heard nothing back on this connection. One that is still being
+  // dialed is left to finish: its dial has a deadline of its own.
+  #hangUp(gateway: number): void {
+    const conn = this.#conns.get(gateway);
+    if (conn === undefined || !this.#up.has(conn)) return;
+    this.#conns.delete(gateway);
+    void conn.then((c) => {
+      void c.close().catch(() => {});
+      this.#lost(gateway, conn);
+    });
   }
 
   // A closed connection may leave its streams unsettled, so each one still
@@ -347,7 +357,7 @@ class Worker {
       const call = await anonRpcWorker.acceptCall();
       if (call.kind !== "fetch") continue;
       const response = new Promise<AnonFetchResponse>((resolve, reject) => {
-        this.#fetch(call, { url: call.url, resolve, reject }).catch((error: Error) => reject(error));
+        this.#fetch(call, { url: call.url, redirect: call.requestInit?.redirect, resolve, reject }).catch((error: Error) => reject(error));
       });
       call.respond(response);
     }
@@ -359,7 +369,8 @@ class Worker {
     if ("refused" in isolation) throw new FetchRefused("unsupported", isolation.refused);
     const { key } = isolation;
     const url = parseUrl(call.url);
-    const body = await collect(init.body);
+    const body = await collect(init.body, init.signal);
+    const headers = encodeHeaders(init.headers ?? []);
     if (this.#over) throw new FetchRefused("network-error", "the Tor worker stopped");
     if (this.#pending.size >= CALLS_MAX) throw new FetchRefused("queue-full", "too many calls are open");
     const id = this.#nextCall;
@@ -368,7 +379,7 @@ class Worker {
     const signal = init.signal;
     signal?.addEventListener("abort", () => this.#cancel(id, signal.reason), { once: true });
     if (signal?.aborted) return this.#cancel(id, signal.reason);
-    const method = (init.method ?? "GET").toUpperCase();
+    const method = methodOf(init.method);
     this.#event("tor_bundle_fetch", (h) => [
       id,
       ...h.string(method),
@@ -377,7 +388,7 @@ class Worker {
       url.port === "" ? DEFAULT_PORTS[url.protocol] : Number(url.port),
       ...h.string(url.host),
       ...h.string(`${url.pathname}${url.search}`),
-      ...h.bytes(encodeHeaders(init.headers ?? [])),
+      ...h.bytes(headers),
       ...h.bytes(body),
       key === undefined ? ISOLATION_ABSENT : ISOLATION_PRESENT,
       ...h.string(key ?? ""),
@@ -394,6 +405,9 @@ class Worker {
     const pending = this.#pending.get(id);
     if (pending === undefined || pending.body !== undefined) return;
     const status = view.getUint16(5, true);
+    if (refusesRedirect(pending.redirect, status)) {
+      return this.#cancel(id, new FetchRefused("network-error", "the response is a redirect, which the call refuses"));
+    }
     const count = view.getUint16(7, true);
     const headers: HeaderList = [];
     let at = 9;
@@ -484,52 +498,6 @@ function parseUrl(text: string): URL {
   if (!(url.protocol in SCHEMES)) throw new FetchRefused("bad-request", `the worker carries http and https, not ${url.protocol}`);
   if (url.username !== "" || url.password !== "") throw new FetchRefused("bad-request", "the URL carries credentials");
   return url;
-}
-
-async function collect(body: Uint8Array | ReadableStream<Uint8Array> | undefined): Promise<Uint8Array> {
-  if (body === undefined) return new Uint8Array(0);
-  if (body instanceof Uint8Array) {
-    if (body.length > REQUEST_BODY_LEN_MAX) throw new FetchRefused("too-large", "the request body is too large");
-    return body;
-  }
-  const parts: Uint8Array[] = [];
-  let len = 0;
-  const reader = body.getReader();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    len += value.length;
-    if (len > REQUEST_BODY_LEN_MAX) {
-      void reader.cancel().catch(() => {});
-      throw new FetchRefused("too-large", "the request body is too large");
-    }
-    parts.push(value);
-  }
-  const out = new Uint8Array(len);
-  let at = 0;
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
-  }
-  return out;
-}
-
-// Each header as a u16 name length, the name, a u32 value length and the
-// value: crate::http::decode_headers.
-function encodeHeaders(headers: HeaderList): Uint8Array {
-  const encoder = new TextEncoder();
-  const parts = headers.map(([name, value]) => [encoder.encode(name), encoder.encode(value)] as const);
-  const out = new Uint8Array(parts.reduce((len, [name, value]) => len + 6 + name.length + value.length, 0));
-  const view = new DataView(out.buffer);
-  let at = 0;
-  for (const [name, value] of parts) {
-    view.setUint16(at, name.length, true);
-    out.set(name, at + 2);
-    view.setUint32(at + 2 + name.length, value.length, true);
-    out.set(value, at + 6 + name.length);
-    at += 6 + name.length + value.length;
-  }
-  return out;
 }
 
 function latin1(bytes: Uint8Array): string {
