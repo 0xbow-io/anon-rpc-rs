@@ -88,8 +88,9 @@ the time of the last hop alone, and the client leaves it unread. A timeout
 file that doesn't decode loads as an empty history and the client learns
 again: it's a cache of measurements, so it never stops a start. A guard
 file that doesn't decode stops bootstrap with `PersistentStateCorrupted`;
-the worker then moves the state aside once and starts again with new
-guards. Both formats are canonical: lowercase
+the native worker then moves the state aside once and starts again with
+new guards, and the browser worker reads the file first and starts with
+new guards when it doesn't decode. Both formats are canonical: lowercase
 hex, no leading zeros, a final newline, and nothing else. A decoder refuses any
 other text with a typed error, so `encode(decode(text))` returns `text` for
 every accepted input. Arti keeps a sparse histogram and reloads it in random

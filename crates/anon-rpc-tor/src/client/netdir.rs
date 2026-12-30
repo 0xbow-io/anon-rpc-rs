@@ -439,7 +439,7 @@ impl NetDir {
         missing.into_iter().map(|(_, digest)| digest).collect()
     }
 
-    pub(crate) fn has_enough_paths(&self) -> bool {
+    pub(crate) fn has_enough_paths(&self, floor_pct: u32) -> bool {
         let pairs = self.param_pairs();
         let Ok(params) = NetParams::from_pairs(&pairs) else {
             return false;
@@ -450,8 +450,9 @@ impl NetDir {
             .map(|(name, value)| (name.as_str(), *value))
             .collect();
         let relays = self.table.relays();
-        Weights::new(relays, &weights, params.bw_weight_scale)
-            .is_ok_and(|weights| has_enough_paths(relays, &weights, params.paths_pct_min))
+        Weights::new(relays, &weights, params.bw_weight_scale).is_ok_and(|weights| {
+            has_enough_paths(relays, &weights, params.paths_pct_min.max(floor_pct))
+        })
     }
 
     fn matched<'f, M>(&self, found: &'f BTreeMap<[u8; MD_DIGEST_LEN], M>) -> Vec<(usize, &'f M)> {
