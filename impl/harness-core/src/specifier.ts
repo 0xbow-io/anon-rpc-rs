@@ -245,7 +245,9 @@ export async function fetchAndVerifyBundle(
       // context that minted it — the worker never sees the URL, and would
       // not be able to resolve it if it did.
       if (/^(https?|blob):/.test(url)) {
-        const resp = await fetch(url, { signal });
+        // The specifier's owner picks the resolvers, so they get no cookie and
+        // no Referer naming the page.
+        const resp = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
         signal?.throwIfAborted();
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         bytes = await readBodyCapped(resp, maxBytes, signal);

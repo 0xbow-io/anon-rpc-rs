@@ -6,6 +6,10 @@ shares the workspace version.
 
 ## Unreleased
 
+- **Changed: a bundle download sends no cookie and no `Referer`.** The
+  specifier's owner chooses the hosts, and a page's referrer policy could
+  have given them its full address. The request still carries `Origin`,
+  which names the site.
 - **Changed: the specifier check hashes with its own Keccak-256**, so the
   package has no runtime dependencies. `@noble/hashes` is a development
   dependency that the tests compare against. Hashing a 1.8 MB bundle takes

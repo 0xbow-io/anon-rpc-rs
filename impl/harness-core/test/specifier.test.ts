@@ -124,6 +124,16 @@ test("fetchAndVerifyBundle accepts hash-matching bytes", async () => {
   });
 });
 
+test("fetchAndVerifyBundle sends a resolver no cookie and no Referer", async () => {
+  const sent: RequestInit[] = [];
+  const impl: typeof fetch = async (_url, init) => {
+    sent.push(init ?? {});
+    return new Response(bundle);
+  };
+  await withFetch(impl, () => fetchAndVerifyBundle({ workerHash: bundleHash, resolvers: ["https://r.test/w.js"] }));
+  assert.deepEqual(sent.map((init) => [init.credentials, init.referrerPolicy]), [["omit", "no-referrer"]]);
+});
+
 test("fetchAndVerifyBundle rejects non-matching bytes (§4)", async () => {
   await withFetch(async () => new Response(enc.encode("evil bytes")), async () => {
     await assert.rejects(
