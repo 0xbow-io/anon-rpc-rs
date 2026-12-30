@@ -5,11 +5,14 @@
     reason = "the simulator indexes its own fixtures and stops on a broken fixture"
 )]
 
+pub mod boot;
 pub mod burst;
 pub mod canary;
+pub mod cut;
 mod fixture;
 pub mod hold;
 pub mod http;
+pub mod keys;
 pub mod stall;
 mod store;
 
@@ -657,6 +660,18 @@ impl<'f> World<'f> {
         driver
     }
 
+    fn hang_up(&mut self, gateway: u16) {
+        let held: Vec<StreamId> = self
+            .streams
+            .iter()
+            .filter(|(_, open)| u16::from(open.gateway) == gateway)
+            .map(|(&stream, _)| stream)
+            .collect();
+        for stream in held {
+            self.schedule(0, Event::Reset { stream });
+        }
+    }
+
     fn schedule(&mut self, delay_ms: u64, event: Event) {
         self.schedule_step(delay_ms, Step::Event(event));
     }
@@ -869,6 +884,7 @@ impl World<'_> {
                     Step::Client => true,
                 });
             }
+            Action::HangUp { gateway } => self.hang_up(gateway),
             Action::Load { key } => self.load(key),
             Action::Store { key, bytes } => self.store(key, bytes, usable)?,
             Action::StoreShared { key, head, body } => {

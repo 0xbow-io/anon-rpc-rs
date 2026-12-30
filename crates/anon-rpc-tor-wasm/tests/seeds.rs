@@ -1,8 +1,10 @@
 #![cfg(feature = "sim")]
 
+use anon_rpc_tor_wasm::sim::boot::judge_boot;
 use anon_rpc_tor_wasm::sim::canary::{CANARIES, arm};
 use anon_rpc_tor_wasm::sim::hold::judge_crowd;
 use anon_rpc_tor_wasm::sim::http::judge_http;
+use anon_rpc_tor_wasm::sim::keys::judge_keys;
 use anon_rpc_tor_wasm::sim::stall::judge_stall;
 use anon_rpc_tor_wasm::sim::{Fault, Fixture, Plan, Verdict, judge, judge_plan};
 
@@ -29,9 +31,24 @@ fn shrink(seed: u64, fixture: &Fixture) -> Plan {
     plan
 }
 
+fn fixed(fixture: &Fixture) -> Option<String> {
+    let crowd = judge_crowd().is_err().then_some("the crowd");
+    let keys = || judge_keys(0).is_err().then_some("the keys");
+    let boot = || judge_boot(0, fixture).is_err().then_some("the boot");
+    crowd.or_else(keys).or_else(boot).map(String::from)
+}
+
 fn digest(verdict: Verdict) -> u64 {
     match verdict {
         Verdict::Pass { digest } | Verdict::Inconclusive { digest } => digest,
+    }
+}
+
+#[test]
+fn a_hostile_gateway_neither_stalls_nor_steers_a_start() {
+    let fixture = Fixture::load();
+    for seed in 0..4 {
+        judge_boot(seed, &fixture).unwrap_or_else(|failure| panic!("{failure}"));
     }
 }
 
@@ -54,6 +71,7 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
         let again = judge_http(seed).unwrap_or_else(|failure| panic!("{failure}"));
         assert_eq!(first, again, "http seed {seed} replayed differently");
         http_digests.push(digest(first));
+        judge_keys(seed).unwrap_or_else(|failure| panic!("{failure}"));
     }
     http_digests.sort_unstable();
     http_digests.dedup();
@@ -95,7 +113,7 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
                     .find(|&&seed| judge(seed, &fixture).is_err())
                     .map(|seed| format!("seed {seed}"))
             })
-            .or_else(|| judge_crowd().err().map(|_| String::from("the crowd")));
+            .or_else(|| fixed(&fixture));
         arm(None);
         match caught {
             Some(seed) => println!("canary {}: caught by {seed}", canary.name),

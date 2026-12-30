@@ -12,6 +12,30 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "wasm-dead-gateway-kept",
+        sentence: "A gateway that stops answering keeps its connection, so every call waits on it until the page reloads.",
+    },
+    Canary {
+        name: "wasm-silence-hangs-up",
+        sentence: "A quiet gateway loses its connection before it is asked whether it still answers.",
+    },
+    Canary {
+        name: "wasm-tunnel-waits",
+        sentence: "A relay that never finishes its handshake keeps its channel, so its guard is never dialed again.",
+    },
+    Canary {
+        name: "wasm-corrupt-guards-block",
+        sentence: "Stored guards that don't decode stop every start until the site's data is cleared.",
+    },
+    Canary {
+        name: "wasm-trusts-part-archive",
+        sentence: "The gateway leaves relays out of its archive and the guards are chosen from the rest.",
+    },
+    Canary {
+        name: "wasm-keys-reuse-ids",
+        sentence: "A new isolation key takes the id of an older one once the key table fills and starts over.",
+    },
+    Canary {
         name: "gzip-asked-over-caller-coding",
         sentence: "A call that sets Accept-Encoding or Range still gets Accept-Encoding: gzip added.",
     },
@@ -166,6 +190,14 @@ pub const CANARIES: &[Canary] = &[
 ];
 
 pub const PEER_CANARIES: &[Canary] = &[
+    Canary {
+        name: "tls-cut-reads-as-end",
+        sentence: "A TLS response framed by the connection's end reads as whole when an exit cuts it before close_notify.",
+    },
+    Canary {
+        name: "tls-reuse-closed",
+        sentence: "A connection waits for another call after its server sent close_notify.",
+    },
     Canary {
         name: "wasm-memo-forgets",
         sentence: "Each handshake checks the server's chain, even when the same isolation key and origin checked it in the burst.",

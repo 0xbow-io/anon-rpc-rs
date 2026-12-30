@@ -16,6 +16,7 @@ use crate::gateway::{ExchangeError, Gateway, Reading, Response, Route};
 use crate::http::{FetchError, Request};
 use crate::metadata::{self, MetadataError};
 use crate::provider::Provider;
+use crate::pulse::Pulse;
 
 pub const ACTIONS_MAX: usize = anon_rpc_tor::client::OUTPUTS_MAX + 64;
 pub const METADATA_TIMEOUT_MS: u64 = 30_000;
@@ -78,6 +79,9 @@ pub enum Action {
     },
     Close {
         stream: StreamId,
+    },
+    HangUp {
+        gateway: u16,
     },
     Load {
         key: &'static str,
@@ -1094,10 +1098,15 @@ impl Driver {
             .next_stream
             .saturating_add(crate::client::STREAMS_PER_CLIENT_MAX);
         let orphans = core::mem::replace(&mut self.orphans, [None; crate::dirwrite::GROUPS]);
+        let request = self
+            .gateways
+            .get(usize::from(gateway))
+            .map(|gateway| gateway.request(Route::Metadata))
+            .unwrap_or_default();
         match Tor::start(
             directory,
             (kept, orphans),
-            gateway,
+            Pulse::new(gateway, request),
             self.provider,
             &mut self.drbg,
             clock,
@@ -1210,8 +1219,17 @@ pub fn load_directory(
         legacy: Legacy::Absent,
     };
     let orphans = [None; crate::dirwrite::GROUPS];
-    let mut tor = Tor::start(directory, (kept, orphans), 0, provider, &mut drbg, clock, 1)
-        .map_err(|error| format!("{error:?}"))?;
+    let pulse = Pulse::new(0, Vec::new());
+    let mut tor = Tor::start(
+        directory,
+        (kept, orphans),
+        pulse,
+        provider,
+        &mut drbg,
+        clock,
+        1,
+    )
+    .map_err(|error| format!("{error:?}"))?;
     let mut out = Vec::new();
     tor.bootstrap(&mut out);
     // Bound: each pass answers the loads the last one asked for; LOAD_ROUNDS_MAX pass at most.

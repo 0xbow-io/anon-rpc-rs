@@ -357,6 +357,10 @@ impl Exchange {
     pub(crate) fn into_idle(self) -> Option<Wire> {
         let idle = matches!(self.phase, Phase::Done) && self.reusable && self.plain_in.is_empty();
         let mut wire = (idle || sim_canary!("http-reuse-unended")).then_some(self.wire)?;
+        if matches!(&wire, Wire::Tls(tls) if tls.peer_closed()) && !sim_canary!("tls-reuse-closed")
+        {
+            return None;
+        }
         if let Wire::Tls(tls) = &mut wire
             && !sim_canary!("wasm-idle-keeps-buffers")
         {
@@ -455,7 +459,8 @@ impl Exchange {
         let error = match (phase, kind) {
             (Phase::Done, _) => return,
             (Phase::Body(reader), None) => match reader.close() {
-                Ok(_) => return self.done(false, out),
+                Ok(_) if self.wire_ended() => return self.done(false, out),
+                Ok(_) => FetchError::Body(BodyError::Truncated),
                 Err(_) if sim_canary!("http-truncated-ok") => return out.push(Step::Done),
                 Err(error) => FetchError::Body(error),
             },
@@ -464,6 +469,13 @@ impl Exchange {
             (_, None) => FetchError::ClosedEarly,
         };
         out.push(Step::Failed(error));
+    }
+
+    fn wire_ended(&self) -> bool {
+        match &self.wire {
+            Wire::Plain | Wire::Unbuilt(_) => true,
+            Wire::Tls(tls) => tls.peer_closed() || sim_canary!("tls-cut-reads-as-end"),
+        }
     }
 
     pub(crate) fn fail(&mut self, error: FetchError, out: &mut Vec<Step>) {

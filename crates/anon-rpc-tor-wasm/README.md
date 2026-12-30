@@ -27,11 +27,13 @@ carry bytes, not to vouch for them.
 | `route`     | Puts each call on a shared HTTP/2 connection, an idle connection or a stream of its own.       |
 | `http`      | One HTTP/1.1 exchange on a Tor stream, over TLS for `https`, with `http1` and `tls-client`.    |
 | `mux`       | One HTTP/2 connection over TLS that carries many calls, with `http2`.                          |
+| `keys`      | Gives each isolation key its number in the client.                                             |
 | `known`     | The certificate chains already checked, one per isolation key and origin.                      |
 | `coding`    | Decodes a gzip body as its reader makes room, and counts the encoded bytes it took.            |
 | `roots`     | The Mozilla roots the TLS client trusts, a table built into the module from tls-stream's.      |
 | `provider`  | The TLS provider: entropy from the host, or a fixed fill in the simulator.                     |
-| `wake`      | The one wake time the module asks for: the earlier of the client's and a handshake's limit.    |
+| `pulse`     | The check that the gateway still answers, and the hang-up when it doesn't.                     |
+| `wake`      | The one wake time the module asks for: the earliest of the client's and the module's limits.   |
 | `codec`     | Encodes the driver's actions for the worker.                                                   |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
 | `sim`       | The simulated host and the simulated HTTP server, driven from a seed.                          |
@@ -40,9 +42,9 @@ carry bytes, not to vouch for them.
 
 The driver is the only state the module keeps. The worker hands it each
 event with the time it happened and carries out each action it yields.
-An action opens a KPS stream to a gateway, writes, closes, loads, stores
-or removes a key, sets a wake time, logs a line, signals ready or failed, or answers
-a call. Clock, entropy, streams and storage cross that one seam, so the
+An action opens a KPS stream to a gateway or hangs up on it, writes,
+closes, loads, stores or removes a key, sets a wake time, logs a line,
+signals ready or failed, or answers a call. Clock, entropy, streams and storage cross that one seam, so the
 simulator replaces the browser with no change to the driver.
 
 1. Load the stored directory (below) and an older version's
@@ -213,9 +215,41 @@ Each Tor channel is a KPS stream to the gateway that served the directory,
 on the worker's one KPS connection to that gateway.
 The driver writes `CONNECT <relay ip:port>`, reads the response head with
 the same parser, and hands the client `Connected` on a 200 and
-`ConnectFailed` on anything else. Bytes then pass through unchanged. The
-client's guard and circuit-timeout state goes to worker storage, and its
-spans go to the worker log under their component's name.
+`ConnectFailed` on anything else. Bytes then pass through unchanged. A
+channel whose handshake hasn't ended `TUNNEL_STALL_MS` (10 s) after the
+client asked for it is closed, as Arti closes one it reaches through a
+transport, so a relay or a gateway that goes silent costs one attempt and
+the client dials that guard again later. The client's guard and
+circuit-timeout state goes to worker storage, and its spans go to the
+worker log under their component's name. Stored guards that don't decode
+count as none: the worker logs a warning, and the client chooses new
+guards and writes them over the old ones. A read that fails still fails
+the start, so a passing storage error never costs a user their guards.
+
+A gateway that restarts with the same key can leave the browser's
+connection up in name only: Firefox reports it connected, and every tunnel
+on it stays silent. So while a call or the start waits and nothing arrives
+for `SILENCE_MS_MAX` (5 s) after a write, the driver asks that gateway for
+`/metadata.json` on the same connection. Any byte from the gateway settles
+the question. Without one in `ANSWER_MS_MAX` (10 s), the host closes the
+connection and the next tunnel dials a new one. The request goes only to
+the gateway, which already sees the tunnels.
+
+One gateway chooses what the archive holds, so the archive must carry
+enough microdescriptors for `ARCHIVE_PATHS_PCT` (95) percent of paths
+before the client uses it. Arti asks for the consensus's
+`min_paths_for_circs_pct`, 60 by default, of microdescriptors that come
+from caches it chose. At 60, a gateway could leave out relays it doesn't
+run and raise its own share of the guards a new user keeps for months.
+Below 95, the client fetches the missing microdescriptors from directory
+caches first and chooses no guard until it has them. A stored directory
+has passed that check, so it needs only Arti's share. The gateway can
+still serve a consensus up to three days past its valid-until time, the
+age Arti accepts.
+
+A gateway sees the user's address and the relays that the client dials.
+The client keeps its guards across networks, so a gateway can recognize
+one user on several networks by them.
 
 The client takes its randomness from the seed the worker draws once from
 `crypto.getRandomValues`. The link handshakes and the HTTPS exchanges
@@ -327,7 +361,10 @@ that carries gzip.
 
 An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
 calls under different keys never share a circuit. Calls without a key
-share one further key. A call that fails carries `code`. A call whose
+share one further key. The module remembers `ISOLATION_KEYS_MAX` (4,096)
+keys. The next new key clears them, and every key then starts on a fresh
+circuit, as in the native worker. No key ever takes a number that another
+key had. A call that fails carries `code`. A call whose
 exit refused its stream before `CONNECTED` and before the request was
 written carries `torKind` with the client's error kind. A stream lost
 after that carries no `torKind`, because the destination might have the
@@ -374,7 +411,11 @@ and output buffers (`Client::release_buffers`), as an idle native
 connection does, and takes them again for the next request.
 
 A TLS session offers TLS 1.3 and TLS 1.2 in one ClientHello, with
-`secp256r1` among its groups, as a native `https` call does. The TLS 1.2
+`secp256r1` among its groups. The order of its suites and groups and its
+key shares differ from a native `https` call's, so a server can tell the
+two apart. An `https` body that only the end of the connection frames is
+whole when the server sent `close_notify`. Without it, the exit might
+have cut the body, so the call fails, as a native one does. The TLS 1.2
 part is `Client::with_tls12`'s: ECDHE, AEAD suites and the extended
 master secret. An idle TLS 1.2 connection holds more memory than a TLS
 1.3 one, so the simulator gives each its own bound.
@@ -446,6 +487,8 @@ adds these:
   shorter than its `Content-Length` counts as cut short in transit. The
   archive's response must carry `X-Decompressed-Content-Length`.
 - The archive holds stored zip entries only.
+- The archive must carry microdescriptors for 95% of paths, where Arti
+  asks for the consensus's share, 60% by default ("The client" above).
 
 The parsers below list every input they refuse.
 
@@ -499,6 +542,18 @@ checks that each loaded chain links, counts and measures as its headers
 say. It also writes a valid chain, cuts it or forges one link, and checks
 that the load stops at the first broken segment. The `fuzz` feature
 lowers `MD_TEXT_LEN_MAX` to 1 KiB, so its inputs reach the length bound.
+
+The boot seeds put the driver behind a hostile gateway: one that answers
+no `CONNECT` or goes silent after it, where every tunnel must close at its
+limit, a guard must be dialed again and the connection must stay, because
+the gateway still answers; one that stops answering with a call waiting,
+where the driver must hang up and dial again; stored guards of random bytes,
+where the start must succeed on one archive; and an archive that leaves
+out some guards' microdescriptors, where the client must choose no guard.
+The key seeds send three times `ISOLATION_KEYS_MAX` calls and check that
+no two keys ever share a number. Each burst seed also reads a body framed
+by the end of the connection, with and without `close_notify`, from the
+rustls peer.
 
 Once the client is usable, each seed sends a wave of `WAVE_CALLS` (420)
 calls at once, and none may be refused as busy. The seed test replays

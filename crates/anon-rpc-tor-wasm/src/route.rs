@@ -188,6 +188,10 @@ impl Router {
         self.orders.pop_front()
     }
 
+    pub(crate) fn is_idle(&self) -> bool {
+        self.calls.is_empty()
+    }
+
     pub(crate) fn is_full(&self, call: CallId) -> bool {
         self.calls.len() >= CALLS_MAX || self.calls.contains_key(&call)
     }
