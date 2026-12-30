@@ -22,6 +22,9 @@ pub const MANIFESTS: &[&str] = &[
     "packages/node/npm/linux-arm64-gnu/package.json",
     "packages/node/npm/win32-x64-msvc/package.json",
     "packages/react-native/package.json",
+    "packages/react-native/bun.lock",
+    "packages/react-native/example/bun.lock",
+    "packages/react-native/example-legacy/bun.lock",
     "packages/swift/AnonRpc.podspec",
 ];
 
@@ -264,6 +267,24 @@ fn version_len(s: &[u8]) -> Option<usize> {
     ends(end).then_some(end)
 }
 
+fn exact_dependencies_synced(line: &str, version: &str) -> Option<String> {
+    let mut synced = None;
+    for name in NPM_PACKAGES.iter().chain(PLATFORM_PACKAGES) {
+        let key = format!("\"{name}\": \"");
+        let current = synced.as_deref().unwrap_or(line);
+        let Some((before, rest)) = current.split_once(&key) else {
+            continue;
+        };
+        let Some((spec, after)) = rest.split_once('"') else {
+            continue;
+        };
+        if spec.starts_with(|c: char| c.is_ascii_digit()) {
+            synced = Some(format!("{before}{key}{version}\"{after}"));
+        }
+    }
+    synced
+}
+
 fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> {
     let mut out = String::with_capacity(contents.len());
     let mut names_package = false;
@@ -279,21 +300,15 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
                 .iter()
                 .chain(PLATFORM_PACKAGES)
                 .any(|name| trimmed.starts_with(&format!("\"name\": \"{name}\"")));
-            let dependency = NPM_PACKAGES.iter().chain(PLATFORM_PACKAGES).find(|name| {
-                trimmed
-                    .strip_prefix(&format!("\"{name}\": \""))
-                    .is_some_and(|spec| spec.starts_with(|c: char| c.is_ascii_digit()))
-            });
             let comma = if trimmed.trim_end().ends_with(',') {
                 ","
             } else {
                 ""
             };
-            match dependency {
-                Some(name) => Some(format!("{indent}\"{name}\": \"{version}\"{comma}{ending}")),
-                None => {
-                    follows.then(|| format!("{indent}\"version\": \"{version}\"{comma}{ending}"))
-                }
+            if follows {
+                Some(format!("{indent}\"version\": \"{version}\"{comma}{ending}"))
+            } else {
+                exact_dependencies_synced(line, version)
             }
         } else if path.ends_with("pubspec.lock") {
             if indent == "  " {
