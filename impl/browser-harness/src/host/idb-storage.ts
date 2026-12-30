@@ -5,7 +5,8 @@
 // operation crosses the capability port to here. Persistent via IndexedDB on
 // the host origin, with records keyed [specifierAddress, storageKey] so each
 // worker is confined to its own namespace (§11). Falls back to an in-memory
-// backend where IndexedDB is unavailable (e.g. non-browser tests).
+// backend where IndexedDB is unavailable or will not open (e.g. non-browser
+// tests, or blocked site data).
 
 export interface StorageBackend {
   get(address: string, key: string): Promise<Uint8Array | undefined>;
@@ -27,7 +28,9 @@ export function openStorageBackend(): Promise<StorageBackend> {
   if (typeof indexedDB === "undefined") {
     return Promise.resolve(new MemoryBackend());
   }
-  return IdbBackend.open();
+  // A page may be refused its database, as when site data is blocked. The
+  // worker then keeps its state for this page only.
+  return IdbBackend.open().catch(() => new MemoryBackend());
 }
 
 /**

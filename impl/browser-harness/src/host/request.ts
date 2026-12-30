@@ -7,7 +7,7 @@
 // extension harness imports this module as `./request`.
 
 import type { AnonFetchResponse, AnonRequestInit, HeaderList, PlainValue } from "../spec-types.js";
-import { MODELED_INIT_KEYS, copyForwardedEntries } from "@0xbow/anon-rpc-rs-harness-core";
+import { MODELED_INIT_KEYS, RpcError, copyForwardedEntries } from "@0xbow/anon-rpc-rs-harness-core";
 
 export { markWorkerFailure } from "./replacing/calls.js";
 
@@ -38,7 +38,30 @@ export type NormalizedRequest = {
  * the host made. A forwarded entry that is not plain throws a TypeError.
  */
 export function initNow(init: RequestInit): RequestInit {
-  return { ...copyForwardedEntries(init), ...modeled(init) };
+  return { ...forwardedOf(init), ...modeled(init) };
+}
+
+/**
+ * `init`'s forwarded entries. Anon options that are not §9.3's type fail the
+ * call here, before it is sent: a worker that refuses them would have the
+ * refusal counted against its route. Which strings are keys is the worker's
+ * to say.
+ */
+function forwardedOf(init: RequestInit): ReturnType<typeof copyForwardedEntries> {
+  const forwarded = copyForwardedEntries(init);
+  const options = forwarded?.anonOptions;
+  if (options === undefined) return forwarded;
+  if (typeof options !== "object" || options === null || Object.getPrototypeOf(options) !== Object.prototype) {
+    throw refused("anonOptions must be an object");
+  }
+  const key = (options as { isolationKey?: unknown }).isolationKey;
+  if (key === undefined) return forwarded;
+  if (typeof key !== "string") throw refused("anonOptions.isolationKey must be a string");
+  return forwarded;
+}
+
+function refused(message: string): RpcError {
+  return new RpcError({ name: "RpcError", message, code: "unsupported" });
 }
 
 /** The members of `init` that §9.1 models, each read once. */
@@ -55,7 +78,7 @@ export async function normalizeRequest(input: RequestInfo | URL, init?: RequestI
   // Before any await: §9.1 copies forwarded values when fetch is called, so a
   // host mutating them afterwards cannot change the call. Each member is read
   // once: a getter must give the worker what the Request was built from.
-  const forwarded = init && copyForwardedEntries(init);
+  const forwarded = init && forwardedOf(init);
   const opts = init && modeled(init);
   const stream = opts?.body instanceof ReadableStream ? (opts.body as ReadableStream<Uint8Array>) : undefined;
   if (stream?.locked) throw new TypeError("the body stream is locked");

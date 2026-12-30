@@ -47,6 +47,11 @@ export type TorInit = {
   gateways: string[];
   /** Reads the Tor worker's specifier contract on mainnet, as `preExisting.rpcProvider`. */
   rpcProvider: RpcProvider;
+  /**
+   * The hash of a bundle you have reviewed. The worker runs no other: it
+   * fails with a WorkerHashMismatchError if the specifier pins another.
+   */
+  expectedWorkerHash?: string;
   iframeUrl?: string;
 };
 
@@ -109,8 +114,8 @@ export class AnonRpcWorker {
    * A worker running the Tor client compiled to WebAssembly, whose
    * traffic leaves through `gateways`.
    */
-  static tor({ gateways, rpcProvider, iframeUrl }: TorInit): AnonRpcWorker {
-    return new AnonRpcWorker(knownWorkerInit("tor", { rpcProvider, config: { gateways }, iframeUrl }));
+  static tor({ gateways, ...options }: TorInit): AnonRpcWorker {
+    return new AnonRpcWorker(knownWorkerInit("tor", { ...options, config: { gateways } }));
   }
 
   constructor(init: WorkerInit) {

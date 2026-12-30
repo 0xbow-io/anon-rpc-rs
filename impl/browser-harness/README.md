@@ -94,12 +94,14 @@ const worker = AnonRpcWorker.tor({
   // "<ip>:<port>:<certhash>". There is no default gateway.
   gateways: ["152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"],
   rpcProvider,
+  // The hash of a bundle you have reviewed; the worker runs no other.
+  expectedWorkerHash: "0x…",
   // iframeUrl: optional, as for the constructor.
 });
 ```
 
 `AnonRpcWorker.tor` is shorthand for
-`new AnonRpcWorker(knownWorkerInit("tor", { rpcProvider, config: { gateways }, iframeUrl }))`,
+`new AnonRpcWorker(knownWorkerInit("tor", { rpcProvider, config: { gateways }, expectedWorkerHash, iframeUrl }))`,
 so it also checks that `rpcProvider` answers for mainnet (see
 [The specifier's chain](#the-specifiers-chain)). The gateway in the example is
 a demonstration relay with limited capacity; for production traffic, run a
@@ -109,14 +111,8 @@ constructor runs the same Tor client natively, and it needs no gateway.
 
 A single key held by 0xbow owns the specifier, so its holder can change the
 bundle that `AnonRpcWorker.tor` runs. To run only a bundle you have reviewed,
-pass its hash with `knownWorkerInit`:
-
-```ts
-const reviewed = new AnonRpcWorker({
-  ...knownWorkerInit("tor", { rpcProvider, config: { gateways } }),
-  expectedWorkerHash,
-});
-```
+set `expectedWorkerHash`. The worker then fails with a
+`WorkerHashMismatchError` when the specifier pins another bundle.
 
 ### Nym, Nox, and the other published workers
 

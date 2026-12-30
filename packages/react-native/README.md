@@ -166,7 +166,7 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 
 On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. The entry's `ReplacingWorker` and `WorkerPool` run the harness's workers and start each one as `start` says. On web, the package differs from iOS and Android in the following ways:
 
-- `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the browser Tor worker, whose traffic leaves through the KPS `gateways`. `gateways` is required, and a `tor` start takes the same object.
+- `AnonRpcWorker.tor({ gateways, rpcProvider, expectedWorkerHash, iframeUrl })` runs the browser Tor worker, whose traffic leaves through the KPS `gateways`. `gateways` is required, `expectedWorkerHash` pins the bundle, and a `tor` start takes the same object.
 - `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` runs the worker bundle that a specifier address names, and a `{ specifier: workerInit }` start takes the same object.
 - The harness's `AnonRpcWorker` has no `direct()`, and a `bundle` or `direct` start fails with `unsupported`.
 - `iframeUrl` is honored.

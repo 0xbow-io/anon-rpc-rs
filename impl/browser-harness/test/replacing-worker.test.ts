@@ -674,6 +674,19 @@ test("worker-defined fields reach the worker through a replacing worker and a po
   p.close();
 });
 
+test("a call whose anon options are not of their type fails before it is sent and counts for nothing", async () => {
+  const { replacing, workers, text } = harness([ok]);
+  await replacing.ready();
+  const bad = [null, "account", ["a"], { isolationKey: 42 }, { isolationKey: null }];
+  for (const anonOptions of bad) {
+    const call = replacing.fetch("https://a.example/", { anonOptions } as unknown as RequestInit);
+    await assert.rejects(call, { code: "unsupported" }, JSON.stringify(anonOptions));
+  }
+  assert.equal(await text("https://a.example/"), "worker 0");
+  assert.deepEqual([workers.length, workers[0].calls], [1, 1]);
+  replacing.close();
+});
+
 test("a replacing worker and a pool group take init as it is when called, not when their worker is ready", async () => {
   const late = new FakeWorker(0, ok, false);
   const replacing = new ReplacingWorker<FakeWorker>({ start: () => late });

@@ -41,6 +41,23 @@ test("AnonRpcWorker.tor refuses a bootstrap provider on another chain", async ()
   worker.close();
 });
 
+test("AnonRpcWorker.tor runs no bundle but the one the host expects", async () => {
+  const pinned = `0x${"ab".repeat(32)}`;
+  const expected = `0x${"cd".repeat(32)}`;
+  const reads: string[] = [];
+  const rpcProvider: RpcProvider = {
+    async request({ method, params }) {
+      if (method === "eth_chainId") return "0x1";
+      const { data } = (params as [{ data: string }])[0];
+      reads.push(data);
+      return data === "0x3898587d" ? pinned : `0x${"20".padStart(64, "0")}${"0".repeat(64)}`;
+    },
+  };
+  const worker = AnonRpcWorker.tor({ gateways: ["192.0.2.1:443:uEiB"], rpcProvider, expectedWorkerHash: expected });
+  await assert.rejects(worker.ready, { name: "WorkerHashMismatchError" });
+  worker.close();
+});
+
 test("AnonRpcWorker.tor has no default gateway", () => {
   const rpcProvider: RpcProvider = { request: async () => "0x1" };
   assert.throws(() => AnonRpcWorker.tor({ gateways: [], rpcProvider }), /needs config.gateways/);

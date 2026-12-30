@@ -93,6 +93,8 @@ export type KnownWorkerOptions = {
   rpcProvider: RpcProvider;
   /** The worker's own config (§7.1, a §9.4 plain value), including any key it requires. */
   config?: PlainValue;
+  /** The bundle hash to require (§5): the worker fails with a WorkerHashMismatchError if the specifier pins another. */
+  expectedWorkerHash?: string;
   iframeUrl?: string;
 };
 
@@ -113,6 +115,7 @@ export function knownWorkerInit(id: KnownWorkerId, opts: KnownWorkerOptions): Wo
     address: w.specifier,
     specifierChainId: w.specifierChainId,
     ...(opts.config === undefined ? {} : { config: opts.config }),
+    ...(opts.expectedWorkerHash === undefined ? {} : { expectedWorkerHash: opts.expectedWorkerHash }),
     ...(opts.iframeUrl === undefined ? {} : { iframeUrl: opts.iframeUrl }),
     preExisting: { rpcProvider: opts.rpcProvider },
   };
