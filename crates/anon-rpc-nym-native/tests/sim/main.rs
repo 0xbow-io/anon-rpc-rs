@@ -15,6 +15,7 @@ use anon_rpc_nym::kind::Kind;
 use anon_rpc_nym::mix::Cover;
 use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::route::Topology;
+use anon_rpc_nym_native::STREAMS_MAX;
 use anon_rpc_nym_native::sim::{CANARIES, arm};
 use anon_rpc_nym_native::{Config, Directory, Dirs, Failure, Fetched, Nym};
 use anon_rpc_nym_sim::exit::Manner;
@@ -84,6 +85,10 @@ async fn fetch(nym: &Nym, seed: u32, len: u32) -> Result<(), String> {
 
 async fn fetch_from(nym: &Nym, server: &str, seed: u32, len: u32) -> Result<(), String> {
     let mut stream = nym.connect(server, 443).await.map_err(wrong)?;
+    exchange(&mut stream, seed, len).await
+}
+
+async fn exchange(stream: &mut impl ByteStream, seed: u32, len: u32) -> Result<(), String> {
     let request = serve_request(len, 0, seed, 0);
     let mut rest = &request[..];
     while !rest.is_empty() {
@@ -240,6 +245,52 @@ fn limits_clients(case: Case) -> BoxFuture<Result<(), String>> {
     })
 }
 
+async fn rested(nym: &Nym) -> Result<impl ByteStream, String> {
+    let mut stream = nym.connect(SERVER, 443).await.map_err(wrong)?;
+    check(stream.rest(), "a quiet stream cannot rest")?;
+    Ok(stream)
+}
+
+fn rests_kept_streams(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        let mut first = rested(&case.nym).await?;
+        let second = rested(&case.nym.isolated()).await?;
+        let begun = case.net.now_ms();
+        exchange(&mut first, 8, 4_000).await?;
+        fetch(&case.nym.isolated(), 9, 4_000).await?;
+        let waited = (case.net.now_ms() - begun) / 1_000;
+        check(
+            waited < 25,
+            format!("a resting client held its place for {waited} s"),
+        )?;
+        let ended = poll_fn(|cx| Poll::Ready(first.poll_read(cx, &mut [0; 1]).is_ready())).await;
+        check(!ended, "a client that woke was closed")?;
+        check(first.rest(), "a stream cannot rest twice")?;
+        sleep(&case.net, 100).await;
+        let open = case.host.lock().expect("the host").open_sessions();
+        check(
+            open == 0,
+            "a client with only resting streams keeps sending cover",
+        )?;
+        drop((first, second));
+        fetch(&case.nym, 11, 4_000).await
+    })
+}
+
+fn makes_room_for_streams(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        let mut kept = Vec::new();
+        for _ in 0..STREAMS_MAX {
+            kept.push(rested(&case.nym).await?);
+        }
+        fetch(&case.nym, 12, 4_000).await?;
+        let last = kept.last_mut().ok_or("no stream")?;
+        exchange(last, 13, 4_000)
+            .await
+            .map_err(|error| format!("the stream used last was closed: {error}"))
+    })
+}
+
 fn lookups(case: &Case) -> (u32, u32) {
     let host = case.host.lock().expect("the host");
     let exits = host.mixnet.exits.iter();
@@ -377,6 +428,22 @@ const SCENARIOS: &[Scenario] = &[
         run: limits_clients,
     },
     Scenario {
+        name: "kept streams",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Reduced,
+        run: rests_kept_streams,
+    },
+    Scenario {
+        name: "full of kept streams",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Reduced,
+        run: makes_room_for_streams,
+    },
+    Scenario {
         name: "names",
         exits: HONEST,
         down: &[],
@@ -456,6 +523,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("lookup-from-anyone", "answers from a stranger"),
     ("lookup-never-retried", "first lookup lost"),
     ("probe-ignores-host", "names"),
+    ("resting-stream-stays-busy", "kept streams"),
 ];
 
 fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(), String>, u64) {

@@ -190,4 +190,11 @@ impl ByteStream for NoxStream {
     fn answered(&self) -> Option<bool> {
         Some(self.connected)
     }
+
+    fn rest(&mut self) -> bool {
+        let mut rest = Some(Command::Rest { stream: self.id });
+        self.pending.is_none()
+            && matches!(self.mailbox.try_send(&mut rest), Poll::Ready(Ok(())))
+            && rest.is_none()
+    }
 }

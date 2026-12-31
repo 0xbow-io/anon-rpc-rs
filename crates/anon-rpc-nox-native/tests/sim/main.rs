@@ -9,6 +9,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
+use anon_rpc_nox::client::TUNNELS_MAX;
 use anon_rpc_nox::client::{Purpose, Request};
 use anon_rpc_nox::directory::Directory;
 use anon_rpc_nox::kind::{Error, Kind};
@@ -17,7 +18,7 @@ use anon_rpc_nox::sim::DRIVER_CANARIES;
 use anon_rpc_nox::topology::LAYER_EXIT;
 use anon_rpc_nox_native::sim::{CANARIES, arm, polls};
 use anon_rpc_nox_native::{
-    Config, Delivered, Dirs, Failure, Nox, REFRESH_RETRY_MS, REFRESH_S, Transport,
+    Config, Delivered, Dirs, Failure, Nox, REFRESH_RETRY_MS, REFRESH_S, REST_MS_MAX, Transport,
 };
 use anon_rpc_nox_sim::directory::{Case as DirectoryCase, NOW_S, fetch_at};
 use anon_rpc_nox_sim::members::{member, members, rekey};
@@ -375,6 +376,61 @@ async fn client_limit(case: Case) -> Result<(), String> {
     exchange(&case, &second, b"second").await.map(drop)
 }
 
+async fn waits_for_a_tunnel(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let mut open = Vec::new();
+    for at in 0..TUNNELS_MAX {
+        let stream = exchange(&case, &nox, &at.to_be_bytes()).await;
+        open.push(stream.map_err(|error| format!("tunnel {at}: {error}"))?);
+    }
+    let waiting = spawned(&case.net, nox.connect(TARGET, 443));
+    case.sleep(2_000).await;
+    open.pop();
+    match within(&case.net, EXCHANGE_MS, waiting).await {
+        Some(Ok(stream)) => greet(&case, stream).await?,
+        Some(Err(_)) | None => return Err("an open past the tunnel limit hangs".to_owned()),
+    }
+    let kept = open.first_mut().ok_or("no stream")?;
+    check(kept.rest(), "a quiet stream cannot rest")?;
+    open.push(exchange(&case, &nox, b"one more").await?);
+    open.push(exchange(&case, &nox, b"another").await?);
+    let busy = open.get_mut(1).ok_or("no stream")?;
+    within(&case.net, EXCHANGE_MS, frames(&mut **busy, b"busy", 1))
+        .await
+        .unwrap_or(Err("a busy stream stalls".to_owned()))
+        .map_err(|error| format!("a busy stream broke: {error}"))
+}
+
+async fn rests_kept_streams(case: Case) -> Result<(), String> {
+    let config = Config {
+        clients_max: 1,
+        client_wait_ms: 3_000,
+        ..Config::default()
+    };
+    let nox = (case.start)(config);
+    let mut kept = exchange(&case, &nox, b"kept").await?;
+    check(kept.rest(), "a quiet stream cannot rest")?;
+    case.sleep(1_000).await;
+    within(&case.net, EXCHANGE_MS, frames(&mut *kept, b"woken", 1))
+        .await
+        .unwrap_or(Err("a woken stream stalls".to_owned()))?;
+    check(kept.rest(), "a stream cannot rest twice")?;
+    let mut other = exchange(&case, &nox.isolated(), b"other key").await?;
+    case.sleep(5_000).await;
+    check(
+        case.sessions() == 1,
+        "a client closed for another key leaves its tunnel open at the exit",
+    )?;
+    check(other.rest(), "a quiet stream cannot rest")?;
+    case.sleep(REST_MS_MAX + 5_000).await;
+    check(
+        case.sessions() == 0,
+        "a stream nobody took back keeps its tunnel open",
+    )?;
+    drop((kept, other));
+    Ok(())
+}
+
 async fn finish(stream: &mut dyn ByteStream) -> Result<(), String> {
     poll_fn(|cx| stream.poll_close(cx))
         .await
@@ -624,6 +680,8 @@ const SCENARIOS: &[Scenario] = &[
     scenario!("entries down", entries_down),
     scenario!("avoided exits", avoided_exits),
     scenario!("client limit", client_limit),
+    scenario!("tunnel limit", waits_for_a_tunnel),
+    scenario!("kept streams", rests_kept_streams),
     scenario!("quiet tunnels", quiet_tunnels),
     scenario!("recover during boot", recover_during_boot),
     scenario!("stuck directory", stuck_directory),
@@ -638,6 +696,10 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("closed-client-lingers", "serves then closes"),
     ("avoided-exits-lost", "avoided exits"),
     ("busy-client-evicted", "client limit"),
+    ("every-claim-waits-long", "tunnel limit"),
+    ("full-client-refuses-opens", "tunnel limit"),
+    ("resting-stream-stays-busy", "kept streams"),
+    ("resting-stream-lives-on", "kept streams"),
     ("unreachable-reads-as-limit", "entries down"),
     ("tunnel-wakes-when-quiet", "quiet tunnels"),
     ("tunnel-counts-asks-as-losses", "quiet tunnels"),

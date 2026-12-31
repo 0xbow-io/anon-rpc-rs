@@ -35,6 +35,7 @@ struct Stream {
     stage: Stage,
     finishing: bool,
     refused: Option<Kind>,
+    rested_ms: Option<u64>,
 }
 
 #[derive(Default)]
@@ -128,7 +129,18 @@ impl Stream {
 
 impl Streams {
     pub(super) fn is_serving(&self) -> bool {
-        !self.open.is_empty()
+        self.open.values().any(|stream| stream.rested_ms.is_none())
+    }
+
+    fn end_longest_resting(&mut self, stack: &mut Stack) {
+        let resting = self.open.iter();
+        let resting = resting.filter_map(|(key, stream)| Some((stream.rested_ms?, *key)));
+        if let Some((_, key)) = resting.min()
+            && let Some(stream) = self.open.remove(&key)
+        {
+            let _ = stream.inbound.try_send(&mut Some(Chunk::End(None)));
+            let _ = stack.reset(stream.id);
+        }
     }
 
     pub(super) fn end_all(&mut self, kind: Option<Kind>) {
@@ -155,6 +167,9 @@ impl Actor {
             return Err(Failure::nym(Kind::ExitUnavailable, detail));
         };
         if self.streams.open.len() >= STREAMS_MAX {
+            self.streams.end_longest_resting(stack);
+        }
+        if self.streams.open.len() >= STREAMS_MAX {
             return Err(Failure::Full("open streams"));
         }
         let id = stack.connect(remote, now(&*self.net).nanos).map_err(|_| {
@@ -178,6 +193,7 @@ impl Actor {
             stage: Stage::Dialing,
             finishing: false,
             refused: None,
+            rested_ms: None,
         };
         self.streams.open.insert(key, stream);
         let ends = Ends {
@@ -201,6 +217,14 @@ impl Actor {
                 FromStream::Write { stream, bytes } => {
                     if let Some(stream) = self.streams.open.get_mut(&stream) {
                         stream.unsent.extend_from_slice(&bytes);
+                        stream.rested_ms = None;
+                    }
+                }
+                FromStream::Rest { stream } => {
+                    if let Some(stream) = self.streams.open.get_mut(&stream)
+                        && !sim_canary!("resting-stream-stays-busy")
+                    {
+                        stream.rested_ms = Some(self.net.now_ms());
                     }
                 }
                 FromStream::Shutdown { stream } => {

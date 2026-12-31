@@ -38,6 +38,13 @@ pub(crate) enum Transport {
 }
 
 impl Transport {
+    fn rest(&mut self) -> bool {
+        match self {
+            Transport::Plain(stream) => stream.rest(),
+            Transport::Tls(stream) => stream.rest(),
+        }
+    }
+
     fn poll_read(&mut self, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<Result<usize, NetError>> {
         match self {
             Transport::Plain(stream) => stream.poll_read(cx, buf),
@@ -198,6 +205,7 @@ impl Conn {
         }
         let mut probe = [0_u8; 1];
         matches!(self.transport.poll_read(&mut cx, &mut probe), Poll::Pending)
+            && (sim_canary!("shelf-hides-idle-connections") || self.transport.rest())
     }
 
     pub(crate) fn is_open(&mut self) -> bool {

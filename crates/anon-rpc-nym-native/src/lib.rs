@@ -45,6 +45,7 @@ mod tunnel;
 
 pub use anon_rpc_nym::kind::Kind;
 pub use anon_rpc_nym::mix::Cover;
+pub use bounds::STREAMS_MAX;
 pub use config::{Config, Dirs};
 pub use event::Event;
 pub use failure::Failure;

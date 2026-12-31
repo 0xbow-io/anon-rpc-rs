@@ -18,6 +18,7 @@ pub(crate) enum Chunk {
 pub(crate) enum FromStream {
     Write { stream: StreamKey, bytes: Vec<u8> },
     Shutdown { stream: StreamKey },
+    Rest { stream: StreamKey },
 }
 
 pub(crate) struct Ends {
@@ -201,5 +202,12 @@ impl ByteStream for NymStream {
 
     fn answered(&self) -> Option<bool> {
         Some(self.connected)
+    }
+
+    fn rest(&mut self) -> bool {
+        let mut rest = Some(FromStream::Rest { stream: self.key });
+        self.pending.is_none()
+            && matches!(self.ends.mailbox.try_send(&mut rest), Poll::Ready(Ok(())))
+            && rest.is_none()
     }
 }

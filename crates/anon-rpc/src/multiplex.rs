@@ -252,7 +252,7 @@ fn home(mut task: Box<Task>, ended: bool) {
         drop(net.spawn(Box::pin(task.close())));
         return;
     }
-    if task.take_queued() && task.can_park() {
+    if task.take_queued() && task.can_park() && task.rest_stream() {
         task.rest();
         let shelf = Arc::clone(&task.shelf);
         match shelf.park(task) {
@@ -399,6 +399,10 @@ impl Task {
             opens,
             id: self.id(),
         }
+    }
+
+    fn rest_stream(&mut self) -> bool {
+        sim_canary!("shelf-hides-idle-connections") || self.tls.rest()
     }
 
     fn rest(&mut self) {

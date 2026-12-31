@@ -22,6 +22,8 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `Net::poll_heavy` and `HEAVY_STEPS_PER_TURN_MAX`: a task asks for one of a turn's heavy steps before a long poll, so one loop turn runs a bounded amount of CPU-heavy work. `World::set_heavy_deferrals`, `World::heavy_deferrals` and the `heavy-step-never-resumes` canary.
 - `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
+- `ByteStream::rest`: the caller keeps the stream with no call on it until its next write. The default does nothing.
+
 ### Changed
 
 - `Net::load` and `Net::store` take the directory, and `RuntimeConfig` no longer has a `storage_dir`, so clients with different directories share one loop.

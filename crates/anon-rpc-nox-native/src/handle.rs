@@ -33,6 +33,9 @@ pub(crate) enum Command {
     Shutdown {
         stream: u64,
     },
+    Rest {
+        stream: u64,
+    },
     Recover(oneshot::Sender<Option<Vec<String>>>),
     BootWaiting(oneshot::Sender<Option<Failure>>),
     Close(oneshot::Sender<()>),

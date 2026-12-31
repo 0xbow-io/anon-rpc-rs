@@ -41,6 +41,10 @@ impl ByteStream for Watched {
     fn answered(&self) -> Option<bool> {
         self.inner.answered()
     }
+
+    fn rest(&mut self) -> bool {
+        self.inner.rest()
+    }
 }
 
 pub(crate) fn watched(

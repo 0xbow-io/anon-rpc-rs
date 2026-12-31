@@ -61,6 +61,10 @@ pub trait ByteStream: Send + Unpin + 'static {
     fn answered(&self) -> Option<bool> {
         None
     }
+
+    fn rest(&mut self) -> bool {
+        true
+    }
 }
 
 impl ByteStream for Box<dyn ByteStream> {
@@ -78,6 +82,10 @@ impl ByteStream for Box<dyn ByteStream> {
 
     fn answered(&self) -> Option<bool> {
         (**self).answered()
+    }
+
+    fn rest(&mut self) -> bool {
+        (**self).rest()
     }
 }
 

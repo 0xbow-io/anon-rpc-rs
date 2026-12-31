@@ -44,7 +44,7 @@ mod transport;
 pub use anon_rpc_nox::kind::Kind;
 pub use bounds::{
     CLIENT_WAIT_MS, CLIENTS_MAX, EVENTS_QUEUE_MAX, MAILBOX_MAX, REFRESH_RETRY_MS, REFRESH_S,
-    STREAMS_MAX, WRITE_BYTES_MAX,
+    REST_MS_MAX, STREAMS_MAX, WRITE_BYTES_MAX,
 };
 pub use config::{Config, Dirs};
 pub use event::Event;

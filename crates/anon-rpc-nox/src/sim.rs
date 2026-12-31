@@ -57,6 +57,10 @@ pub const CANARIES: &[Canary] = &[
 
 pub const DRIVER_CANARIES: &[Canary] = &[
     Canary {
+        name: "every-claim-waits-long",
+        sentence: "Every claim slot waits for one tunnel's replies, so another tunnel's replies wait behind them.",
+    },
+    Canary {
         name: "tunnel-wakes-when-quiet",
         sentence: "A tunnel that has ended, holds a full inbox or stopped listening still names a wake-up time.",
     },

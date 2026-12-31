@@ -63,6 +63,7 @@ pub(crate) const RELEASED_READ_BYTES: usize = 512;
 pub(crate) enum Request {
     Read(Vec<u8>, u32, Buffers),
     Release,
+    Rest,
     Write(Vec<u8>),
     Close,
 }
@@ -309,6 +310,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
                         self.shrink_read();
                     }
                 }
+                Request::Rest => self.close |= !self.stream.rest(),
                 Request::Close => self.close = true,
             }
         }

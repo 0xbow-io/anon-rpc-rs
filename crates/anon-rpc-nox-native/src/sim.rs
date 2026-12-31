@@ -21,6 +21,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "At the client limit a client that serves a stream is closed for the next key.",
     },
     Canary {
+        name: "full-client-refuses-opens",
+        sentence: "An open past a client's tunnel limit fails at once instead of waiting for a tunnel to close.",
+    },
+    Canary {
+        name: "resting-stream-stays-busy",
+        sentence: "A stream kept for a later call holds its client's place against a call that waits.",
+    },
+    Canary {
+        name: "resting-stream-lives-on",
+        sentence: "A stream kept for a later call keeps its tunnel open at the exit for good.",
+    },
+    Canary {
         name: "unreachable-reads-as-limit",
         sentence: "A stream whose entries cannot be reached ends with ClientLimit instead of the real kind.",
     },

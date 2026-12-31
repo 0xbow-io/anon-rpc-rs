@@ -53,6 +53,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A lookup whose first query is lost is never sent again.",
     },
     Canary {
+        name: "resting-stream-stays-busy",
+        sentence: "A stream kept for a later call keeps its client open and holds its place.",
+    },
+    Canary {
         name: "probe-ignores-host",
         sentence: "The boot probes a fixed name, so the first request needs a second lookup.",
     },

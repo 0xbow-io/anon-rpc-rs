@@ -18,13 +18,15 @@ use crate::topology::LAYER_EXIT;
 use crate::tunnel::{Exchange, Heard, Tunnel};
 use ecc_field::dit;
 
-pub const TUNNELS_MAX: usize = 16;
-pub const PENDING_MAX: usize = 512;
+pub const TUNNELS_MAX: usize = 32;
+pub const PENDING_MAX: usize = 1_024;
 pub const QUEUE_MAX: usize = 512;
 pub const CLAIMS_MAX: usize = 8;
 pub const ACKS_MAX: usize = IDS_MAX;
 pub const PENDING_TTL_MS: u64 = 90_000;
+pub const CLAIMS_LONG_MAX: usize = CLAIMS_MAX - 2;
 pub const CLAIM_WAIT_MS: u32 = WAIT_MS_MAX;
+pub const CLAIM_SHORT_WAIT_MS: u32 = 1_000;
 pub const ROUTE_FAILURES_MAX: u32 = 4;
 pub const FRAGMENT_DATA: usize = PAYLOAD_MAX - FORWARD_FRAGMENT_OVERHEAD;
 pub const FRAGMENTS_MAX: usize = 8;
@@ -85,6 +87,7 @@ struct Claim {
     token: u64,
     entry: usize,
     ids: Vec<Id>,
+    long: bool,
 }
 
 pub struct Client {
@@ -185,6 +188,15 @@ impl Client {
         }
         self.last_active_ms = now_ms;
         Ok(Handle { slot, generation })
+    }
+
+    pub fn has_room(&self) -> bool {
+        self.slots.len() < TUNNELS_MAX
+            || self.slots.iter().any(|place| {
+                place
+                    .as_ref()
+                    .is_none_or(|slot| slot.released && slot.tunnel.finished())
+            })
     }
 
     fn reap(&mut self) {
@@ -516,14 +528,26 @@ impl Client {
             .ingress_host()
             .map(String::from)?;
         let token = self.token();
-        let body = claim::claim_body(&ids, &acks, CLAIM_WAIT_MS);
-        self.claims.push(Claim { token, entry, ids });
+        let long = self.claims.iter().filter(|claim| claim.long).count() < CLAIMS_LONG_MAX
+            || sim_canary!("every-claim-waits-long");
+        let wait_ms = if long {
+            CLAIM_WAIT_MS
+        } else {
+            CLAIM_SHORT_WAIT_MS
+        };
+        let body = claim::claim_body(&ids, &acks, wait_ms);
+        self.claims.push(Claim {
+            token,
+            entry,
+            ids,
+            long,
+        });
         Some(Request {
             token,
             host,
             purpose: Purpose::Claim,
             body,
-            wait_ms: CLAIM_WAIT_MS,
+            wait_ms,
         })
     }
 

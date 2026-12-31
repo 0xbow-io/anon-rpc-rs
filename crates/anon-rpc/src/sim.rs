@@ -144,6 +144,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The shelf drops each connection checked in instead of keeping it for reuse.",
     },
     Canary {
+        name: "shelf-hides-idle-connections",
+        sentence: "A connection kept for a later call never tells its network, so an idle mixnet client stays open.",
+    },
+    Canary {
         name: "shelf-skips-the-probe",
         sentence: "A call takes a kept HTTP/1.1 connection without reading it first, so it can take one the server closed.",
     },

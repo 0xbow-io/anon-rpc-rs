@@ -33,11 +33,18 @@ TLS ends at the RPC host.
 | `close()` | Refuses pending opens with `Failure::Closed`, tears down every tunnel at its exit, waits for those packets for at most `CLOSE_MS_MAX`, then ends. |
 
 `Config::clients_max` (1 to `CLIENTS_MAX`, 8) caps the clients, one per
-isolation key. At the cap, a new key closes the longest-idle client; if every
-client serves a stream, it waits for `client_wait_ms` and then fails with
-`ClientLimit`. An open that waits for the directory also fails after
-`client_wait_ms`, with `DirectoryUnavailable`. `Config::only_exit` pins every client to one exit; the live gate
-uses it.
+isolation key. At the cap, a new key closes the longest-idle client, which is
+one whose streams have all ended or rest. If every client serves a stream, the
+open waits for `client_wait_ms` and then fails with `ClientLimit`. An open also
+waits when its client holds `TUNNELS_MAX` tunnels.
+
+A stream rests from `ByteStream::rest` until its next write. When a client needs
+room for another tunnel, it ends the stream that has rested longest, and a
+stream that rests for `REST_MS_MAX` ends as well.
+
+An open that waits for the directory also fails after `client_wait_ms`, with
+`DirectoryUnavailable`. `Config::only_exit` pins every client to one exit, and
+the live gate uses it.
 
 A stream that the client ended fails its reads and writes with
 `NetError::Failed` and the `Kind` name; `NoxStream::end_kind()` gives the kind.
@@ -94,10 +101,12 @@ The simulation runs the real driver on the poll-loop simulator over the mixnet
 model in `anon-rpc-nox-sim`. Its scenarios:
 
 - A client that closes; one entry down; every entry down; every exit on the
-  stored avoid list; the client limit.
+  stored avoid list; the client limit; an open past the tunnel limit.
+- Streams that rest: one that wakes, one that ends for another key, and one that
+  nobody takes back.
 - Quiet tunnels: a kept-alive idle stream, a finished stream that the app keeps
   and a reader that stops reading a 3 MiB reply, for five minutes. The driver
-  may wake at most twice a second, and both live streams must work afterwards.
+  can wake at most `QUIET_WAKES_MAX` times, and both live streams must work afterwards.
 - A `recover()` during a slow boot; a directory fetch that outlasts an open's
   deadline; one more `bootstrap()` than `BOOT_WAITERS_MAX`.
 - Directory changes while running: every exit gets a new key, or every exit is

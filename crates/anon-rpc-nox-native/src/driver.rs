@@ -12,8 +12,8 @@ use poll_loop::{BoxFuture, Net, NetError};
 
 use crate::bounds::{
     BOOT_WAITERS_MAX, CLOSE_MS_MAX, CREDITS_QUEUED_MAX, FAILED_EXITS_MAX, JOBS_MAX,
-    LANES_PER_ENTRY, OPENS_WAITING_MAX, READ_BYTES, REFRESH_RETRY_MS, REFRESH_S, STREAM_CHUNKS_MAX,
-    STREAMS_MAX, SUBSCRIBERS_MAX, WRITE_CREDIT,
+    LANES_PER_ENTRY, OPENS_WAITING_MAX, READ_BYTES, REFRESH_RETRY_MS, REFRESH_S, REST_MS_MAX,
+    STREAM_CHUNKS_MAX, STREAMS_MAX, SUBSCRIBERS_MAX, WRITE_CREDIT,
 };
 use crate::config::Config;
 use crate::event::Event;
@@ -65,6 +65,7 @@ struct Slot {
     last_writable: usize,
     shutdown: bool,
     ended: bool,
+    rested_ms: Option<u64>,
 }
 
 struct Waiting {
@@ -212,6 +213,7 @@ impl<T: Transport> Driver<T> {
             .filter_map(|peer| peer.client.deadline())
             .chain(self.waiting.iter().map(|waiting| waiting.deadline_ms))
             .chain(self.closing_until)
+            .chain(self.slots.iter().filter_map(rest_ends_ms))
             .min();
         let Some(next) = next.map(|at| at.max(now + 1)) else {
             self.timer = None;
@@ -282,6 +284,15 @@ impl<T: Transport> Driver<T> {
             Command::Write { stream, bytes } => {
                 if let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == stream) {
                     slot.queued.extend_from_slice(&bytes);
+                    slot.rested_ms = None;
+                }
+            }
+            Command::Rest { stream } => {
+                let now = self.net.now_ms();
+                if let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == stream)
+                    && !sim_canary!("resting-stream-stays-busy")
+                {
+                    slot.rested_ms = Some(now);
                 }
             }
             Command::Shutdown { stream } => {
@@ -478,7 +489,7 @@ impl<T: Transport> Driver<T> {
             let _ = waiting.reply.send(Err(failure.clone()));
             return;
         }
-        if !matches!(self.boot, Boot::Ready) || !self.has_peer_room(waiting.isolation) {
+        if !matches!(self.boot, Boot::Ready) || !self.has_room(waiting.isolation) {
             if self.waiting.len() >= OPENS_WAITING_MAX {
                 let _ = waiting.reply.send(Err(Failure::Full("waiting opens")));
                 return;
@@ -489,10 +500,78 @@ impl<T: Transport> Driver<T> {
         self.open(waiting);
     }
 
-    fn has_peer_room(&self, isolation: u64) -> bool {
-        self.peers.iter().any(|peer| peer.isolation == isolation)
-            || self.peers.len() < self.config.clients()
-            || self.idlest().is_some()
+    fn has_room(&self, isolation: u64) -> bool {
+        if sim_canary!("full-client-refuses-opens") {
+            return true;
+        }
+        if self.slots.len() >= STREAMS_MAX && self.longest_resting(None).is_none() {
+            return false;
+        }
+        match self.peers.iter().find(|peer| peer.isolation == isolation) {
+            Some(peer) => peer.client.has_room() || self.longest_resting(Some(isolation)).is_some(),
+            None => self.peers.len() < self.config.clients() || self.idlest().is_some(),
+        }
+    }
+
+    fn longest_resting(&self, isolation: Option<u64>) -> Option<usize> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| isolation.is_none_or(|isolation| slot.isolation == isolation))
+            .filter_map(|(at, slot)| Some((slot.rested_ms?, at)))
+            .min()
+            .map(|(_, at)| at)
+    }
+
+    fn make_room(&mut self, isolation: u64) {
+        let full = self
+            .peers
+            .iter()
+            .any(|peer| peer.isolation == isolation && !peer.client.has_room());
+        if full && let Some(at) = self.longest_resting(Some(isolation)) {
+            self.end_slot(at);
+        }
+        if self.slots.len() >= STREAMS_MAX
+            && let Some(at) = self.longest_resting(None)
+        {
+            self.end_slot(at);
+        }
+    }
+
+    fn end_slot(&mut self, at: usize) {
+        let slot = self.slots.swap_remove(at);
+        let _ = slot.inbound.try_send(&mut Some(Chunk::End(None)));
+        let now = self.net.now_ms();
+        let peer = self
+            .peers
+            .iter_mut()
+            .find(|peer| peer.isolation == slot.isolation);
+        if let Some(peer) = peer {
+            peer.client.release(slot.handle, now);
+        }
+    }
+
+    fn retire(&mut self, at: usize) {
+        let Some(isolation) = self.peers.get(at).map(|peer| peer.isolation) else {
+            return;
+        };
+        // Bound: each turn ends one of at most `STREAMS_MAX` streams.
+        while let Some(slot) = self
+            .slots
+            .iter()
+            .position(|slot| slot.isolation == isolation)
+        {
+            self.end_slot(slot);
+        }
+        self.send_requests(at, self.net.now_ms());
+        self.peers.swap_remove(at);
+    }
+
+    fn is_resting(&self, isolation: u64) -> bool {
+        self.slots
+            .iter()
+            .filter(|slot| slot.isolation == isolation)
+            .all(|slot| slot.rested_ms.is_some())
     }
 
     fn idlest(&self) -> Option<usize> {
@@ -500,12 +579,7 @@ impl<T: Transport> Driver<T> {
             .iter()
             .enumerate()
             .filter(|(_, peer)| {
-                sim_canary!("busy-client-evicted")
-                    || (peer.client.idle()
-                        && !self
-                            .slots
-                            .iter()
-                            .any(|slot| slot.isolation == peer.isolation))
+                sim_canary!("busy-client-evicted") || self.is_resting(peer.isolation)
             })
             .min_by_key(|(_, peer)| peer.client.last_active_ms())
             .map(|(at, _)| at)
@@ -518,26 +592,24 @@ impl<T: Transport> Driver<T> {
             .position(|peer| peer.isolation == isolation)
         {
             let stale = self.peers.get(at).is_some_and(|peer| {
-                peer.generation != self.generation
-                    && peer.client.idle()
-                    && !self.slots.iter().any(|slot| slot.isolation == isolation)
+                peer.generation != self.generation && self.is_resting(isolation)
             });
             if !stale || sim_canary!("refresh-keeps-stale-client") {
                 return Ok(at);
             }
-            self.peers.swap_remove(at);
+            self.retire(at);
         }
-        let directory = self.directory.as_ref().ok_or(Failure::nox(
-            Kind::DirectoryUnavailable,
-            "the directory is not ready",
-        ))?;
         if self.peers.len() >= self.config.clients() {
             let idlest = self.idlest().ok_or(Failure::nox(
                 Kind::ClientLimit,
                 "every Nox demo network client is busy",
             ))?;
-            self.peers.swap_remove(idlest);
+            self.retire(idlest);
         }
+        let directory = self.directory.as_ref().ok_or(Failure::nox(
+            Kind::DirectoryUnavailable,
+            "the directory is not ready",
+        ))?;
         let seed: [u8; SEED_LEN] = self.rng.array();
         let exits = directory
             .nodes
@@ -561,6 +633,7 @@ impl<T: Transport> Driver<T> {
     }
 
     fn open(&mut self, waiting: Waiting) {
+        self.make_room(waiting.isolation);
         if self.slots.len() >= STREAMS_MAX {
             let _ = waiting.reply.send(Err(Failure::Full("streams")));
             return;
@@ -605,6 +678,7 @@ impl<T: Transport> Driver<T> {
             last_writable: WRITE_CREDIT,
             shutdown: false,
             ended: false,
+            rested_ms: None,
         });
         if let Err(Ok(stream)) = waiting.reply.send(Ok(stream)) {
             drop(stream);
@@ -627,11 +701,11 @@ impl<T: Transport> Driver<T> {
             ..
         }) = self.waiting.get(at)
         {
-            if self.has_peer_room(isolation) {
-                let waiting = self.waiting.swap_remove(at);
+            if self.has_room(isolation) {
+                let waiting = self.waiting.remove(at);
                 self.open(waiting);
             } else if now >= deadline_ms {
-                let waiting = self.waiting.swap_remove(at);
+                let waiting = self.waiting.remove(at);
                 let failure = Failure::nox(
                     Kind::ClientLimit,
                     "every Nox demo network client stayed busy",
@@ -719,45 +793,51 @@ impl<T: Transport> Driver<T> {
         let mut busy = self.pump_streams(cx);
         let now = self.net.now_ms();
         for at in 0..self.peers.len() {
-            // Bound: the client's packet queue and claim slots are bounded.
-            while let Some(request) = self
-                .peers
-                .get_mut(at)
-                .and_then(|peer| peer.client.poll_request(now))
-            {
-                busy = true;
-                let isolation = self.peers.get(at).map_or(0, |peer| peer.isolation);
-                if self.jobs.len() >= JOBS_MAX {
-                    if let Some(peer) = self.peers.get_mut(at) {
-                        peer.client
-                            .on_answer(request.token, &Answer::Unreachable, now);
-                    }
-                    continue;
-                }
-                let conn = self
-                    .pool
-                    .iter()
-                    .position(|(host, _)| *host == request.host)
-                    .map(|found| self.pool.swap_remove(found).1);
-                let claim = matches!(request.purpose, Purpose::Claim);
-                if claim && self.closing_until.is_some() {
-                    if let Some((host, conn)) = conn.map(|conn| (request.host.clone(), conn)) {
-                        self.pool.push((host, conn));
-                    }
-                    continue;
-                }
-                let (token, host) = (request.token, request.host.clone());
-                let future = self.transport.send(request, conn);
-                self.jobs.push(Job {
-                    isolation,
-                    claim,
-                    token,
-                    host,
-                    future,
-                });
-            }
+            busy |= self.send_requests(at, now);
         }
         busy || self.failure_unreported(now)
+    }
+
+    fn send_requests(&mut self, at: usize, now: u64) -> bool {
+        let mut busy = false;
+        // Bound: the client's packet queue and claim slots are bounded.
+        while let Some(request) = self
+            .peers
+            .get_mut(at)
+            .and_then(|peer| peer.client.poll_request(now))
+        {
+            busy = true;
+            let isolation = self.peers.get(at).map_or(0, |peer| peer.isolation);
+            if self.jobs.len() >= JOBS_MAX {
+                if let Some(peer) = self.peers.get_mut(at) {
+                    peer.client
+                        .on_answer(request.token, &Answer::Unreachable, now);
+                }
+                continue;
+            }
+            let conn = self
+                .pool
+                .iter()
+                .position(|(host, _)| *host == request.host)
+                .map(|found| self.pool.swap_remove(found).1);
+            let claim = matches!(request.purpose, Purpose::Claim);
+            if claim && self.closing_until.is_some() {
+                if let Some((host, conn)) = conn.map(|conn| (request.host.clone(), conn)) {
+                    self.pool.push((host, conn));
+                }
+                continue;
+            }
+            let (token, host) = (request.token, request.host.clone());
+            let future = self.transport.send(request, conn);
+            self.jobs.push(Job {
+                isolation,
+                claim,
+                token,
+                host,
+                future,
+            });
+        }
+        busy
     }
 
     fn failure_unreported(&mut self, now: u64) -> bool {
@@ -782,15 +862,9 @@ impl<T: Transport> Driver<T> {
         // Bound: each turn serves or drops one of at most `STREAMS_MAX` streams.
         while let Some(slot) = self.slots.get_mut(at) {
             let gone = std::pin::Pin::new(&mut slot.alive).poll(cx).is_ready();
-            if gone {
-                let slot = self.slots.swap_remove(at);
-                if let Some(peer) = self
-                    .peers
-                    .iter_mut()
-                    .find(|peer| peer.isolation == slot.isolation)
-                {
-                    peer.client.release(slot.handle, now);
-                }
+            let rested = rest_ends_ms(slot).is_some_and(|end| end <= now);
+            if gone || rested {
+                self.end_slot(at);
                 busy = true;
                 continue;
             }
@@ -810,6 +884,11 @@ impl<T: Transport> Driver<T> {
         }
         busy
     }
+}
+
+fn rest_ends_ms(slot: &Slot) -> Option<u64> {
+    let rested = slot.rested_ms?;
+    (!sim_canary!("resting-stream-lives-on")).then_some(rested.saturating_add(REST_MS_MAX))
 }
 
 fn serve(slot: &mut Slot, client: &mut Client, now: u64, cx: &mut Context<'_>) -> bool {
