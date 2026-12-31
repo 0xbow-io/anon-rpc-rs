@@ -243,6 +243,14 @@ behaviors, some specific to Nym and some shared by every worker:
   A worker that does not define the key ignores it, so pass it only to a
   worker whose bundle hash you require.
 
+Some RPC providers refuse requests that come over Tor, in the browser or in
+a native package. Cloudflare, for example, can put a challenge page in front
+of an endpoint for minutes at a time on every circuit. `fetch` then resolves
+with status 403 and an HTML body, and the response has the header
+`cf-mitigated: challenge`. Check for that header before you parse the body,
+and send the call to another provider, because a new `isolationKey` gets the
+same answer. Give each chain endpoints from at least two providers.
+
 In a Firefox extension the worker lives in the event page, which Firefox
 suspends 30 seconds after the extension's last event. The harness keeps the
 page loaded while a worker boots and while a call waits for its response.
