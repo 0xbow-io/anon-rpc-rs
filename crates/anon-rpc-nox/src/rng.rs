@@ -1,3 +1,4 @@
+use ct_wipe::Wipe;
 use keccak_kmac::{Shake256, Shake256Reader};
 
 pub const SEED_LEN: usize = 64;
@@ -29,7 +30,7 @@ impl Drbg {
         xof.update(&carried);
         xof.update(seed);
         self.stream = xof.finalize();
-        carried.fill(0);
+        carried.wipe();
     }
 
     pub fn u64(&mut self) -> u64 {
