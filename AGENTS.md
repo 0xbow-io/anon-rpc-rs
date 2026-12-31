@@ -21,7 +21,7 @@ While you work, run the checks that cover your change. Run the full suites once,
 
 ## Gotchas
 
-- The root `Cargo.lock` names no third-party crate, and CI fails if it does. Code that needs one, such as a bench, a fuzz target or a comparison with Arti, goes in a side workspace with its own lockfile. `cargo test --workspace` skips those, and a new dependency between first-party crates makes their lockfiles stale: refresh each one that depends on the crate you changed.
+- The root `Cargo.lock` names no third-party crate, and CI fails if it does. Code that needs one, such as a bench, a fuzz target or a comparison with Arti, goes in a side workspace with its own lockfile. `cargo test --workspace` skips those, and a new dependency between first-party crates makes their lockfiles stale. `cargo xtask generate` refreshes them, and CI fails on a stale one.
 - A new crate needs an entry in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs`, or in `TOOLING` in `xtask/src/hygiene/coverage.rs` with its reason.
 - A Rust change in a crate that has a `lean/` directory needs `lean/check.sh --regen` and the repaired proofs in the same change, even when it only moves a line. Aeneas doesn't translate iterator chains, slice patterns or an early return inside a loop.
 - Run Lake only through `lean/harness/check.sh`. Lake runs git in its package directories, and an inherited `GIT_DIR` points it at this repository. The extractions of the SIMD kernels match the committed files only on an aarch64 host.

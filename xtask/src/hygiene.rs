@@ -10,6 +10,7 @@ mod lint_set;
 mod locks;
 mod loop_bounds;
 mod owned_code;
+mod published;
 mod recursion;
 mod release_assertions;
 mod scope;
@@ -27,6 +28,7 @@ pub(crate) fn run(root: &Path) -> Result<bool, String> {
     self_test()?;
     let tree = tree::Tree::read(root)?;
     coverage::check(&tree)?;
+    published::check(root)?;
     let mut findings = comments::check(&tree)?;
     findings.extend(loop_bounds::check(&tree));
     findings.extend(fn_length::check(&tree));
@@ -54,7 +56,8 @@ fn self_test() -> Result<(), String> {
     banned_text::self_test()?;
     owned_code::self_test()?;
     locks::self_test()?;
-    coverage::self_test()
+    coverage::self_test()?;
+    published::self_test()
 }
 
 fn report(verdict: &allowlist::Verdict<'_>) {
