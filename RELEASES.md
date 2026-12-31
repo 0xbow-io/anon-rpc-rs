@@ -159,6 +159,9 @@ keep their own changelogs, and specification changes are in the
 - **Changed: a build from source no longer needs cargo-ndk.** For
   Android, the build hook links the library with the NDK's clang wrapper
   for the target and the app's minimum API level.
+- **Changed: `anon_rpc_rs` no longer depends on `package:ffi`.** It takes
+  native memory from the C allocator through `dart:ffi`, and depends only
+  on Flutter and the build hook's `hooks` and `code_assets`.
 
 ### Browser Tor worker
 

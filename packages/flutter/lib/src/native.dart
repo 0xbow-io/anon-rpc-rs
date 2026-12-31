@@ -3,12 +3,11 @@ import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart';
-
 import 'bindings.g.dart';
 import 'error.dart';
 import 'error_code.g.dart';
 import 'functions.g.dart';
+import 'native_memory.dart';
 import 'wire.g.dart';
 
 /// Throws when the linked library is not the one these bindings were

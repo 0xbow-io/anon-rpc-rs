@@ -36,7 +36,7 @@ Every bug fix adds a check that failed before the fix.
 
 ## Design rules
 
-- **Dependencies:** everything in the release trees of the published crates is first-party. The exceptions are the adapters for third-party APIs (`anon-rpc-alloy`, `anon-rpc-tower`, `anon-rpc-okhttp` and `anon_rpc_rs_http`), `kotlinx-coroutines` in the Kotlin library, and `ffi`, `hooks` and `code_assets` in the Flutter package.
+- **Dependencies:** everything in the release trees of the published crates is first-party. The exceptions are the adapters for third-party APIs (`anon-rpc-alloy`, `anon-rpc-tower`, `anon-rpc-okhttp` and `anon_rpc_rs_http`), `kotlinx-coroutines` in the Kotlin library, and `hooks` and `code_assets` in the Flutter package.
 - **Tor policy:** Arti decides how the Tor client behaves. When the client has to differ, give the reason in the README of that module under `crates/anon-rpc-tor/src/`, and excuse exactly that case in the fuzz target.
 - **Seams:** `crates/anon-rpc-tor` takes time, randomness, socket events and storage results from its driver, which carries out its I/O. The seeds replay only through that seam.
 - **State** has one owner behind a bounded mailbox. A lock needs an OS or FFI boundary that forces it.
