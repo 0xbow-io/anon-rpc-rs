@@ -27,9 +27,7 @@ jobs:
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
+      - run: node ../tools/ci/install.mjs bun
       - run: bun install --frozen-lockfile
       # Builds every workspace, so the demo bundles the repo's current
       # harness and the site carries the demo extension.

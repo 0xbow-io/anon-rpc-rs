@@ -26,6 +26,7 @@ While you work, run the checks that cover your change. Run the full suites once,
 - A Rust change in a crate that has a `lean/` directory needs `lean/check.sh --regen` and the repaired proofs in the same change, even when it only moves a line. Aeneas doesn't translate iterator chains, slice patterns or an early return inside a loop.
 - Run Lake only through `lean/harness/check.sh`. Lake runs git in its package directories, and an inherited `GIT_DIR` points it at this repository. The extractions of the SIMD kernels match the committed files only on an aarch64 host.
 - `cargo xtask generate` needs `bun install` in `impl/`.
+- CI uses only GitHub's own actions. Other tools come from `tools/ci/install.mjs`, which checks each download against the SHA-256 in `tools/ci/downloads.json`, so a version bump changes the URLs and hashes there too.
 - The release installs `impl/` with `--production`, so a package that a harness build needs goes in `dependencies` in `impl/package.json`.
 
 ## Testing

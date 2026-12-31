@@ -39,9 +39,7 @@ jobs:
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
+      - run: node tools/ci/install.mjs bun
 
       - run: bun install --frozen-lockfile --cwd impl
 
@@ -84,9 +82,7 @@ jobs:
 
       # anvil for the specifier CLI's tests, which require it under CI, and
       # forge for the contract's tests.
-      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
-        with:
-          version: v1.8.6
+      - run: node tools/ci/install.mjs foundry
 
       # Unit and doc tests over local servers; the live Tor tests are
       # ignored here and run in tor-live.yml. One run reports every failure.
@@ -109,9 +105,7 @@ jobs:
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
+      - run: node tools/ci/install.mjs bun
 
       - run: bun install --frozen-lockfile --cwd packages/node
 
@@ -141,10 +135,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+          cache: gradle
 
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-        with:
-          gradle-version: "9.8.2"
+      - run: node tools/ci/install.mjs gradle
 
       - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest
 
@@ -156,9 +149,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.8
+      - run: node tools/ci/install.mjs flutter
 
       - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
@@ -184,13 +175,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
-        with:
-          tool: osv-scanner@2.7.0,zizmor@1.31.1
+      - run: node tools/ci/install.mjs bun osv-scanner zizmor
 
       - run: cargo xtask audit
 
@@ -225,18 +210,8 @@ jobs:
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.8
-
       # forge builds the specifier contract's artifact.
-      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
-        with:
-          version: v1.8.6
+      - run: node tools/ci/install.mjs bun flutter foundry
 
       - run: bun install --frozen-lockfile --cwd impl
 

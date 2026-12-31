@@ -62,16 +62,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+          cache: gradle
 
-      # The NDK that the Kotlin SDK pins; the runner image carries other
-      # versions.
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"'
+      # The NDK that the Kotlin SDK pins, since the runner image carries other
+      # versions, and the emulator with its image.
+      - run: >-
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"
+          emulator platform-tools "system-images;android-36;google_atd;x86_64"
 
       - run: rustup target add x86_64-linux-android
 
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-        with:
-          gradle-version: "9.8.2"
+      - run: node tools/ci/install.mjs gradle
 
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -81,16 +82,10 @@ jobs:
 
       # The local-server tests on the device, then the live ones, for the
       # emulator's ABI only.
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          # Google's automated-test image, built for headless CI: the full
-          # API 37 image does not boot within the action's ten minutes on
-          # these two-core runners. API 36 is the compileSdk and targetSdk
-          # the module and the apps build against.
-          api-level: 36
-          arch: x86_64
-          target: google_atd
-          script: gradle -p packages/kotlin :anon-rpc:connectedDebugAndroidTest :anon-rpc-okhttp:connectedDebugAndroidTest -PreactNativeArchitectures=x86_64
+      - run: >-
+          tools/ci/emulator.sh gradle -p packages/kotlin
+          :anon-rpc:connectedDebugAndroidTest :anon-rpc-okhttp:connectedDebugAndroidTest
+          -PreactNativeArchitectures=x86_64
 
       # Gradle names a failing device test only in its HTML report; print the
       # results so the log shows which test failed and why.
