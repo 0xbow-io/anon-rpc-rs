@@ -10,6 +10,7 @@ import X25519.Proofs.LadderX25519
 import X25519.Proofs.X25519Batch
 import X25519.Proofs.X25519Contributory
 import X25519.Proofs.X25519Group
+import X25519.Proofs.UnclampedGroup
 import X25519.Wasm32.Proofs.CarryOver
 import X25519.Armv7.Proofs.CarryOver
 import X25519.X86.Proofs.CarryOver
@@ -53,6 +54,21 @@ elab "#audit_axioms" : command => do
 #print axioms x25519.x25519_batch_spec
 #print axioms x25519.x25519_batch_array_spec
 #print axioms x25519.is_contributory_spec
+#print axioms x25519.x25519_integer_spec
+#print axioms x25519.x25519_unclamped_spec
+#print axioms x25519.x25519_base_unclamped_spec
+#print axioms x25519.cofactor_integer_spec
+#print axioms x25519.clamped_chain_new_spec
+#print axioms x25519.clamped_chain_blind_spec
+#print axioms x25519.clamped_chain_x25519_spec
+#print axioms x25519.clamped_chain_drop_spec
+#print axioms x25519.x25519_integer_group
+#print axioms x25519.x25519_unclamped_group
+#print axioms x25519.x25519_base_unclamped_group
+#print axioms x25519.clamped_chain_group
+#print axioms x25519.clamped_chain_matches_chain
+#print axioms x25519.clamped_chain_new_chain
+#print axioms x25519.clamped_chain_blind_chain
 #print axioms x25519.wasm32.CarryOver.x25519_spec
 #print axioms x25519.wasm32.CarryOver.x25519_base_spec
 #print axioms x25519.wasm32.CarryOver.x25519_base_rfc_spec
@@ -61,6 +77,21 @@ elab "#audit_axioms" : command => do
 #print axioms x25519.wasm32.CarryOver.x25519_batch_spec
 #print axioms x25519.wasm32.CarryOver.x25519_batch_array_spec
 #print axioms x25519.wasm32.CarryOver.is_contributory_spec
+#print axioms x25519.wasm32.CarryOver.x25519_integer_spec
+#print axioms x25519.wasm32.CarryOver.x25519_unclamped_spec
+#print axioms x25519.wasm32.CarryOver.x25519_base_unclamped_spec
+#print axioms x25519.wasm32.CarryOver.cofactor_integer_spec
+#print axioms x25519.wasm32.CarryOver.clamped_chain_new_spec
+#print axioms x25519.wasm32.CarryOver.clamped_chain_blind_spec
+#print axioms x25519.wasm32.CarryOver.clamped_chain_x25519_spec
+#print axioms x25519.wasm32.CarryOver.clamped_chain_drop_spec
+#print axioms x25519.wasm32.CarryOver.x25519_integer_group
+#print axioms x25519.wasm32.CarryOver.x25519_unclamped_group
+#print axioms x25519.wasm32.CarryOver.x25519_base_unclamped_group
+#print axioms x25519.wasm32.CarryOver.clamped_chain_group
+#print axioms x25519.wasm32.CarryOver.clamped_chain_matches_chain
+#print axioms x25519.wasm32.CarryOver.clamped_chain_new_chain
+#print axioms x25519.wasm32.CarryOver.clamped_chain_blind_chain
 #print axioms x25519.armv7.CarryOver.x25519_spec
 #print axioms x25519.armv7.CarryOver.x25519_base_spec
 #print axioms x25519.armv7.CarryOver.x25519_base_rfc_spec
@@ -69,6 +100,21 @@ elab "#audit_axioms" : command => do
 #print axioms x25519.armv7.CarryOver.x25519_batch_spec
 #print axioms x25519.armv7.CarryOver.x25519_batch_array_spec
 #print axioms x25519.armv7.CarryOver.is_contributory_spec
+#print axioms x25519.armv7.CarryOver.x25519_integer_spec
+#print axioms x25519.armv7.CarryOver.x25519_unclamped_spec
+#print axioms x25519.armv7.CarryOver.x25519_base_unclamped_spec
+#print axioms x25519.armv7.CarryOver.cofactor_integer_spec
+#print axioms x25519.armv7.CarryOver.clamped_chain_new_spec
+#print axioms x25519.armv7.CarryOver.clamped_chain_blind_spec
+#print axioms x25519.armv7.CarryOver.clamped_chain_x25519_spec
+#print axioms x25519.armv7.CarryOver.clamped_chain_drop_spec
+#print axioms x25519.armv7.CarryOver.x25519_integer_group
+#print axioms x25519.armv7.CarryOver.x25519_unclamped_group
+#print axioms x25519.armv7.CarryOver.x25519_base_unclamped_group
+#print axioms x25519.armv7.CarryOver.clamped_chain_group
+#print axioms x25519.armv7.CarryOver.clamped_chain_matches_chain
+#print axioms x25519.armv7.CarryOver.clamped_chain_new_chain
+#print axioms x25519.armv7.CarryOver.clamped_chain_blind_chain
 #print axioms x25519.wasm32.simd128.lanes_mul_spec
 #print axioms x25519.wasm32.simd128.lanes_square_spec
 #print axioms x25519.wasm32.simd128.lanes_mul_a24_spec
@@ -91,6 +137,21 @@ elab "#audit_axioms" : command => do
 #print axioms x25519.i686.CarryOver.x25519_batch_spec
 #print axioms x25519.i686.CarryOver.x25519_batch_array_spec
 #print axioms x25519.i686.CarryOver.is_contributory_spec
+#print axioms x25519.i686.CarryOver.x25519_integer_spec
+#print axioms x25519.i686.CarryOver.x25519_unclamped_spec
+#print axioms x25519.i686.CarryOver.x25519_base_unclamped_spec
+#print axioms x25519.i686.CarryOver.cofactor_integer_spec
+#print axioms x25519.i686.CarryOver.clamped_chain_new_spec
+#print axioms x25519.i686.CarryOver.clamped_chain_blind_spec
+#print axioms x25519.i686.CarryOver.clamped_chain_x25519_spec
+#print axioms x25519.i686.CarryOver.clamped_chain_drop_spec
+#print axioms x25519.i686.CarryOver.x25519_integer_group
+#print axioms x25519.i686.CarryOver.x25519_unclamped_group
+#print axioms x25519.i686.CarryOver.x25519_base_unclamped_group
+#print axioms x25519.i686.CarryOver.clamped_chain_group
+#print axioms x25519.i686.CarryOver.clamped_chain_matches_chain
+#print axioms x25519.i686.CarryOver.clamped_chain_new_chain
+#print axioms x25519.i686.CarryOver.clamped_chain_blind_chain
 #print axioms x25519.x86.CarryOver.x25519_spec
 #print axioms x25519.x86.CarryOver.x25519_base_spec
 #print axioms x25519.x86.CarryOver.x25519_base_rfc_spec
@@ -99,3 +160,18 @@ elab "#audit_axioms" : command => do
 #print axioms x25519.x86.CarryOver.x25519_batch_spec
 #print axioms x25519.x86.CarryOver.x25519_batch_array_spec
 #print axioms x25519.x86.CarryOver.is_contributory_spec
+#print axioms x25519.x86.CarryOver.x25519_integer_spec
+#print axioms x25519.x86.CarryOver.x25519_unclamped_spec
+#print axioms x25519.x86.CarryOver.x25519_base_unclamped_spec
+#print axioms x25519.x86.CarryOver.cofactor_integer_spec
+#print axioms x25519.x86.CarryOver.clamped_chain_new_spec
+#print axioms x25519.x86.CarryOver.clamped_chain_blind_spec
+#print axioms x25519.x86.CarryOver.clamped_chain_x25519_spec
+#print axioms x25519.x86.CarryOver.clamped_chain_drop_spec
+#print axioms x25519.x86.CarryOver.x25519_integer_group
+#print axioms x25519.x86.CarryOver.x25519_unclamped_group
+#print axioms x25519.x86.CarryOver.x25519_base_unclamped_group
+#print axioms x25519.x86.CarryOver.clamped_chain_group
+#print axioms x25519.x86.CarryOver.clamped_chain_matches_chain
+#print axioms x25519.x86.CarryOver.clamped_chain_new_chain
+#print axioms x25519.x86.CarryOver.clamped_chain_blind_chain

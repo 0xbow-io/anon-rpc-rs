@@ -29,6 +29,8 @@ x25519 = { package = "provisional-x25519", path = "../crates/x25519", features =
 ct-hex = { path = "../../ct/crates/hex" }
 # The oracles: the releases the ecc crates replace, and fiat-crypto's generated field arithmetic.
 curve25519-dalek = { version = "5.1.0", default-features = false }
+# Nox's Sphinx packets multiply through this release, the one its lockfile pins.
+curve25519-dalek-4 = { package = "curve25519-dalek", version = "=4.1.3", default-features = false }
 ed25519-dalek = { version = "3.0.0", default-features = false }
 fiat-crypto = { version = "0.3.0", default-features = false }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
@@ -99,6 +101,13 @@ bench = false
 [[bin]]
 name = "x25519-batch"
 path = "fuzz_targets/x25519_batch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "x25519-unclamped"
+path = "fuzz_targets/x25519_unclamped.rs"
 test = false
 doc = false
 bench = false

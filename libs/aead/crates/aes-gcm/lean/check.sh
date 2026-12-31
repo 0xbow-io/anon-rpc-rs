@@ -209,7 +209,9 @@ readonly Wasm32_EXTERNAL_FUNS=(
   aes.bitsliced.shift_rows
   aes.bitsliced.sub_bytes
   aes.bitsliced.unpack
+  aes.key_expansion
   aes.parameters
+  aes.round_keys
   aes.sliced_schedule
   core.array.from_ref
   core.hint.black_box
@@ -282,14 +284,20 @@ readonly Android_EXTERNAL_FUNS=(
   aes.Aes.new
   aes.armv8.available
   aes.armv8.decrypt_one
+  aes.armv8.encrypt4
+  aes.armv8.encrypt_one
   aes.armv8.expand
   aes.armv8.invert
+  aes.armv8.siv_ctr
   aes.bitsliced.add_round_key
+  aes.bitsliced.encrypt
   aes.bitsliced.mix_columns
   aes.bitsliced.pack
   aes.bitsliced.shift_rows
   aes.bitsliced.sub_bytes
   aes.bitsliced.unpack
+  aes.key_expansion
+  aes.round_keys
   aes.sliced_schedule
   block.first_keys
   core.num.U64.from_ne_bytes

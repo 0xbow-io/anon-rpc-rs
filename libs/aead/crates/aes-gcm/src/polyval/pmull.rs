@@ -61,6 +61,20 @@ pub(super) fn hash<const N: usize>(powers: &Powers<N>, lead: &[[u8; 16]], rest: 
     unsafe { hash_pmull(powers, lead, rest) }
 }
 
+pub(super) fn hash_segments<const N: usize>(
+    powers: &Powers<N>,
+    aad: &[u8],
+    text: &[u8],
+    last: &[u8; 16],
+) -> [u8; 16] {
+    assert!(
+        available(),
+        "the PMULL backend runs only where the CPU has the instruction"
+    );
+    // SAFETY: `available` found `PMULL`, which the `aes` target feature enables.
+    unsafe { hash_segments_pmull(powers, aad, text, last) }
+}
+
 #[inline]
 #[target_feature(enable = "aes")]
 fn load(block: &[u8; 16]) -> uint64x2_t {
@@ -210,6 +224,50 @@ fn hash_pmull<const N: usize>(powers: &Powers<N>, lead: &[[u8; 16]], rest: &[u8]
         last.wipe();
     }
     store(y)
+}
+
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i` stays below `N`, the length of both arrays"
+)]
+fn hash_segments_pmull<const N: usize>(
+    powers: &Powers<N>,
+    aad: &[u8],
+    text: &[u8],
+    last: &[u8; 16],
+) -> [u8; 16] {
+    const { assert!(N >= 2) };
+    let mut factors = [vdupq_n_u64(0); N];
+    let mut i = 0;
+    // Bound: `N` factors.
+    while i < N {
+        factors[i] = load(&powers.0[i]);
+        i += 1;
+    }
+    let y = absorb_padded(&factors, vdupq_n_u64(0), aad);
+    let y = absorb_padded(&factors, y, text);
+    store(absorb(&factors, y, core::array::from_ref(last)))
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+fn absorb_padded<const N: usize>(
+    factors: &[uint64x2_t; N],
+    y: uint64x2_t,
+    data: &[u8],
+) -> uint64x2_t {
+    let (blocks, partial) = data.as_chunks::<16>();
+    let mut y = absorb(factors, y, blocks);
+    if !partial.is_empty() {
+        let mut last = [0u8; 16];
+        if let Some(head) = last.get_mut(..partial.len()) {
+            head.copy_from_slice(partial);
+        }
+        y = absorb(factors, y, core::array::from_ref(&last));
+        last.wipe();
+    }
+    y
 }
 
 #[inline]

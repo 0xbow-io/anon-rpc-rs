@@ -18,6 +18,8 @@ version = "0.0.0"
 dependencies = [
  "aes",
  "aes-gcm",
+ "aes-gcm-siv",
+ "aes-gcm-siv-aead",
  "aws-lc-rs",
  "chacha20",
  "chacha20poly1305",
@@ -59,6 +61,29 @@ dependencies = [
  "ctr",
  "ctutils",
  "ghash",
+]
+
+[[package]]
+name = "aes-gcm-siv"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c32325128cb24de2a2d14d92da7569dae7073f9e47334521d494747fa94d902"
+dependencies = [
+ "aead",
+ "aes",
+ "cipher",
+ "ctr",
+ "ctutils",
+ "polyval",
+]
+
+[[package]]
+name = "aes-gcm-siv-aead"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "aead-ciphers",
+ "ct-wipe",
+ "provisional-aes-gcm",
 ]
 
 [[package]]

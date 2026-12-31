@@ -39,11 +39,26 @@ structure ct_wipe.wipe.Plain (Self : Type _) where
   coremarkerCopyInst : core.marker.Copy Self
   coredefaultDefaultInst : core.default.Default Self
 
+/-- Trait declaration: [ecc_field::element::FieldParams]
+    Source: 'libs/ecc/crates/field/src/element.rs', lines 10:0-10:46
+    Name pattern: [ecc_field::element::FieldParams]
+    Visibility: public -/
+@[rust_trait "ecc_field::element::FieldParams" (consts := ["MODULUS"])]
+structure ecc_field.element.FieldParams (Self : Type _) (N : Std.Usize) where
+  MODULUS : Result (ecc_field.modulus.Modulus N)
+
 /-- [x25519::batch::LengthMismatch]
     Source: 'src/batch.rs', lines 12:0-15:1
     Visibility: public -/
 structure batch.LengthMismatch where
   points : Std.Usize
   outputs : Std.Usize
+
+/-- [x25519::unclamped::ClampedChain]
+    Source: 'src/unclamped.rs', lines 46:0-46:32
+    Visibility: public -/
+@[reducible]
+def unclamped.ClampedChain :=
+  ecc_field.element.Fe ecc_25519.scalar.Order 4#usize
 
 end x25519

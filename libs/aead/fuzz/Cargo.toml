@@ -16,15 +16,18 @@ path = "src/lib.rs"
 # committed digests of the first-party outputs alone; the release replay and the fuzz runs keep them.
 [features]
 default = ["oracle"]
-oracle = ["dep:aes", "dep:ctr", "dep:rustcrypto-aes-gcm", "dep:chacha20", "dep:chacha20poly1305", "dep:poly1305"]
+oracle = ["dep:rustcrypto-aes-gcm-siv", "dep:aes", "dep:ctr", "dep:rustcrypto-aes-gcm", "dep:chacha20", "dep:chacha20poly1305", "dep:poly1305"]
 
 [dependencies]
 aes-gcm = { package = "provisional-aes-gcm", path = "../crates/aes-gcm", features = ["kat"] }
 chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../crates/chacha20-poly1305", features = ["kat"] }
+aes-gcm-siv = { package = "aes-gcm-siv-aead", path = "../crates/aes-gcm-siv", features = ["kat"] }
 libfuzzer-sys = "0.4"
 # The oracles: the releases aead-ciphers replaces.
 # Renamed: the first-party crate takes the `aes_gcm` name.
 rustcrypto-aes-gcm = { package = "aes-gcm", version = "0.11.1", default-features = false, features = ["aes"], optional = true }
+# The release Nym's gateway session uses.
+rustcrypto-aes-gcm-siv = { package = "aes-gcm-siv", version = "=0.12.1", default-features = false, features = ["aes"], optional = true }
 chacha20 = { version = "0.10.2", default-features = false, features = ["cipher", "xchacha"], optional = true }
 chacha20poly1305 = { version = "0.11.0", default-features = false, optional = true }
 poly1305 = { version = "0.9.1", default-features = false, optional = true }
@@ -49,6 +52,13 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
+
+[[bin]]
+name = "gcm-siv"
+path = "fuzz_targets/gcm_siv.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "differential"

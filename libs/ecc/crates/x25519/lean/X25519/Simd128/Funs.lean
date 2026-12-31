@@ -240,11 +240,11 @@ def batch.LengthMismatch.Insts.CoreErrorError : core.error.Error
 }
 
 /-- [x25519::LOW_BITS]
-    Source: 'src/lib.rs', lines 37:0-37:26 -/
+    Source: 'src/lib.rs', lines 43:0-43:26 -/
 @[global_simps, irreducible] def LOW_BITS : Std.Usize := 3#usize
 
 /-- [x25519::TOP_STEP]
-    Source: 'src/lib.rs', lines 36:0-36:28 -/
+    Source: 'src/lib.rs', lines 42:0-42:28 -/
 @[global_simps, irreducible] def TOP_STEP : Std.Usize := 253#usize
 
 /-- [x25519::lanes::{x25519::lanes::Wide}::low]:

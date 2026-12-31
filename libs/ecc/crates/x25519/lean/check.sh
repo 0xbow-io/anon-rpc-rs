@@ -16,10 +16,12 @@ readonly START_FROM=(crate)
 readonly CHARON_ARGS=(--opaque ecc_25519 --include ecc_25519::field::FIELD_BYTES
   --opaque ecc_field::dit)
 readonly EXTERNAL_TYPES=(ct_choice.choice.Choice ecc_25519.edwards.EdwardsPoint
-  ecc_25519.field.FieldElement ecc_25519.field.Sum ecc_field.dit.dit_state.Guard)
+  ecc_25519.field.FieldElement ecc_25519.field.Sum ecc_25519.scalar.Order
+  ecc_field.dit.dit_state.Guard ecc_field.element.Fe ecc_field.modulus.Modulus)
 readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe core.hint.black_box ct_choice.barrier.hide
-  ct_choice.choice.Choice.complement ct_choice.choice.Choice.from_eq ct_wipe.wipe.Wipe.Blanket.wipe
-  ecc_25519.edwards.EdwardsPoint.mul_base ecc_25519.edwards.EdwardsPoint.to_montgomery
+  ct_choice.choice.Choice.complement ct_choice.choice.Choice.from_eq
+  ct_wipe.wipe.Wipe.Blanket.wipe ecc_25519.edwards.EdwardsPoint.mul_base
+  ecc_25519.edwards.EdwardsPoint.to_montgomery
   ecc_25519.field.FieldElement.Insts.CoreCloneClone.clone
   ecc_25519.field.FieldElement.Insts.CoreDefaultDefault.default
   ecc_25519.field.FieldElement.add_for_mul ecc_25519.field.FieldElement.invert
@@ -28,8 +30,11 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe core.hint.black_box ct_
   ecc_25519.field.radix51.FieldElement.ONE ecc_25519.field.radix51.FieldElement.ZERO
   ecc_25519.field.radix51.FieldElement.from_bytes ecc_25519.field.radix51.FieldElement.mul
   ecc_25519.field.radix51.FieldElement.select ecc_25519.field.radix51.FieldElement.swap
-  ecc_25519.field.radix51.FieldElement.to_bytes ecc_25519.wipe.EdwardsPoint.wipe
-  ecc_25519.wipe.FieldElement.wipe ecc_field.dit.dit_state.Guard.set)
+  ecc_25519.field.radix51.FieldElement.to_bytes
+  ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4.MODULUS
+  ecc_25519.scalar.from_bytes_reduced ecc_25519.scalar.from_canonical_bytes
+  ecc_25519.scalar.to_bytes ecc_25519.wipe.EdwardsPoint.wipe ecc_25519.wipe.FieldElement.wipe
+  ecc_field.dit.dit_state.Guard.set ecc_field.element.Fe.mul ecc_field.wipe.Fe.wipe)
 readonly RELATIVE_SOURCES=true
 
 # The WebAssembly extraction: the same code over ecc-25519's 32-bit field. X25519/Wasm32's
@@ -48,11 +53,13 @@ readonly Wasm32_START_FROM=("${START_FROM[@]}")
 readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
 # The traits and the batch's error type have no #[cfg], so wasm32 shares the host's declarations,
 # which X25519/Wasm32/FunsExternal.lean's wrappers take.
-readonly Wasm32_HOST_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain batch.LengthMismatch)
+readonly Wasm32_HOST_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain batch.LengthMismatch
+  ecc_field.element.FieldParams)
 readonly Wasm32_EXTERNAL_TYPES=(ct_choice.choice.Choice ecc_25519.edwards.EdwardsPoint
-  ecc_25519.field.FieldElement ecc_25519.field.Sum ecc_field.dit.no_dit.Guard)
-readonly Wasm32_EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe core.hint.black_box
-  ct_choice.barrier.hide ct_choice.choice.Choice.complement ct_choice.choice.Choice.from_eq
+  ecc_25519.field.FieldElement ecc_25519.field.Sum ecc_25519.scalar.Order
+  ecc_field.dit.no_dit.Guard ecc_field.element.Fe ecc_field.modulus.Modulus)
+readonly Wasm32_EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe core.hint.black_box ct_choice.barrier.hide
+  ct_choice.choice.Choice.complement ct_choice.choice.Choice.from_eq
   ct_wipe.wipe.Wipe.Blanket.wipe ecc_25519.edwards.EdwardsPoint.mul_base
   ecc_25519.edwards.EdwardsPoint.to_montgomery
   ecc_25519.field.FieldElement.Insts.CoreCloneClone.clone
@@ -63,8 +70,11 @@ readonly Wasm32_EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe core.hint.black_
   ecc_25519.field.radix25.FieldElement.ONE ecc_25519.field.radix25.FieldElement.ZERO
   ecc_25519.field.radix25.FieldElement.from_bytes ecc_25519.field.radix25.FieldElement.mul
   ecc_25519.field.radix25.FieldElement.select ecc_25519.field.radix25.FieldElement.swap
-  ecc_25519.field.radix25.FieldElement.to_bytes ecc_25519.wipe.EdwardsPoint.wipe
-  ecc_25519.wipe.FieldElement.wipe ecc_field.dit.no_dit.Guard.set)
+  ecc_25519.field.radix25.FieldElement.to_bytes
+  ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4.MODULUS
+  ecc_25519.scalar.from_bytes_reduced ecc_25519.scalar.from_canonical_bytes
+  ecc_25519.scalar.to_bytes ecc_25519.wipe.EdwardsPoint.wipe ecc_25519.wipe.FieldElement.wipe
+  ecc_field.dit.no_dit.Guard.set ecc_field.element.Fe.mul ecc_field.wipe.Fe.wipe)
 readonly Armv7_TARGET=armv7-linux-androideabi
 readonly Armv7_BUILD_STD=core,alloc
 readonly Armv7_NAMESPACE=x25519.armv7

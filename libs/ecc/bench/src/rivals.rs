@@ -2,6 +2,15 @@ use std::hint::black_box;
 
 use crate::{POOL, values};
 
+pub(crate) const UNCLAMPED_OPS: [&str; 6] = [
+    "x25519-unclamped",
+    "x25519-base-unclamped",
+    "x25519-integer",
+    "scalar-wide",
+    "scalar-reduced",
+    "scalar-mul",
+];
+
 pub(crate) const OPS: [&str; 10] = [
     "p256-verify",
     "p256-ecdh",
@@ -314,6 +323,86 @@ pub(crate) fn awslc(op: &str, count: u64) -> Option<()> {
                     black_box(m),
                 ));
             });
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+fn wides() -> Vec<[u8; 64]> {
+    values()
+        .iter()
+        .zip(values().iter().rev())
+        .map(|(a, b)| {
+            let mut wide = [0u8; 64];
+            wide[..32].copy_from_slice(&a[..32]);
+            wide[32..].copy_from_slice(&b[..32]);
+            wide
+        })
+        .collect()
+}
+
+pub(crate) fn ours_unclamped(op: &str, count: u64) -> Option<()> {
+    use ecc_25519::scalar;
+    let wides = wides();
+    let keys: Vec<x25519::Scalar> = wides.iter().map(scalar::from_wide_bytes).collect();
+    let peers: Vec<[u8; 32]> = keys.iter().map(x25519::x25519_base_unclamped).collect();
+    let integers: Vec<[u8; 32]> = keys.iter().map(x25519::cofactor_integer).collect();
+    let raw = scalars();
+    match op {
+        "x25519-unclamped" => pooled(count, |i| {
+            black_box(x25519::x25519_unclamped(black_box(&keys[i]), &peers[POOL - 1 - i]));
+        }),
+        "x25519-base-unclamped" => pooled(count, |i| {
+            black_box(x25519::x25519_base_unclamped(black_box(&keys[i])));
+        }),
+        "x25519-integer" => pooled(count, |i| {
+            black_box(x25519::x25519_integer(black_box(&integers[i]), &peers[POOL - 1 - i]));
+        }),
+        "scalar-wide" => pooled(count, |i| {
+            black_box(scalar::from_wide_bytes(black_box(&wides[i])));
+        }),
+        "scalar-reduced" => pooled(count, |i| {
+            black_box(scalar::from_bytes_reduced(black_box(&raw[i])));
+        }),
+        "scalar-mul" => {
+            let mut acc = keys[0];
+            pooled(count, |i| acc = acc.mul(black_box(&keys[i])));
+            black_box(acc);
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+pub(crate) fn dalek_unclamped(op: &str, count: u64) -> Option<()> {
+    use curve25519_dalek_4::constants::X25519_BASEPOINT;
+    use curve25519_dalek_4::montgomery::MontgomeryPoint;
+    use curve25519_dalek_4::scalar::Scalar;
+    let wides = wides();
+    let keys: Vec<Scalar> = wides.iter().map(Scalar::from_bytes_mod_order_wide).collect();
+    let peers: Vec<MontgomeryPoint> = keys.iter().map(|k| X25519_BASEPOINT * k).collect();
+    let raw = scalars();
+    match op {
+        "x25519-unclamped" => pooled(count, |i| {
+            black_box(peers[POOL - 1 - i] * black_box(&keys[i]));
+        }),
+        "x25519-base-unclamped" => pooled(count, |i| {
+            black_box(X25519_BASEPOINT * black_box(&keys[i]));
+        }),
+        "x25519-base-unclamped-table" => pooled(count, |i| {
+            black_box(MontgomeryPoint::mul_base(black_box(&keys[i])));
+        }),
+        "scalar-wide" => pooled(count, |i| {
+            black_box(Scalar::from_bytes_mod_order_wide(black_box(&wides[i])));
+        }),
+        "scalar-reduced" => pooled(count, |i| {
+            black_box(Scalar::from_bytes_mod_order(black_box(raw[i])));
+        }),
+        "scalar-mul" => {
+            let mut acc = keys[0];
+            pooled(count, |i| acc *= black_box(&keys[i]));
+            black_box(acc);
         }
         _ => return None,
     }

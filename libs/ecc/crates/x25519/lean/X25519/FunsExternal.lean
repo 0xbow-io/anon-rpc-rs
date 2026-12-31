@@ -15,7 +15,10 @@ here unchanged. The rest:
 - the wipes overwrite a value with its wiped state (`ct_wipe::Wipe`): a `Plain` type's default
   value, or every item of an array; nothing reads a wiped value afterwards;
 - ecc-field's `dit::Guard::set` sets PSTATE.DIT with inline assembly where the CPU has it, which
-  changes no value (`X25519.TypesExternal`).
+  changes no value (`X25519.TypesExternal`);
+- `Fe::mul` takes a `FieldParams` instance, and this crate's extraction declares its own copy of
+  that trait, as ecc-25519's does, so `Fe.mul` here passes the same `MODULUS` on to EccField's;
+- `Fe::wipe` overwrites a scalar with zero, its wiped state.
 -/
 module
 public import Aeneas
@@ -56,5 +59,22 @@ def Array.Insts.Ct_wipeWipeWipe.wipe {T : Type _} {N : Std.Usize}
 @[rust_fun "ecc_field::dit::dit_state::{ecc_field::dit::dit_state::Guard}::set"]
 def ecc_field.dit.dit_state.Guard.set : Result ecc_field.dit.dit_state.Guard :=
   ok ()
+
+/-- This crate's `FieldParams` instance as EccField's: the same `MODULUS`. -/
+def ecc_field.element.FieldParams.toEccField {F : Type _} {N : Std.Usize}
+    (inst : ecc_field.element.FieldParams F N) : _root_.ecc_field.element.FieldParams F N :=
+  { MODULUS := inst.MODULUS }
+
+@[rust_fun "ecc_field::element::{ecc_field::element::Fe<@F, @N>}::mul"]
+def ecc_field.element.Fe.mul {F : Type _} {N : Std.Usize}
+    (inst : ecc_field.element.FieldParams F N) (a b : _root_.ecc_field.element.Fe F N) :
+    Result (_root_.ecc_field.element.Fe F N) :=
+  _root_.ecc_field.element.Fe.mul inst.toEccField a b
+
+@[rust_fun "ecc_field::wipe::{ecc_field::element::Fe<@F, @N>}::wipe"]
+def ecc_field.wipe.Fe.wipe {F : Type _} {N : Std.Usize}
+    (inst : ecc_field.element.FieldParams F N) (_x : _root_.ecc_field.element.Fe F N) :
+    Result (_root_.ecc_field.element.Fe F N) :=
+  _root_.ecc_field.element.Fe.ZERO inst.toEccField
 
 end x25519

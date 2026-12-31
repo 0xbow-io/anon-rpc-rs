@@ -11,6 +11,7 @@ members = [
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-tor-wasm",
     "crates/anon-rpc-wire",
+    "libs/aead/crates/aes-gcm-siv",
     "libs/blake/crates/blake2",
     "libs/blake/crates/blake3",
     "libs/channel/crates/channel",
@@ -42,6 +43,7 @@ stubbing = true
 # The simulators run whole handshakes and connections for each seed, so
 # their tests take minutes without optimization.
 [profile.dev.package]
+aes-gcm-siv-aead = { opt-level = 1 }
 blake2-hash = { opt-level = 1 }
 blake3-hash = { opt-level = 1 }
 websocket-client = { opt-level = 1 }
@@ -79,6 +81,7 @@ codegen-units = 1
 opt-level = "z"
 
 [profile.release.package]
+aes-gcm-siv-aead = { opt-level = 3 }
 blake2-hash = { opt-level = 3 }
 blake3-hash = { opt-level = 3 }
 websocket-client = { opt-level = 3 }

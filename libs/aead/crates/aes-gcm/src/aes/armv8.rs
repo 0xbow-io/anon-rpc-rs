@@ -528,6 +528,126 @@ fn store_at(buffer: &mut [u8], at: usize, value: uint8x16_t) {
 }
 
 #[inline(never)]
+pub(crate) fn siv_ctr(
+    keys: &[Block; MAX_ROUND_KEYS],
+    rounds: usize,
+    initial: &Block,
+    buffer: &mut [u8],
+) {
+    assert!(
+        available(),
+        "the AES backend runs only where the CPU has the instructions"
+    );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    match rounds {
+        // SAFETY: `available` found the `aes` feature, the only one `siv_ctr_aes` enables.
+        10 => unsafe { siv_ctr_aes::<10>(keys, initial, buffer) },
+        // SAFETY: as for 10 rounds.
+        _ => unsafe { siv_ctr_aes::<14>(keys, initial, buffer) },
+    }
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+fn siv_counter_block(base: uint32x4_t, first: u32, n: u32) -> uint8x16_t {
+    vreinterpretq_u8_u32(vsetq_lane_u32::<0>(first.wrapping_add(n), base))
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`round` stays below `NR - 1`, below `MAX_ROUND_KEYS`, and `k` below `CTR_LANES`"
+)]
+fn siv_middle_rounds<const NR: usize>(
+    rk: &[uint8x16_t; MAX_ROUND_KEYS],
+    s: &mut [uint8x16_t; CTR_LANES],
+) {
+    let mut round = 0;
+    // Bound: `NR - 1` middle rounds.
+    while round + 1 < NR {
+        let mut k = 0;
+        // Bound: `CTR_LANES` blocks.
+        while k < CTR_LANES {
+            s[k] = vaesmcq_u8(vaeseq_u8(s[k], rk[round]));
+            k += 1;
+        }
+        round += 1;
+    }
+}
+
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`NR` is 10 or 14, asserted, `k` stays below `CTR_LANES`, and every block read or \
+              written lies below `len`, which each loop checks"
+)]
+fn siv_ctr_aes<const NR: usize>(
+    keys: &[Block; MAX_ROUND_KEYS],
+    initial: &Block,
+    buffer: &mut [u8],
+) {
+    assert!(
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
+    let mut i = 0;
+    // Bound: `NR + 1` round keys.
+    while i <= NR {
+        rk[i] = load(&keys[i]);
+        i += 1;
+    }
+    let base = vreinterpretq_u32_u8(load(initial));
+    let first = u32::from_le_bytes([initial[0], initial[1], initial[2], initial[3]]);
+    let len = buffer.len();
+    let mut offset = 0;
+    let mut n = 0u32;
+    // Bound: eight blocks per iteration: at most `len / 128` iterations, bounded by the buffer.
+    while len - offset >= 16 * CTR_LANES {
+        let mut s = [vdupq_n_u8(0); CTR_LANES];
+        let mut k = 0;
+        let mut step = 0u32;
+        // Bound: `CTR_LANES` blocks.
+        while k < CTR_LANES {
+            s[k] = siv_counter_block(base, first, n.wrapping_add(step));
+            k += 1;
+            step += 1;
+        }
+        siv_middle_rounds::<NR>(&rk, &mut s);
+        k = 0;
+        // Bound: `CTR_LANES` blocks.
+        while k < CTR_LANES {
+            let pad = veorq_u8(vaeseq_u8(s[k], rk[NR - 1]), rk[NR]);
+            let at = offset + 16 * k;
+            store_at(buffer, at, veorq_u8(load_at(buffer, at), pad));
+            k += 1;
+        }
+        n = n.wrapping_add(CTR_STEP);
+        offset += 16 * CTR_LANES;
+    }
+    // Bound: at most seven iterations, the last whole blocks one at a time.
+    while len - offset >= 16 {
+        let pad = encrypt_block::<NR>(&rk, siv_counter_block(base, first, n));
+        store_at(buffer, offset, veorq_u8(load_at(buffer, offset), pad));
+        n = n.wrapping_add(1);
+        offset += 16;
+    }
+    if offset < len {
+        let mut pad = [0u8; 16];
+        store(
+            &mut pad,
+            encrypt_block::<NR>(&rk, siv_counter_block(base, first, n)),
+        );
+        xor_tail(buffer, offset, &pad);
+        pad.wipe();
+    }
+}
+
+#[inline(never)]
 pub(crate) fn encrypt_one(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, block: &Block) -> Block {
     assert!(
         available(),

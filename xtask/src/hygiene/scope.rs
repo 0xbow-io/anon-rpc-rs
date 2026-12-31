@@ -15,6 +15,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/aead/crates/aead-ciphers",
     "libs/channel/crates/channel",
     "libs/aead/crates/aes-gcm",
+    "libs/aead/crates/aes-gcm-siv",
     "libs/blake/crates/blake2",
     "libs/blake/crates/blake3",
     "libs/aead/crates/chacha20-poly1305",

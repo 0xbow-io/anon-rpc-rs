@@ -1,0 +1,50 @@
+[package]
+name = "aes-gcm-siv-aead"
+description = "AES-256-GCM-SIV (RFC 8452), constant time, no_std."
+version = "0.1.0-alpha.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/privacy-pools-sdk-rs-v2"
+documentation = "https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/aead"
+keywords = ["aead", "aes-gcm-siv", "constant-time", "no_std"]
+categories = ["cryptography", "no-std"]
+publish = false
+
+[lib]
+name = "aes_gcm_siv"
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+default = ["std"]
+# Detects the AES and PMULL, or AES-NI and PCLMULQDQ, instructions at run time through aes-gcm.
+std = ["alloc", "aes-gcm/std"]
+# The seal and open calls that return a new vector.
+alloc = ["aead-ciphers/alloc", "aes-gcm/alloc"]
+# The portable constructor, for the known-answer vectors on both backends. Not a stable API.
+kat = ["alloc", "aes-gcm/kat"]
+
+[dependencies]
+aead-ciphers = { version = "=0.1.0-alpha.0", path = "../aead-ciphers", default-features = false }
+aes-gcm = { package = "provisional-aes-gcm", version = "=0.1.0-alpha.0", path = "../aes-gcm", default-features = false }
+ct-wipe = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/wipe", default-features = false }
+
+# The known-answer runner (tests/kat.rs) checks the portable backend beside the detected one.
+[dev-dependencies]
+aes-gcm-siv = { package = "aes-gcm-siv-aead", path = ".", features = ["kat"] }

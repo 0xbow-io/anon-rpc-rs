@@ -1,11 +1,12 @@
 # aead
 
-Authenticated encryption with associated data in two `no_std` crates, whose only dependencies are the ct library's `ct-choice` and `ct-wipe`:
+Authenticated encryption with associated data in three `no_std` crates, whose only dependencies are the ct library's `ct-choice` and `ct-wipe`:
 
 - `chacha20-poly1305` (package `provisional-chacha20-poly1305`): ChaCha20-Poly1305 (`AEAD_CHACHA20_POLY1305`, RFC 8439) and XChaCha20-Poly1305 (draft-irtf-cfrg-xchacha-03), with ChaCha20 and Poly1305 on their own.
 - `aes-gcm` (package `provisional-aes-gcm`): AES-128-GCM and AES-256-GCM (`AEAD_AES_128_GCM` and `AEAD_AES_256_GCM`, FIPS 197 and SP 800-38D) with a 96-bit nonce and a 128-bit tag, the AEADs of TLS 1.3. It also exposes AES counter mode, the AES-128 block cipher in both directions and POLYVAL (RFC 8452), which Tor's Counter Galois Onion relay encryption builds on.
+- `aes-gcm-siv` (package `aes-gcm-siv-aead`): AES-256-GCM-SIV (`AEAD_AES_256_GCM_SIV`, RFC 8452), which Nym's packets use, with a 96-bit nonce and a 128-bit tag. It runs on the AES and POLYVAL of `aes-gcm`.
 
-Both build on `aead-ciphers`, which holds the `Error` type they return, the constant-time tag compare and the buffers of the vector-returning forms. Each AEAD crate re-exports `Error` and `TAG_BYTES`, so a caller depends on the AEAD crate alone. The other public items of `aead-ciphers`, and each crate's `kat` module, exist for the AEAD crates and the test vectors and aren't a stable API.
+All three build on `aead-ciphers`, which holds the `Error` type they return, the constant-time tag compare and the buffers of the vector-returning forms. Each AEAD crate re-exports `Error` and `TAG_BYTES`, so a caller depends on the AEAD crate alone. The other public items of `aead-ciphers`, and each crate's `kat` module, exist for the AEAD crates and the test vectors and aren't a stable API.
 
 This implementation is unaudited.
 
@@ -36,11 +37,14 @@ Each module follows these specifications:
 | `ghash` | SP 800-38D sections 6.3 and 6.4 |
 | `gcm` | SP 800-38D sections 6.2, 6.5, 7.1 and 7.2, as RFC 5116 section 5 uses them |
 | `block` | FIPS 197 sections 5.1 to 5.3; the inverse S-box is the forward circuit between two inverse affine maps |
+| `aes_gcm_siv` | RFC 8452 sections 4 and 5 for AES-256: the record keys of section 4, POLYVAL over the padded associated data, the padded plaintext and the length block, and the counter blocks of the tag with bit 7 of octet 15 set and a 32-bit little-endian counter that wraps |
 | `polyval` | RFC 8452 section 3 and appendix A: `POLYVAL(H, X) = ByteReverse(GHASH(mulX_GHASH(ByteReverse(H)), ByteReverse(X)))` |
 
 ## Opening
 
 Opening computes the tag over the ciphertext and associated data first and compares it with the given tag in constant time. Only a matching tag lets it decrypt. A bad tag returns `Error::Unauthentic` and zeroes the buffer, so a caller that ignores the error reads neither plaintext nor ciphertext as plaintext. The vector-returning `open` also returns `Error::Unauthentic` for input shorter than a tag. The incumbents leave the ciphertext in the buffer instead.
+
+AES-256-GCM-SIV's tag covers the plaintext, so `open` decrypts first and compares the tag it computes over the result. On a bad tag it zeroes the buffer, which then holds plaintext, and returns `Error::Unauthentic`.
 
 ## Limits
 
@@ -51,6 +55,8 @@ Lengths past the standards' limits are typed errors:
 | Plaintext | `P_MAX = 274,877,906,880` octets (RFC 8439 section 2.8): keystream blocks 1 to `2^32 - 1` | `2^36 - 32` octets (SP 800-38D section 5.2.1.1), `Error::TooLong` |
 | Associated data | `2^64 - 1` octets, more than any buffer | `2^61 - 1` octets, `Error::AadTooLong` |
 | ChaCha20 keystream | The last block is number `2^32 - 1`; `apply_keystream` refuses a buffer past it with `Error::CounterExhausted` | n/a |
+
+AES-256-GCM-SIV takes plaintexts and associated data of up to `P_MAX = A_MAX = 2^36` octets (RFC 8452 section 6), and returns `Error::TooLong` and `Error::AadTooLong` past them.
 
 Two of the limits differ from what other implementations enforce:
 
@@ -65,7 +71,7 @@ The vector backends' sizes follow from the 32 vector registers of aarch64. NEON 
 
 The bitsliced AES puts the octet in row `r` and column `c` of block `k` (FIPS 197 section 3.4) at bit `16r + 4c + k` of each word, so `ShiftRows` rotates 16-bit fields and `MixColumns` reaches the next row by rotating the word by 16. GHASH holds a block as the big-endian integer of its octets, so coefficient `i` is bit `127 - i` and multiplying by `x` shifts right by one. `Limbs64` keeps `h2` at most 4 between blocks and below 8 within one, and `s1 = r1 + r1 / 4` is exactly `5 r1 / 4` because the clamp clears the two low bits of `r1`. With `r0` and `r1` below `2^60` and `s1` below `2^61`, each 128-bit sum stays below `2^127`.
 
-The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/aead/constant-time-review) lists every branch, loop bound and table lookup and the data that decides it. `scripts/ct_asm.sh` lists the conditional branches and selects that release builds emit for five targets, and `crates/aead-ciphers/examples/aead_ciphers_dudect.rs` times the secret paths with the dudect method. It holds `PSTATE.DIT` where the processor has it, as the Tor and TLS clients do, and `-- 5000000 nodit` runs it without.
+The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/aead/constant-time-review) lists every branch, loop bound and table lookup and the data that decides it. `scripts/ct_asm.sh` lists the conditional branches and selects that release builds emit for five targets, and `crates/aead-ciphers/examples/aead_ciphers_dudect.rs` times the secret paths with the dudect method, and `crates/aes-gcm-siv/examples/aes_gcm_siv_dudect.rs` those of AES-256-GCM-SIV: sealing under a zero and a random key and text, on both backends, and opening a tag wrong in its first or its last octet. It holds `PSTATE.DIT` where the processor has it, as the Tor and TLS clients do, and `-- 5000000 nodit` runs it without.
 
 ## Test vectors
 
@@ -75,6 +81,12 @@ GCM needs no AES inverse cipher, so `kat.rs` checks a vector of the inverse ciph
 
 ```sh
 cargo test -p aead-ciphers --test kat
+```
+
+`crates/aes-gcm-siv/tests/kat.rs` runs the 26 AES-256-GCM-SIV vectors of RFC 8452 appendices C.2 and C.3 through the detected backend and the portable one. Each vector must seal to its ciphertext and tag and open back, a flipped octet in any position must be refused, and a refused open must leave the buffer zero:
+
+```sh
+cargo test -p aes-gcm-siv-aead --test kat
 ```
 
 On WebAssembly, the test checks the files one after another, because WASI has no threads. To check the SIMD backend, build the test for `wasm32-wasip1` with `CARGO_ENCODED_RUSTFLAGS=-Ctarget-feature=+simd128` and run it under a WASI runtime with the library directory preopened.
@@ -99,6 +111,13 @@ With the oracles, the same seeds must give the same digests:
 ```sh
 cargo run --release --locked --manifest-path libs/aead/fuzz/Cargo.toml --example replay -- --seed 1 --digest e7df716d2a96ba61
 cargo run --release --locked --manifest-path libs/aead/fuzz/Cargo.toml --example replay -- --seed 2 --digest e28d4648493625ca
+```
+
+`siv_replay` replays the `gcm-siv` target, which compares `Aes256GcmSiv` on both backends with RustCrypto's `aes-gcm-siv` 0.12.1: sealing, opening, opening a forged tag and the vector forms. Three planted bugs must be caught: a nonce left out of the record keys, associated data left out of the tag and a dropped partial block.
+
+```sh
+cargo run --release --locked --manifest-path libs/aead/fuzz/Cargo.toml --example siv_replay -- --seed 1 --digest 62db2b6129d3df6b
+cargo run --release --locked --manifest-path libs/aead/fuzz/Cargo.toml --example siv_replay -- --seed 2 --digest 09c40e12a996e815
 ```
 
 ## Proofs
@@ -157,6 +176,8 @@ cargo kani -p provisional-aes-gcm
 ```
 
 On an aarch64 host the `provisional-aes-gcm` run checks the `unsafe` blocks of the AES and PMULL backends. For both key sizes, for `gctr` up to 159 octets and for GHASH up to 159 octets of each input, the calls into the instruction kernels neither panic nor leave their buffers, whatever the instructions return. These bounds reach every loop and the partial block. Three harnesses call `armv8::encrypt_one`, on any block, `armv8::ctr_xor`, on any counter block and two, three or four blocks of any data, and `armv8::ctr_run`, on any counter block and up to 159 octets, with any round keys and 10 or 14 rounds. The 159 octets reach `ctr_run`'s groups of eight, four and one blocks and its partial block. Counter mode runs on all three. An Armv8 schedule holds only 16- or 32-octet keys, so the Armv8 entry points assert 10 or 14 rounds and have no 12-round arm. The harnesses don't reach the one-pass kernel, which runs from 512 octets; its loads and stores go through the same asserted `load_at` and `store_at`, `Armv8.gcm_aes_spec` proves that no assertion fails, and the differential fuzz target runs it up to 16 KiB and one octet. Kani 0.68.0 compiles only for its host, so an x86_64 host checks the AES-NI and PCLMULQDQ backends. Their harnesses keep the aarch64 bounds and stub `aes::x86::available` and `ghash::clmul::available` to report the instructions, and `_mm_aesenc_si128`, `_mm_aesenclast_si128` and `_mm_clmulepi64_si128` to return any value. The AES-NI key schedule is the portable one, so its S-box, `aes::sub_word`, returns any word, as the AESE instruction does in the Armv8 schedule's harness. The harnesses run the key expansion and `encrypt4` for both key sizes, and `x86::encrypt4` on any round keys and blocks with 10 or 14 rounds. `Gcm::ctr` and `Gcm::seal` run up to 159 octets, with `aes::key_expansion` stubbed to return any schedule, and GHASH up to 159 octets of each input. Each key size has its own harness, because with a symbolic key length CBMC ran out of memory. For the same reason, the AES-256 seal takes at most 95 octets of additional data, which still reach every GHASH loop and the partial block. On x86_64, `Aes128Ctr` and `Aes256Ctr` call the same `x86::encrypt4` from safe code, so no harness matches the Armv8 `ctr_xor` one. The inverse cipher of `block::Aes128Dec` has one harness per backend, `armv8_invert_and_decrypt_one_stay_in_bounds` and `aes_ni_invert_and_decrypt_one_stay_in_bounds`, which invert any round keys and decrypt any block with every round count the backend accepts. Each decrypts from the full schedule and from only its first `rounds + 1` keys, as `Aes128Dec` keeps them, with the Armv8 `AESD` and `AESIMC` and the x86 `AESDEC`, `AESDECLAST` and `AESIMC` intrinsics returning any value. On aarch64, POLYVAL runs its own PMULL kernel (`polyval/pmull.rs`), which multiplies by the key directly instead of through GHASH's byte reversal and folds four blocks per reduction. `Polyval::hash_padded(lead, rest)` hashes whole blocks followed by octets that it pads with zeros to a block, so a caller that hashes a header and a body needs no buffer to join them. The kernel reads the blocks in place. When `rest` ends in a partial block and holds 16 octets or more, the kernel loads its last 16 octets and moves the partial block to the front with `TBL`, whose indexes past 15 give zeros. The 1 to 3 blocks after the last group of four take their key powers from a match with fixed arms, so the compiler keeps the powers in registers. `polyval_pmull_hash_stays_in_bounds` runs `Polyval` on 1, 3, 4, 7 and 32 blocks, `Polyval::hash_padded` on two blocks and up to 95 more octets, and `PolyvalBlock` on 1 and 3, under any key, with `PMULL`, `PMULL2` and `TBL` returning any value. Elsewhere POLYVAL is safe code over GHASH's key. The Lean theorems `AesGcm.Cgo.<T>.decrypt_spec` and `hash_padded_spec` cover the inverse cipher and this kernel. The WebAssembly backend is safe code, and the harnesses leave it out.
+
+For GCM-SIV, `armv8_siv_ctr_stays_in_bounds` calls `armv8::siv_ctr` with any round keys, 10 or 14 rounds, any initial block and up to 159 octets, which reaches the eight-block pass, the single blocks and the partial block. `polyval_pmull_hash_segments_stays_in_bounds` calls `Polyval::hash_segments` on up to 95 octets of associated data and of text. The Lean extraction of `aes-gcm` covers `Aes256Enc`, `siv_ctr` and `hash_segments` on every backend, and the existing theorems still hold over it, but no theorem yet states what those three compute, and `aes-gcm-siv` has no Lean package.
 
 ## Benchmarks
 
@@ -228,6 +249,20 @@ Counter mode takes these instructions and cycles on the same machine in December
 `Aes128Ctr` takes fewer cycles at every length. At 1 and 7 octets it retires up to 11 more instructions than `ctr`: the buffered keystream and the choice of path cost instructions that run alongside the AES instructions.
 
 On wasm32 under Node.js, where AES runs bitsliced, 509 octets of keystream from a keyed `Ctr` take 3.98 µs against 2.61 µs for `ctr` with `aes`. With the `simd128` target feature they take 2.14 µs against 2.48 µs.
+
+AES-256-GCM-SIV takes these instructions per message on the same machine in December 2026, the median of five runs of keyed ciphers, against RustCrypto's `aes-gcm-siv` 0.12.1. Peak memory is the same for both, and the heap holds 3,568 octets for the bench's 8 ciphers against 5,472:
+
+| Operation | `aes-gcm-siv` | RustCrypto's `aes-gcm-siv` |
+| --- | ---: | ---: |
+| Seal, 0 octets | 953 | 1,306 |
+| Seal, 64 octets | 1,249 | 1,606 |
+| Open, 64 octets | 1,300 | 1,665 |
+| Seal, 2 KiB | 7,267 | 8,656 |
+| Open, 2 KiB | 7,361 | 8,664 |
+| Refuse a forged tag, 2 KiB | 7,521 | 14,427 |
+| Seal, 16 KiB | 50,936 | 59,513 |
+
+Each message derives its record keys with the counter kernel, eight blocks a pass, and hashes the associated data and the text in place with the four-block PMULL POLYVAL. An `Aes256GcmSiv` holds 241 octets on every target, its key-generating key's round keys and the backend, against 480 for RustCrypto's on aarch64 and x86_64. The bitsliced backend slices the round keys on each call in place of keeping a sliced schedule.
 
 ## License
 

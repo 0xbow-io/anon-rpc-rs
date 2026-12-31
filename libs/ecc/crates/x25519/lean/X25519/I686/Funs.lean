@@ -84,6 +84,16 @@ def ecc_25519.field.FieldElement.Insts.CoreMarkerCopy : core.marker.Copy
   cloneInst := ecc_25519.field.FieldElement.Insts.CoreCloneClone
 }
 
+/-- Trait implementation: [ecc_25519::scalar::{impl ecc_field::element::FieldParams<4usize> for ecc_25519::scalar::Order}]
+    Source: 'libs/ecc/crates/curve25519/src/scalar.rs', lines 27:0-27:33
+    Name pattern: [ecc_field::element::FieldParams<ecc_25519::scalar::Order, 4>] -/
+@[reducible, rust_trait_impl
+  "ecc_field::element::FieldParams<ecc_25519::scalar::Order, 4>"]
+def ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4 :
+  ecc_field.element.FieldParams ecc_25519.scalar.Order 4#usize := {
+  MODULUS := ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4.MODULUS
+}
+
 /-- Trait implementation: [ecc_25519::wipe::{impl core::default::Default for ecc_25519::field::FieldElement}]
     Source: 'libs/ecc/crates/curve25519/src/wipe.rs', lines 19:0-19:29
     Name pattern: [core::default::Default<ecc_25519::field::FieldElement>] -/
@@ -237,7 +247,7 @@ def batch.LengthMismatch.Insts.CoreErrorError : core.error.Error
 }
 
 /-- [x25519::clamp]:
-    Source: 'src/lib.rs', lines 40:0-46:1
+    Source: 'src/lib.rs', lines 46:0-52:1
     Visibility: public -/
 def clamp
   (scalar : Array Std.U8 32#usize) : Result (Array Std.U8 32#usize) := do
@@ -253,7 +263,7 @@ def clamp
   Array.update scalar2 i2 i6
 
 /-- [x25519::ladder_step]:
-    Source: 'src/lib.rs', lines 191:0-211:1 -/
+    Source: 'src/lib.rs', lines 197:0-217:1 -/
 def ladder_step
   (x1 : ecc_25519.field.FieldElement) (x2 : ecc_25519.field.FieldElement)
   (z2 : ecc_25519.field.FieldElement) (x3 : ecc_25519.field.FieldElement)
@@ -282,7 +292,7 @@ def ladder_step
   ok (x21, z21, x31, z31)
 
 /-- [x25519::double]:
-    Source: 'src/lib.rs', lines 183:0-189:1 -/
+    Source: 'src/lib.rs', lines 189:0-195:1 -/
 def double
   (x2 : ecc_25519.field.FieldElement) (z2 : ecc_25519.field.FieldElement) :
   Result (ecc_25519.field.FieldElement × ecc_25519.field.FieldElement)
@@ -299,7 +309,7 @@ def double
   ok (x21, z21)
 
 /-- [x25519::position_bits]:
-    Source: 'src/lib.rs', lines 49:0-51:1 -/
+    Source: 'src/lib.rs', lines 55:0-57:1 -/
 def position_bits (t : Std.Usize) : Result Std.U32 := do
   let i ← lift (t &&& 255#usize)
   let i1 ← lift (UScalar.cast .U32 i)
@@ -308,7 +318,7 @@ def position_bits (t : Std.Usize) : Result Std.U32 := do
   ok (i3 &&& 4294967294#u32)
 
 /-- [x25519::swap_at]:
-    Source: 'src/lib.rs', lines 122:0-124:1 -/
+    Source: 'src/lib.rs', lines 128:0-130:1 -/
 def swap_at
   (swaps : Array Std.U32 254#usize) (step : Std.Usize) : Result Std.U32 := do
   let i ← Array.index_usize swaps step
@@ -317,15 +327,15 @@ def swap_at
   ok (i2 &&& 1#u32)
 
 /-- [x25519::LOW_BITS]
-    Source: 'src/lib.rs', lines 37:0-37:26 -/
+    Source: 'src/lib.rs', lines 43:0-43:26 -/
 @[global_simps, irreducible] def LOW_BITS : Std.Usize := 3#usize
 
 /-- [x25519::TOP_STEP]
-    Source: 'src/lib.rs', lines 36:0-36:28 -/
+    Source: 'src/lib.rs', lines 42:0-42:28 -/
 @[global_simps, irreducible] def TOP_STEP : Std.Usize := 253#usize
 
 /-- [x25519::swap_words]: loop body 0:
-    Source: 'src/lib.rs', lines 106:4-112:5 -/
+    Source: 'src/lib.rs', lines 112:4-118:5 -/
 @[rust_loop_body]
 def swap_words_loop.body
   (k : Array Std.U8 32#usize) (swaps : Array Std.U32 254#usize)
@@ -354,7 +364,7 @@ def swap_words_loop.body
   else ok (done (swaps, previous))
 
 /-- [x25519::swap_words]: loop 0:
-    Source: 'src/lib.rs', lines 106:4-112:5 -/
+    Source: 'src/lib.rs', lines 112:4-118:5 -/
 @[rust_loop]
 def swap_words_loop
   (k : Array Std.U8 32#usize) (swaps : Array Std.U32 254#usize)
@@ -366,7 +376,7 @@ def swap_words_loop
     (swaps, previous, t)
 
 /-- [x25519::swap_words]:
-    Source: 'src/lib.rs', lines 97:0-115:1 -/
+    Source: 'src/lib.rs', lines 103:0-121:1 -/
 def swap_words
   (k : Array Std.U8 32#usize) (swaps : Array Std.U32 254#usize) :
   Result (Array Std.U32 254#usize)
@@ -380,7 +390,7 @@ def swap_words
   ok (black_box_back a)
 
 /-- [x25519::ladder]: loop body 0:
-    Source: 'src/lib.rs', lines 138:4-144:5 -/
+    Source: 'src/lib.rs', lines 144:4-150:5 -/
 @[rust_loop_body]
 def ladder_loop0.body
   (x1 : ecc_25519.field.FieldElement) (swaps : Array Std.U32 254#usize)
@@ -405,7 +415,7 @@ def ladder_loop0.body
   else ok (done (x2, z2, x3, z3))
 
 /-- [x25519::ladder]: loop 0:
-    Source: 'src/lib.rs', lines 138:4-144:5 -/
+    Source: 'src/lib.rs', lines 144:4-150:5 -/
 @[rust_loop]
 def ladder_loop0
   (x1 : ecc_25519.field.FieldElement) (x2 : ecc_25519.field.FieldElement)
@@ -421,7 +431,7 @@ def ladder_loop0
     (x2, z2, x3, z3, step)
 
 /-- [x25519::ladder]: loop body 1:
-    Source: 'src/lib.rs', lines 151:4-154:5 -/
+    Source: 'src/lib.rs', lines 157:4-160:5 -/
 @[rust_loop_body]
 def ladder_loop1.body
   (x2 : ecc_25519.field.FieldElement) (z2 : ecc_25519.field.FieldElement)
@@ -438,7 +448,7 @@ def ladder_loop1.body
   else ok (done (x2, z2))
 
 /-- [x25519::ladder]: loop 1:
-    Source: 'src/lib.rs', lines 151:4-154:5 -/
+    Source: 'src/lib.rs', lines 157:4-160:5 -/
 @[rust_loop]
 def ladder_loop1
   (x2 : ecc_25519.field.FieldElement) (z2 : ecc_25519.field.FieldElement)
@@ -450,7 +460,7 @@ def ladder_loop1
     (x2, z2, doubling)
 
 /-- [x25519::ladder]:
-    Source: 'src/lib.rs', lines 126:0-156:1 -/
+    Source: 'src/lib.rs', lines 132:0-162:1 -/
 def ladder
   (k : Array Std.U8 32#usize) (x1 : ecc_25519.field.FieldElement) :
   Result (ecc_25519.field.FieldElement × ecc_25519.field.FieldElement)
@@ -778,7 +788,7 @@ def batch.x25519_batch_array
   ok (to_slice_mut_back s1)
 
 /-- [x25519::BASE_POINT]
-    Source: 'src/lib.rs', lines 30:0-34:2
+    Source: 'src/lib.rs', lines 36:0-40:2
     Visibility: public -/
 @[global_simps, irreducible]
 def BASE_POINT : Result (Array Std.U8 32#usize) :=
@@ -786,7 +796,7 @@ def BASE_POINT : Result (Array Std.U8 32#usize) :=
   Array.update u 0#usize 9#u8
 
 /-- [x25519::x25519]:
-    Source: 'src/lib.rs', lines 54:0-64:1
+    Source: 'src/lib.rs', lines 60:0-70:1
     Visibility: public -/
 def x25519
   (scalar : Array Std.U8 32#usize) (u : Array Std.U8 32#usize) :
@@ -807,7 +817,7 @@ def x25519
   ok out
 
 /-- [x25519::x25519_base]:
-    Source: 'src/lib.rs', lines 67:0-75:1
+    Source: 'src/lib.rs', lines 73:0-81:1
     Visibility: public -/
 def x25519_base
   (scalar : Array Std.U8 32#usize) : Result (Array Std.U8 32#usize) := do
@@ -822,7 +832,7 @@ def x25519_base
   ok out
 
 /-- [x25519::is_contributory]: loop body 0:
-    Source: 'src/lib.rs', lines 86:4-89:5
+    Source: 'src/lib.rs', lines 92:4-95:5
     Visibility: public -/
 @[rust_loop_body]
 def is_contributory_loop.body
@@ -839,7 +849,7 @@ def is_contributory_loop.body
   else ok (done acc)
 
 /-- [x25519::is_contributory]: loop 0:
-    Source: 'src/lib.rs', lines 86:4-89:5
+    Source: 'src/lib.rs', lines 92:4-95:5
     Visibility: public -/
 @[rust_loop]
 def is_contributory_loop
@@ -851,12 +861,398 @@ def is_contributory_loop
     (acc, i)
 
 /-- [x25519::is_contributory]:
-    Source: 'src/lib.rs', lines 82:0-91:1
+    Source: 'src/lib.rs', lines 88:0-97:1
     Visibility: public -/
 def is_contributory
   (shared : Array Std.U8 32#usize) : Result ct_choice.choice.Choice := do
   let acc ← is_contributory_loop shared 0#u64 0#usize
   let c ← ct_choice.choice.Choice.from_eq acc 0#u64
   ct_choice.choice.Choice.complement c
+
+/-- [x25519::unclamped::INTEGER_BITS]
+    Source: 'src/unclamped.rs', lines 8:0-8:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def unclamped.INTEGER_BITS : Result Std.Usize :=
+  8#usize * ecc_25519.field.FIELD_BYTES
+
+/-- [x25519::unclamped::SCALAR_BITS]
+    Source: 'src/unclamped.rs', lines 9:0-9:31 -/
+@[global_simps, irreducible] def unclamped.SCALAR_BITS : Std.Usize := 253#usize
+
+/-- [x25519::unclamped::COFACTOR_SHIFT]
+    Source: 'src/unclamped.rs', lines 10:0-10:30 -/
+@[global_simps, irreducible] def unclamped.COFACTOR_SHIFT : Std.U32 := 3#u32
+
+/-- [x25519::unclamped::swap_at]:
+    Source: 'src/unclamped.rs', lines 140:0-142:1 -/
+def unclamped.swap_at
+  {N : Std.Usize} (swaps : Array Std.U32 N) (step : Std.Usize) :
+  Result Std.U64
+  := do
+  let i ← Array.index_usize swaps step
+  let i1 ← position_bits step
+  let i2 ← lift (i ^^^ i1)
+  let i3 ← lift (i2 &&& 1#u32)
+  ok (core.convert.num.FromU64U32.from i3)
+
+/-- [x25519::unclamped::swap_words]: loop body 0:
+    Source: 'src/unclamped.rs', lines 124:4-130:5 -/
+@[rust_loop_body]
+def unclamped.swap_words_loop.body
+  {N : Std.Usize} (k : Array Std.U8 32#usize) (swaps : Array Std.U32 N)
+  (previous : Std.U32) (t : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 N) × Std.U32 × Std.Usize) ((Array
+    Std.U32 N) × Std.U32))
+  := do
+  if t > 0#usize
+  then
+    let i ← t - 1#usize
+    let i1 ← i / 8#usize
+    let i2 ← Array.index_usize k i1
+    let i3 ← lift (core.convert.num.FromU64U8.from i2)
+    let i4 ← ct_choice.barrier.hide i3
+    let a ← lift (core.num.U64.to_le_bytes i4)
+    let byte ← Array.index_usize a 0#usize
+    let i5 ← i % 8#usize
+    let i6 ← byte >>> i5
+    let i7 ← lift (i6 &&& 1#u8)
+    let bit ← lift (core.convert.num.FromU32U8.from i7)
+    let i8 ← lift (bit ^^^ previous)
+    let i9 ← position_bits t
+    let i10 ← lift (i8 ||| i9)
+    let a1 ← Array.update swaps t i10
+    ok (cont (a1, bit, i))
+  else ok (done (swaps, previous))
+
+/-- [x25519::unclamped::swap_words]: loop 0:
+    Source: 'src/unclamped.rs', lines 124:4-130:5 -/
+@[rust_loop]
+def unclamped.swap_words_loop
+  {N : Std.Usize} (k : Array Std.U8 32#usize) (swaps : Array Std.U32 N)
+  (previous : Std.U32) (t : Std.Usize) :
+  Result ((Array Std.U32 N) × Std.U32)
+  := do
+  loop
+    (fun (swaps1, previous1, t1) => unclamped.swap_words_loop.body k swaps1
+      previous1 t1)
+    (swaps, previous, t)
+
+/-- [x25519::unclamped::swap_words]:
+    Source: 'src/unclamped.rs', lines 111:0-133:1 -/
+def unclamped.swap_words
+  {N : Std.Usize} (k : Array Std.U8 32#usize) (swaps : Array Std.U32 N) :
+  Result (Array Std.U32 N)
+  := do
+  let i ← unclamped.SCALAR_BITS + 1#usize
+  if N = i
+  then ok ()
+  else
+    do
+    let i1 ← unclamped.INTEGER_BITS
+    let i2 ← i1 + 1#usize
+    massert (N = i2)
+  let t ← N - 1#usize
+  let (swaps1, previous) ← unclamped.swap_words_loop k swaps 0#u32 t
+  let i1 ← position_bits 0#usize
+  let i2 ← lift (previous ||| i1)
+  let swaps2 ← Array.update swaps1 0#usize i2
+  let (a, black_box_back) ← core.hint.black_box swaps2
+  ok (black_box_back a)
+
+/-- [x25519::unclamped::ladder]: loop body 0:
+    Source: 'src/unclamped.rs', lines 156:4-162:5 -/
+@[rust_loop_body]
+def unclamped.ladder_loop.body
+  {N : Std.Usize} (x1 : ecc_25519.field.FieldElement) (swaps : Array Std.U32 N)
+  (x2 : ecc_25519.field.FieldElement) (z2 : ecc_25519.field.FieldElement)
+  (x3 : ecc_25519.field.FieldElement) (z3 : ecc_25519.field.FieldElement)
+  (step : Std.Usize) :
+  Result (ControlFlow (ecc_25519.field.FieldElement ×
+    ecc_25519.field.FieldElement × ecc_25519.field.FieldElement ×
+    ecc_25519.field.FieldElement × Std.Usize) (ecc_25519.field.FieldElement ×
+    ecc_25519.field.FieldElement × ecc_25519.field.FieldElement ×
+    ecc_25519.field.FieldElement))
+  := do
+  if step > 0#usize
+  then
+    let swap ← unclamped.swap_at swaps step
+    let (x21, x31) ← ecc_25519.field.radix25.FieldElement.swap x2 x3 swap
+    let (z21, z31) ← ecc_25519.field.radix25.FieldElement.swap z2 z3 swap
+    let (x22, z22, x32, z32) ← ladder_step x1 x21 z21 x31 z31
+    let step1 ← step - 1#usize
+    ok (cont (x22, z22, x32, z32, step1))
+  else ok (done (x2, z2, x3, z3))
+
+/-- [x25519::unclamped::ladder]: loop 0:
+    Source: 'src/unclamped.rs', lines 156:4-162:5 -/
+@[rust_loop]
+def unclamped.ladder_loop
+  {N : Std.Usize} (x1 : ecc_25519.field.FieldElement)
+  (x2 : ecc_25519.field.FieldElement) (z2 : ecc_25519.field.FieldElement)
+  (x3 : ecc_25519.field.FieldElement) (z3 : ecc_25519.field.FieldElement)
+  (swaps : Array Std.U32 N) (step : Std.Usize) :
+  Result (ecc_25519.field.FieldElement × ecc_25519.field.FieldElement ×
+    ecc_25519.field.FieldElement × ecc_25519.field.FieldElement)
+  := do
+  loop
+    (fun (x21, z21, x31, z31, step1) => unclamped.ladder_loop.body x1 swaps x21
+      z21 x31 z31 step1)
+    (x2, z2, x3, z3, step)
+
+/-- [x25519::unclamped::ladder]:
+    Source: 'src/unclamped.rs', lines 144:0-168:1 -/
+def unclamped.ladder
+  (N : Std.Usize) (k : Array Std.U8 32#usize)
+  (x1 : ecc_25519.field.FieldElement) :
+  Result (ecc_25519.field.FieldElement × ecc_25519.field.FieldElement)
+  := do
+  let x2 ← ecc_25519.field.radix25.FieldElement.ONE
+  let z2 ← ecc_25519.field.radix25.FieldElement.ZERO
+  let swaps := Array.repeat N 0#u32
+  let swaps1 ← unclamped.swap_words k swaps
+  let step ← N - 1#usize
+  let (x21, z21, x3, z3) ← unclamped.ladder_loop x1 x2 z2 x1 x2 swaps1 step
+  let swap ← unclamped.swap_at swaps1 0#usize
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U32.Insts.Ct_wipeWipePlain) swaps1
+  let (x22, _) ← ecc_25519.field.radix25.FieldElement.swap x21 x3 swap
+  let (z22, _) ← ecc_25519.field.radix25.FieldElement.swap z21 z3 swap
+  ok (x22, z22)
+
+/-- [x25519::unclamped::multiply]:
+    Source: 'src/unclamped.rs', lines 97:0-105:1 -/
+def unclamped.multiply
+  (N : Std.Usize) (k : Array Std.U8 32#usize) (u : Array Std.U8 32#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
+  let x1 ← ecc_25519.field.radix25.FieldElement.from_bytes u
+  let (x2, z2) ← unclamped.ladder N k x1
+  let fe ← ecc_25519.field.FieldElement.invert z2
+  let fe1 ← ecc_25519.field.radix25.FieldElement.mul x2 fe
+  let out ← ecc_25519.field.radix25.FieldElement.to_bytes fe1
+  let _ ← ecc_25519.wipe.FieldElement.wipe x2
+  let _ ← ecc_25519.wipe.FieldElement.wipe z2
+  ok out
+
+/-- [x25519::unclamped::x25519_unclamped]:
+    Source: 'src/unclamped.rs', lines 13:0-19:1
+    Visibility: public -/
+def unclamped.x25519_unclamped
+  (k : ecc_field.element.Fe ecc_25519.scalar.Order 4#usize)
+  (u : Array Std.U8 32#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
+  let bytes ← ecc_25519.scalar.to_bytes k
+  let out ← unclamped.multiply 254#usize bytes u
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) bytes
+  ok out
+
+/-- [x25519::unclamped::x25519_base_unclamped]:
+    Source: 'src/unclamped.rs', lines 22:0-30:1
+    Visibility: public -/
+def unclamped.x25519_base_unclamped
+  (k : ecc_field.element.Fe ecc_25519.scalar.Order 4#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
+  let bytes ← ecc_25519.scalar.to_bytes k
+  let point ← ecc_25519.edwards.EdwardsPoint.mul_base bytes
+  let out ← ecc_25519.edwards.EdwardsPoint.to_montgomery point
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) bytes
+  let _ ← ecc_25519.wipe.EdwardsPoint.wipe point
+  ok out
+
+/-- [x25519::unclamped::x25519_integer]:
+    Source: 'src/unclamped.rs', lines 33:0-35:1
+    Visibility: public -/
+def unclamped.x25519_integer
+  (k : Array Std.U8 32#usize) (u : Array Std.U8 32#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  unclamped.multiply 257#usize k u
+
+/-- [x25519::unclamped::shift_left]: loop body 0:
+    Source: 'src/unclamped.rs', lines 194:4-198:5 -/
+@[rust_loop_body]
+def unclamped.shift_left_loop.body
+  (bytes : Array Std.U8 32#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
+    32#usize))
+  := do
+  if i < ecc_25519.field.FIELD_BYTES
+  then
+    let below ←
+      if i > 0#usize
+      then do
+           let i1 ← i - 1#usize
+           Array.index_usize bytes i1
+      else ok 0#u8
+    let i1 ← Array.index_usize bytes i
+    let i2 ← i1 <<< unclamped.COFACTOR_SHIFT
+    let i3 ← 8#u32 - unclamped.COFACTOR_SHIFT
+    let i4 ← below >>> i3
+    let i5 ← lift (i2 ||| i4)
+    let a ← Array.update out i i5
+    let i6 ← i + 1#usize
+    ok (cont (a, i6))
+  else ok (done out)
+
+/-- [x25519::unclamped::shift_left]: loop 0:
+    Source: 'src/unclamped.rs', lines 194:4-198:5 -/
+@[rust_loop]
+def unclamped.shift_left_loop
+  (bytes : Array Std.U8 32#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (out1, i1) => unclamped.shift_left_loop.body bytes out1 i1)
+    (out, i)
+
+/-- [x25519::unclamped::shift_left]:
+    Source: 'src/unclamped.rs', lines 190:0-200:1 -/
+def unclamped.shift_left
+  (bytes : Array Std.U8 32#usize) : Result (Array Std.U8 32#usize) := do
+  let out := Array.repeat 32#usize 0#u8
+  unclamped.shift_left_loop bytes out 0#usize
+
+/-- [x25519::unclamped::cofactor_integer]:
+    Source: 'src/unclamped.rs', lines 38:0-44:1
+    Visibility: public -/
+def unclamped.cofactor_integer
+  (k : ecc_field.element.Fe ecc_25519.scalar.Order 4#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
+  let bytes ← ecc_25519.scalar.to_bytes k
+  let out ← unclamped.shift_left bytes
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) bytes
+  ok out
+
+/-- [x25519::unclamped::shift_right]: loop body 0:
+    Source: 'src/unclamped.rs', lines 178:4-182:5 -/
+@[rust_loop_body]
+def unclamped.shift_right_loop.body
+  (bytes : Array Std.U8 32#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
+    32#usize))
+  := do
+  if i < ecc_25519.field.FIELD_BYTES
+  then
+    let i1 ← i + 1#usize
+    let above ←
+      if i1 < ecc_25519.field.FIELD_BYTES
+      then Array.index_usize bytes i1
+      else ok 0#u8
+    let i2 ← Array.index_usize bytes i
+    let i3 ← i2 >>> unclamped.COFACTOR_SHIFT
+    let i4 ← 8#u32 - unclamped.COFACTOR_SHIFT
+    let i5 ← above <<< i4
+    let i6 ← lift (i3 ||| i5)
+    let a ← Array.update out i i6
+    ok (cont (a, i1))
+  else ok (done out)
+
+/-- [x25519::unclamped::shift_right]: loop 0:
+    Source: 'src/unclamped.rs', lines 178:4-182:5 -/
+@[rust_loop]
+def unclamped.shift_right_loop
+  (bytes : Array Std.U8 32#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (out1, i1) => unclamped.shift_right_loop.body bytes out1 i1)
+    (out, i)
+
+/-- [x25519::unclamped::shift_right]:
+    Source: 'src/unclamped.rs', lines 174:0-184:1 -/
+def unclamped.shift_right
+  (bytes : Array Std.U8 32#usize) : Result (Array Std.U8 32#usize) := do
+  let out := Array.repeat 32#usize 0#u8
+  unclamped.shift_right_loop bytes out 0#usize
+
+/-- [x25519::unclamped::{x25519::unclamped::ClampedChain}::new]:
+    Source: 'src/unclamped.rs', lines 57:4-70:5
+    Visibility: public -/
+def unclamped.ClampedChain.new
+  (private_key : Array Std.U8 32#usize) : Result unclamped.ClampedChain := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
+  let clamped ← clamp private_key
+  let eighth ← unclamped.shift_right clamped
+  let (k, _) ← ecc_25519.scalar.from_canonical_bytes eighth
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) clamped
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) eighth
+  ok k
+
+/-- [x25519::unclamped::{x25519::unclamped::ClampedChain}::blind]:
+    Source: 'src/unclamped.rs', lines 72:4-79:5
+    Visibility: public -/
+def unclamped.ClampedChain.blind
+  (self : unclamped.ClampedChain) (factor : Array Std.U8 32#usize) :
+  Result unclamped.ClampedChain
+  := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
+  let clamped ← clamp factor
+  let b ← ecc_25519.scalar.from_bytes_reduced clamped
+  let f ←
+    ecc_field.element.Fe.mul
+      ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4 self b
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) clamped
+  let _ ←
+    ecc_field.wipe.Fe.wipe
+      ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4 b
+  ok f
+
+/-- [x25519::unclamped::{x25519::unclamped::ClampedChain}::x25519]:
+    Source: 'src/unclamped.rs', lines 82:4-88:5
+    Visibility: public -/
+def unclamped.ClampedChain.x25519
+  (self : unclamped.ClampedChain) (u : Array Std.U8 32#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
+  let integer ← unclamped.cofactor_integer self
+  let out ← unclamped.x25519_integer integer u
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) integer
+  ok out
+
+/-- [x25519::unclamped::{impl core::ops::drop::Drop for x25519::unclamped::ClampedChain}::drop]:
+    Source: 'src/unclamped.rs', lines 92:4-94:5
+    Visibility: public -/
+def unclamped.ClampedChain.Insts.CoreOpsDropDrop.drop
+  (self : unclamped.ClampedChain) : Result unclamped.ClampedChain := do
+  let f ←
+    ecc_field.wipe.Fe.wipe
+      ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4 self
+  ok f
+
+/-- Trait implementation: [x25519::unclamped::{impl core::ops::drop::Drop for x25519::unclamped::ClampedChain}]
+    Source: 'src/unclamped.rs', lines 91:0-95:1 -/
+@[reducible]
+def unclamped.ClampedChain.Insts.CoreOpsDropDrop : core.ops.drop.Drop
+  unclamped.ClampedChain := {
+  drop := unclamped.ClampedChain.Insts.CoreOpsDropDrop.drop
+}
 
 end x25519.i686

@@ -4,6 +4,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use aes_gcm::gcm::{Aes128Gcm, Aes256Gcm};
+use aes_gcm_siv::Aes256GcmSiv;
 use chacha20_poly1305::chacha20poly1305::{ChaCha20Poly1305, XChaCha20Poly1305};
 use chacha20poly1305::aead::{AeadInOut as _, KeyInit as _};
 
@@ -120,6 +121,7 @@ macro_rules! ours_keyed {
 ours_keyed!(ChaCha20Poly1305);
 ours_keyed!(Aes128Gcm);
 ours_keyed!(Aes256Gcm);
+ours_keyed!(Aes256GcmSiv);
 
 macro_rules! theirs_keyed {
     ($ty:ty) => {
@@ -148,6 +150,7 @@ macro_rules! theirs_keyed {
 theirs_keyed!(chacha20poly1305::ChaCha20Poly1305);
 theirs_keyed!(rustcrypto_aes_gcm::Aes128Gcm);
 theirs_keyed!(rustcrypto_aes_gcm::Aes256Gcm);
+theirs_keyed!(rustcrypto_aes_gcm_siv::Aes256GcmSiv);
 
 macro_rules! ring_keyed {
     ($aead:ident, $open:ident) => {
@@ -284,6 +287,15 @@ fn aead<'a>(imp: &str, name: &str, inputs: &'a Inputs) -> Option<Box<dyn Aead + 
         }
         ("rustcrypto", "aes256gcm") => Box::new(keyed(inputs, |i| {
             rustcrypto_aes_gcm::Aes256Gcm::new(&inputs.keys[i].into())
+        })),
+        ("ours", "aes256gcmsiv") => {
+            Box::new(keyed(inputs, |i| Aes256GcmSiv::new(&inputs.keys[i])))
+        }
+        ("portable", "aes256gcmsiv") => {
+            Box::new(keyed(inputs, |i| Aes256GcmSiv::new_portable(&inputs.keys[i])))
+        }
+        ("rustcrypto", "aes256gcmsiv") => Box::new(keyed(inputs, |i| {
+            rustcrypto_aes_gcm_siv::Aes256GcmSiv::new(&inputs.keys[i].into())
         })),
         ("ring", "aes128gcm") => Box::new(keyed(inputs, |i| {
             ring_key(&ring::aead::AES_128_GCM, &inputs.key16(i))
