@@ -41,7 +41,7 @@ def ct_wipe.wipe.Wipe.Blanket {T : Type _} (PlainInst : ct_wipe.wipe.Plain T) :
 }
 
 /-- Trait implementation: [ecc_field::element::{impl core::clone::Clone for ecc_field::element::Fe<F, N>}]
-    Source: 'libs/ecc/crates/field/src/element.rs', lines 18:0-18:42
+    Source: 'libs/ecc/crates/field/src/element.rs', lines 19:0-19:42
     Name pattern: [core::clone::Clone<ecc_field::element::Fe<@F, @N>>] -/
 @[reducible, rust_trait_impl
   "core::clone::Clone<ecc_field::element::Fe<@F, @N>>"]
@@ -51,7 +51,7 @@ def ecc_field.element.Fe.Insts.CoreCloneClone (F : Type _) (N : Std.Usize) :
 }
 
 /-- Trait implementation: [ecc_field::element::{impl core::fmt::Debug for ecc_field::element::Fe<F, N>}]
-    Source: 'libs/ecc/crates/field/src/element.rs', lines 26:0-26:53
+    Source: 'libs/ecc/crates/field/src/element.rs', lines 27:0-27:53
     Name pattern: [core::fmt::Debug<ecc_field::element::Fe<@F, @N>>] -/
 @[reducible, rust_trait_impl
   "core::fmt::Debug<ecc_field::element::Fe<@F, @N>>"]

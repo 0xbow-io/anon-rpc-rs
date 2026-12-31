@@ -40,7 +40,7 @@ structure ct_wipe.wipe.Plain (Self : Type _) where
   coredefaultDefaultInst : core.default.Default Self
 
 /-- Trait declaration: [ecc_field::element::FieldParams]
-    Source: 'libs/ecc/crates/field/src/element.rs', lines 9:0-9:46
+    Source: 'libs/ecc/crates/field/src/element.rs', lines 10:0-10:46
     Name pattern: [ecc_field::element::FieldParams]
     Visibility: public -/
 @[rust_trait "ecc_field::element::FieldParams" (consts := ["MODULUS"])]
@@ -106,6 +106,12 @@ structure point.ProjectivePoint where
   y : ecc_field.element.Fe field.BaseField 6#usize
   z : ecc_field.element.Fe field.BaseField 6#usize
 
+/-- [ecc_p384::mul::SignedDigit]
+    Source: 'src/mul.rs', lines 147:0-150:1 -/
+structure mul.SignedDigit where
+  magnitude : Std.U64
+  negative : ct_choice.choice.Choice
+
 /-- [ecc_p384::field::Ones]
     Source: 'src/field.rs', lines 70:0-75:1 -/
 structure field.Ones where
@@ -113,12 +119,6 @@ structure field.Ones where
   x30 : ecc_field.element.Fe field.BaseField 6#usize
   x32 : ecc_field.element.Fe field.BaseField 6#usize
   x255 : ecc_field.element.Fe field.BaseField 6#usize
-
-/-- [ecc_p384::mul::SignedDigit]
-    Source: 'src/mul.rs', lines 147:0-150:1 -/
-structure mul.SignedDigit where
-  magnitude : Std.U64
-  negative : ct_choice.choice.Choice
 
 /-- [ecc_p384::sec1::{ecc_p384::sec1::Point}::from_sec1::{closure#1}]
     Source: 'src/sec1.rs', lines 104:65-104:91 -/

@@ -1,4 +1,4 @@
-axiom-audit: 7645 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 7836 declarations, none beyond propext, Classical.choice, Quot.sound
 'ecc_field.mont4_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.mont4_square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.mont4_sub_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -23,8 +23,11 @@ axiom-audit: 7645 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_field.fe_square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.fe_pow_vartime_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.safegcd_inverts' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.safegcd_inverts_six' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.safegcd_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.safegcd_bound_six' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.safegcd_invert_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.safegcd_invert_six_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.modulus4_invert_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.fe_invert_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.fe_select_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

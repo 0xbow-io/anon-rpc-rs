@@ -28,10 +28,10 @@ namespace ecc_field
 @[reducible, rust_type "core::marker::PhantomData"]
 def core.marker.PhantomData (T : Type _) := Unit
 
-/-- [ecc_field::safegcd::Modulus256]
-    Source: 'src/safegcd.rs', lines 34:0-37:1 -/
-structure safegcd.Modulus256 where
-  limbs : Array Std.I64 5#usize
+/-- [ecc_field::safegcd::SignedModulus]
+    Source: 'src/safegcd.rs', lines 38:0-41:1 -/
+structure safegcd.SignedModulus (L : Std.Usize) where
+  limbs : Array Std.I64 L
   inv62 : Std.U64
 
 /-- [ecc_field::modulus::Modulus]
@@ -43,23 +43,23 @@ structure modulus.Modulus (N : Std.Usize) where
   one : Array Std.U64 N
   r2 : Array Std.U64 N
   p_minus_2 : Array Std.U64 N
-  safegcd : safegcd.Modulus256
+  safegcd : safegcd.SignedModulus 5#usize
 
 /-- Trait declaration: [ecc_field::element::FieldParams]
-    Source: 'src/element.rs', lines 9:0-11:1
+    Source: 'src/element.rs', lines 10:0-12:1
     Visibility: public -/
 structure element.FieldParams (Self : Type _) (N : Std.Usize) where
   MODULUS : Result (modulus.Modulus N)
 
 /-- [ecc_field::element::Fe]
-    Source: 'src/element.rs', lines 13:0-16:1
+    Source: 'src/element.rs', lines 14:0-17:1
     Visibility: public -/
 structure element.Fe (F : Type _) (N : Std.Usize) where
   limbs : Array Std.U64 N
   field : core.marker.PhantomData F
 
 /-- [ecc_field::safegcd::Transition]
-    Source: 'src/safegcd.rs', lines 26:0-31:1 -/
+    Source: 'src/safegcd.rs', lines 30:0-35:1 -/
 structure safegcd.Transition where
   u : Std.I64
   v : Std.I64

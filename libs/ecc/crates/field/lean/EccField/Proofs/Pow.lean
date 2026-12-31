@@ -69,7 +69,7 @@ theorem windows_per_limb_spec : mont.WINDOWS_PER_LIMB ⦃ x => x.val = 16 ⦄ :=
   rw [hx]
 
 theorem pow_loop0_spec {N : Std.Usize} (base p : Array Std.U64 N) (inv : Std.U64)
-    (one r2 pm2 : Array Std.U64 N) (sg : safegcd.Modulus256)
+    (one r2 pm2 : Array Std.U64 N) (sg : safegcd.SignedModulus 5#usize)
     (hv : Valid ⟨p, inv, one, r2, pm2, sg⟩) (A : Nat)
     (hA : val base = A * R N % val p) (table : Array (Array Std.U64 N) 16#usize)
     (entry : Std.Usize) (h1 : 1 ≤ entry.val) (h16 : entry.val ≤ 16)
@@ -109,7 +109,7 @@ theorem pow_loop0_spec {N : Std.Usize} (base p : Array Std.U64 N) (inv : Std.U64
   · exact ⟨h1, h16, ht⟩
 
 theorem pow_squarings_spec {N : Std.Usize} (p : Array Std.U64 N) (inv : Std.U64)
-    (one r2 pm2 : Array Std.U64 N) (sg : safegcd.Modulus256)
+    (one r2 pm2 : Array Std.U64 N) (sg : safegcd.SignedModulus 5#usize)
     (hv : Valid ⟨p, inv, one, r2, pm2, sg⟩) (x : Array Std.U64 N)
     (X : Nat) (s : Std.Usize) (hs : s.val ≤ 4) (hx : val x = X^(2^s.val) * R N % val p) :
     mont.pow_loop1_loop0 p inv one r2 pm2 sg x s ⦃ r => val r = X^(2^4) * R N % val p ⦄ := by
@@ -160,7 +160,7 @@ theorem window_digit (E w q r : Nat) (hw : w = 16 * q + r) (hr : r < 16) :
 
 theorem pow_loop1_spec {N : Std.Usize} (i : Std.Usize) (hi : i = 16#usize)
     (exponent p : Array Std.U64 N) (inv : Std.U64) (one r2 pm2 : Array Std.U64 N)
-    (sg : safegcd.Modulus256)
+    (sg : safegcd.SignedModulus 5#usize)
     (hv : Valid ⟨p, inv, one, r2, pm2, sg⟩) (A : Nat) (table : Array (Array Std.U64 N) 16#usize)
     (ht : ∀ k < 16, val (table.val.getD k one) = A^k * R N % val p)
     (acc : Array Std.U64 N) (window : Std.Usize) (hw : window.val ≤ 16 * N.val)

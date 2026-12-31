@@ -68,10 +68,8 @@ lockfiles = [
   "crates/anon-rpc-tor-sim/arti/Cargo.lock",
   "crates/anon-rpc-tor-sim/bench/Cargo.lock",
   "crates/anon-rpc-tor/fuzz/Cargo.lock",
-  "libs/ecc/bench/Cargo.lock",
-  "libs/ecc/fuzz/Cargo.lock",
 ]
-via = ["anon-rpc-specifier-bench", "anon-rpc-specifier-fuzz", "ecc-bench", "ecc-p384-fuzz"]
+via = ["anon-rpc-specifier-bench", "anon-rpc-specifier-fuzz"]
 blocked_by = [
   "alloy-primitives requires k256 ^0.13",
   "alloy-signer requires k256 ^0.13",
@@ -82,7 +80,7 @@ reason = """
 The fix is crypto-bigint 0.7, which only elliptic-curve 0.14 and k256 0.14
 take, and alloy's latest releases still require k256 0.13. No crate
 compiles it into a release: it stays in the side workspaces' lockfiles
-through alloy, the Arti oracles' elliptic-curve crates and the RustCrypto
-references that the ecc and specifier benchmarks and fuzz targets compare
-against. Only those build it, where no remote party times an operation.
+through alloy, which the specifier's benchmark and fuzz targets compare
+against, and the Arti oracles' elliptic-curve crates. Only those build it,
+where no remote party times an operation.
 """

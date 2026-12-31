@@ -1,4 +1,4 @@
-use p384::elliptic_curve::sec1::ToEncodedPoint;
+use p384::elliptic_curve::sec1::ToSec1Point;
 
 pub const VALUE_BYTES: usize = 48;
 const VALUES: usize = 4;
@@ -95,11 +95,11 @@ fn encode(
         7 => vec![0x00],
         _ => {
             let point = multiple_of_g(k2);
-            let uncompressed = point.to_encoded_point(false);
+            let uncompressed = point.to_sec1_point(false);
             let (x, y) = (uncompressed.x(), uncompressed.y());
             match (form % 8, x, y) {
                 (3, _, _) => uncompressed.as_bytes().to_vec(),
-                (4, _, _) => point.to_encoded_point(true).as_bytes().to_vec(),
+                (4, _, _) => point.to_sec1_point(true).as_bytes().to_vec(),
                 (5, Some(x), _) => [&[0x05][..], x].concat(),
                 (6, Some(x), Some(y)) => [&[0x06 | (y[VALUE_BYTES - 1] & 1)][..], x, y].concat(),
                 _ => vec![0x00],
@@ -110,7 +110,7 @@ fn encode(
 
 fn multiple_of_g(k2: &[u8; VALUE_BYTES]) -> p384::AffinePoint {
     use p384::elliptic_curve::ops::Reduce;
-    let scalar = <p384::Scalar as Reduce<p384::U384>>::reduce_bytes(&(*k2).into());
+    let scalar = <p384::Scalar as Reduce<p384::FieldBytes>>::reduce(&(*k2).into());
     (p384::ProjectivePoint::GENERATOR * scalar).to_affine()
 }
 

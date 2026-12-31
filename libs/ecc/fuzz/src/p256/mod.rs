@@ -51,7 +51,7 @@ pub const CANARIES: [&str; 7] = [
     "accepts-off-curve",
 ];
 
-pub const EXPECTED: [&str; 2] = ["compact-05", "digest-at-or-above-n"];
+pub const EXPECTED: [&str; 1] = ["compact-05"];
 
 pub static NAMES: Names = Names {
     checks: &CHECKS,

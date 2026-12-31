@@ -1,7 +1,7 @@
 use crate::limbs::{adc, lt_mask, mac, sub};
-use crate::modulus::{Modulus, double_mod, low_four, neg_inverse_word};
+use crate::modulus::{Modulus, double_mod, low_words, neg_inverse_word};
 use crate::mont::reduce_once;
-use crate::safegcd::Modulus256;
+use crate::safegcd::modulus_four_words;
 
 pub const MAX_PUBLIC_LIMBS: usize = 128;
 
@@ -37,7 +37,7 @@ impl<const N: usize> Modulus<N> {
             one: [0; N],
             r2: [0; N],
             p_minus_2,
-            safegcd: Modulus256::new(&low_four(p)),
+            safegcd: modulus_four_words(&low_words(p)),
         };
         let mut start = [0u64; N];
         start[(bits - 1) / WORD_BITS] = 1 << ((bits - 1) % WORD_BITS);

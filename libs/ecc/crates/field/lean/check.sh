@@ -37,7 +37,7 @@ readonly Wasm32_START_FROM=("${START_FROM[@]}")
 readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
 readonly Wasm32_HOST_TYPES=(core.marker.PhantomData element.Fe element.FieldParams
-  modulus.Modulus safegcd.Modulus256 safegcd.Transition)
+  modulus.Modulus safegcd.SignedModulus safegcd.Transition)
 readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 readonly Armv7_TARGET=armv7-linux-androideabi
 readonly Armv7_BUILD_STD=core,alloc

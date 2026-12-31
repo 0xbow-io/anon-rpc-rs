@@ -53,7 +53,7 @@ def ct_wipe.wipe.Wipe.Blanket {T : Type _} (PlainInst : ct_wipe.wipe.Plain T) :
 }
 
 /-- Trait implementation: [ecc_field::element::{impl core::clone::Clone for ecc_field::element::Fe<F, N>}]
-    Source: 'libs/ecc/crates/field/src/element.rs', lines 18:0-18:42
+    Source: 'libs/ecc/crates/field/src/element.rs', lines 19:0-19:42
     Name pattern: [core::clone::Clone<ecc_field::element::Fe<@F, @N>>] -/
 @[reducible, rust_trait_impl
   "core::clone::Clone<ecc_field::element::Fe<@F, @N>>"]
@@ -63,7 +63,7 @@ def ecc_field.element.Fe.Insts.CoreCloneClone (F : Type _) (N : Std.Usize) :
 }
 
 /-- Trait implementation: [ecc_field::element::{impl core::fmt::Debug for ecc_field::element::Fe<F, N>}]
-    Source: 'libs/ecc/crates/field/src/element.rs', lines 26:0-26:53
+    Source: 'libs/ecc/crates/field/src/element.rs', lines 27:0-27:53
     Name pattern: [core::fmt::Debug<ecc_field::element::Fe<@F, @N>>] -/
 @[reducible, rust_trait_impl
   "core::fmt::Debug<ecc_field::element::Fe<@F, @N>>"]
@@ -491,85 +491,6 @@ def point.ProjectivePoint.is_identity
   ecc_field.element.Fe.is_zero
     field.BaseField.Insts.Ecc_fieldElementFieldParams6 self.z
 
-/-- [ecc_p384::field::squarings]: loop body 0:
-    Source: 'src/field.rs', lines 63:4-66:5 -/
-@[rust_loop_body]
-def field.squarings_loop.body
-  (count : Std.Usize) (out : ecc_field.element.Fe field.BaseField 6#usize)
-  (done1 : Std.Usize) :
-  Result (ControlFlow ((ecc_field.element.Fe field.BaseField 6#usize) ×
-    Std.Usize) (ecc_field.element.Fe field.BaseField 6#usize))
-  := do
-  if done1 < count
-  then
-    let out1 ← field.square out
-    let done2 ← done1 + 1#usize
-    ok (cont (out1, done2))
-  else ok (done out)
-
-/-- [ecc_p384::field::squarings]: loop 0:
-    Source: 'src/field.rs', lines 63:4-66:5 -/
-@[rust_loop]
-def field.squarings_loop
-  (count : Std.Usize) (out : ecc_field.element.Fe field.BaseField 6#usize)
-  (done1 : Std.Usize) :
-  Result (ecc_field.element.Fe field.BaseField 6#usize)
-  := do
-  loop
-    (fun (out1, done2) => field.squarings_loop.body count out1 done2)
-    (out, done1)
-
-/-- [ecc_p384::field::squarings]:
-    Source: 'src/field.rs', lines 59:0-68:1 -/
-@[reducible]
-def field.squarings
-  (a : ecc_field.element.Fe field.BaseField 6#usize) (count : Std.Usize) :
-  Result (ecc_field.element.Fe field.BaseField 6#usize)
-  := do
-  field.squarings_loop count a 0#usize
-
-/-- [ecc_p384::field::ones]:
-    Source: 'src/field.rs', lines 77:0-91:1 -/
-def field.ones
-  (a : ecc_field.element.Fe field.BaseField 6#usize) : Result field.Ones := do
-  let f ← field.squarings a 1#usize
-  let x2 ← field.mul f a
-  let f1 ← field.squarings x2 1#usize
-  let x3 ← field.mul f1 a
-  let f2 ← field.squarings x3 3#usize
-  let x6 ← field.mul f2 x3
-  let f3 ← field.squarings x6 6#usize
-  let x12 ← field.mul f3 x6
-  let f4 ← field.squarings x12 3#usize
-  let x15 ← field.mul f4 x3
-  let f5 ← field.squarings x15 15#usize
-  let x30 ← field.mul f5 x15
-  let f6 ← field.squarings x30 2#usize
-  let x32 ← field.mul f6 x2
-  let f7 ← field.squarings x30 30#usize
-  let x60 ← field.mul f7 x30
-  let f8 ← field.squarings x60 60#usize
-  let x120 ← field.mul f8 x60
-  let f9 ← field.squarings x120 120#usize
-  let x240 ← field.mul f9 x120
-  let f10 ← field.squarings x240 15#usize
-  let x255 ← field.mul f10 x15
-  ok { x1 := a, x30, x32, x255 }
-
-/-- [ecc_p384::field::invert]:
-    Source: 'src/field.rs', lines 93:0-98:1 -/
-def field.invert
-  (a : ecc_field.element.Fe field.BaseField 6#usize) :
-  Result (ecc_field.element.Fe field.BaseField 6#usize)
-  := do
-  let runs ← field.ones a
-  let f ← field.squarings runs.x255 33#usize
-  let t ← field.mul f runs.x32
-  let f1 ← field.squarings t 94#usize
-  let t1 ← field.mul f1 runs.x30
-  let f2 ← field.squarings t1 2#usize
-  field.mul f2 runs.x1
-
 /-- [ecc_p384::point::{ecc_p384::point::ProjectivePoint}::to_affine]:
     Source: 'src/point.rs', lines 217:4-224:5 -/
 def point.ProjectivePoint.to_affine
@@ -577,7 +498,9 @@ def point.ProjectivePoint.to_affine
   Result ((ecc_field.element.Fe field.BaseField 6#usize) ×
     (ecc_field.element.Fe field.BaseField 6#usize) × ct_choice.choice.Choice)
   := do
-  let z_inv ← field.invert self.z
+  let z_inv ←
+    ecc_field.element.Fe.invert
+      field.BaseField.Insts.Ecc_fieldElementFieldParams6 self.z
   let f ← field.mul self.x z_inv
   let f1 ← field.mul self.y z_inv
   let c ← point.ProjectivePoint.is_identity self
@@ -1546,6 +1469,71 @@ def ecdh.SecretKey.diffie_hellman
     let bytes1 := to_slice_mut_back s1
     ok (core.result.Result.Ok { bytes := bytes1 })
 
+/-- [ecc_p384::field::squarings]: loop body 0:
+    Source: 'src/field.rs', lines 63:4-66:5 -/
+@[rust_loop_body]
+def field.squarings_loop.body
+  (count : Std.Usize) (out : ecc_field.element.Fe field.BaseField 6#usize)
+  (done1 : Std.Usize) :
+  Result (ControlFlow ((ecc_field.element.Fe field.BaseField 6#usize) ×
+    Std.Usize) (ecc_field.element.Fe field.BaseField 6#usize))
+  := do
+  if done1 < count
+  then
+    let out1 ← field.square out
+    let done2 ← done1 + 1#usize
+    ok (cont (out1, done2))
+  else ok (done out)
+
+/-- [ecc_p384::field::squarings]: loop 0:
+    Source: 'src/field.rs', lines 63:4-66:5 -/
+@[rust_loop]
+def field.squarings_loop
+  (count : Std.Usize) (out : ecc_field.element.Fe field.BaseField 6#usize)
+  (done1 : Std.Usize) :
+  Result (ecc_field.element.Fe field.BaseField 6#usize)
+  := do
+  loop
+    (fun (out1, done2) => field.squarings_loop.body count out1 done2)
+    (out, done1)
+
+/-- [ecc_p384::field::squarings]:
+    Source: 'src/field.rs', lines 59:0-68:1 -/
+@[reducible]
+def field.squarings
+  (a : ecc_field.element.Fe field.BaseField 6#usize) (count : Std.Usize) :
+  Result (ecc_field.element.Fe field.BaseField 6#usize)
+  := do
+  field.squarings_loop count a 0#usize
+
+/-- [ecc_p384::field::ones]:
+    Source: 'src/field.rs', lines 77:0-91:1 -/
+def field.ones
+  (a : ecc_field.element.Fe field.BaseField 6#usize) : Result field.Ones := do
+  let f ← field.squarings a 1#usize
+  let x2 ← field.mul f a
+  let f1 ← field.squarings x2 1#usize
+  let x3 ← field.mul f1 a
+  let f2 ← field.squarings x3 3#usize
+  let x6 ← field.mul f2 x3
+  let f3 ← field.squarings x6 6#usize
+  let x12 ← field.mul f3 x6
+  let f4 ← field.squarings x12 3#usize
+  let x15 ← field.mul f4 x3
+  let f5 ← field.squarings x15 15#usize
+  let x30 ← field.mul f5 x15
+  let f6 ← field.squarings x30 2#usize
+  let x32 ← field.mul f6 x2
+  let f7 ← field.squarings x30 30#usize
+  let x60 ← field.mul f7 x30
+  let f8 ← field.squarings x60 60#usize
+  let x120 ← field.mul f8 x60
+  let f9 ← field.squarings x120 120#usize
+  let x240 ← field.mul f9 x120
+  let f10 ← field.squarings x240 15#usize
+  let x255 ← field.mul f10 x15
+  ok { x1 := a, x30, x32, x255 }
+
 /-- [ecc_p384::field::sqrt]:
     Source: 'src/field.rs', lines 100:0-106:1 -/
 def field.sqrt
@@ -2355,6 +2343,20 @@ def field.ScalarField.Insts.CoreFmtDebug : core.fmt.Debug field.ScalarField
   fmt := field.ScalarField.Insts.CoreFmtDebug.fmt
 }
 
+/-- [ecc_p384::field::invert]:
+    Source: 'src/field.rs', lines 93:0-98:1 -/
+def field.invert
+  (a : ecc_field.element.Fe field.BaseField 6#usize) :
+  Result (ecc_field.element.Fe field.BaseField 6#usize)
+  := do
+  let runs ← field.ones a
+  let f ← field.squarings runs.x255 33#usize
+  let t ← field.mul f runs.x32
+  let f1 ← field.squarings t 94#usize
+  let t1 ← field.mul f1 runs.x30
+  let f2 ← field.squarings t1 2#usize
+  field.mul f2 runs.x1
+
 /-- [ecc_p384::hybrid::NSEED]
     Source: 'src/hybrid.rs', lines 9:0-9:28
     Visibility: public -/
@@ -2815,7 +2817,9 @@ def point.batch_to_affine
     let (z2, prefix1) ← point.batch_to_affine_loop0 points z1 a 1#usize
     let i ← M - 1#usize
     let f4 ← Array.index_usize prefix1 i
-    let remaining ← field.invert f4
+    let remaining ←
+      ecc_field.element.Fe.invert
+        field.BaseField.Insts.Ecc_fieldElementFieldParams6 f4
     let (out1, remaining1) ←
       point.batch_to_affine_loop1 points out z2 prefix1 remaining i
     let pp1 ← Array.index_usize points 0#usize

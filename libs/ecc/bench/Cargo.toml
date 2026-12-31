@@ -16,7 +16,6 @@ path = "src/bin/measure.rs"
 
 [dependencies]
 ecc-ecdsa = { path = "../crates/ecdsa" }
-ecc-field = { path = "../crates/field" }
 ecc-k256 = { path = "../crates/k256" }
 ecc-p256 = { path = "../crates/p256" }
 ecc-p384 = { path = "../crates/p384" }
@@ -27,8 +26,8 @@ curve25519-dalek = { version = "5.1.0", default-features = false }
 ecc-25519 = { path = "../crates/curve25519" }
 fiat-crypto = { version = "0.3.0", default-features = false }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
-p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
-p384 = { version = "0.13.1", default-features = false, features = ["ecdh", "ecdsa", "expose-field"] }
+p256 = { version = "0.14.0", default-features = false, features = ["ecdh", "ecdsa"] }
+p384 = { version = "0.14.0", default-features = false, features = ["ecdh", "ecdsa"] }
 
 # The native rivals: neither builds for wasm32-wasip1, where the p256 crate is the comparison.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

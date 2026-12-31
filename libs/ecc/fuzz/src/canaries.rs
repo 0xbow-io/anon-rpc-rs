@@ -1,9 +1,9 @@
 use ecc_p384::{FieldElement, Point, hybrid};
-use p384::elliptic_curve::sec1::ToEncodedPoint as _;
+use p384::elliptic_curve::sec1::ToSec1Point as _;
 
 use crate::checks::{
-    array, field_bytes, incumbent_exp, incumbent_from_coordinates, incumbent_point, key_pairs,
-    ours_bytes, scalar, seed_windows,
+    P384Field, array, field_bytes, incumbent_exp, incumbent_from_coordinates, incumbent_point,
+    key_pairs, ours_bytes, scalar, seed_windows,
 };
 use crate::harness::{CANARIES, Counts, outcome};
 use crate::input::{Input, N, P};
@@ -37,11 +37,11 @@ pub fn run(input: &Input, counts: &mut Counts) {
 fn field_sub_swapped(input: &Input, counts: &mut Counts) {
     let (a, a_ok) = FieldElement::from_be_bytes(&input.a);
     let (b, b_ok) = FieldElement::from_be_bytes(&input.b);
-    let theirs_a = p384::FieldElement::from_bytes(&field_bytes(&input.a));
-    let theirs_b = p384::FieldElement::from_bytes(&field_bytes(&input.b));
+    let theirs_a = P384Field::from_bytes(&field_bytes(&input.a));
+    let theirs_b = P384Field::from_bytes(&field_bytes(&input.b));
     let (Some(ta), Some(tb)) = (
-        Option::<p384::FieldElement>::from(theirs_a),
-        Option::<p384::FieldElement>::from(theirs_b),
+        Option::<P384Field>::from(theirs_a),
+        Option::<P384Field>::from(theirs_b),
     ) else {
         return;
     };
@@ -62,7 +62,7 @@ fn compressed_parity_flipped(input: &Input, counts: &mut Counts) {
         Ok(Point::Affine(point)) => Some(point.to_uncompressed().to_vec()),
         _ => None,
     };
-    let theirs = theirs.to_encoded_point(false);
+    let theirs = theirs.to_sec1_point(false);
     counts.canary(
         COMPRESSED_PARITY_FLIPPED,
         true,

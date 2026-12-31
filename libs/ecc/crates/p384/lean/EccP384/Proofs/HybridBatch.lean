@@ -24,9 +24,11 @@ theorem mulZ {x y : FeB} {v w : Z} (hx : ReprZ x v) (hy : ReprZ y w) :
   obtain ⟨b, hb, rfl⟩ := hy
   exact spec_mono (mul_spec x y a b ha hb) fun r hr => ⟨_, hr, EccP384.Curve.toZ_mul a b⟩
 
-theorem invertZ {x : FeB} {v : Z} (hx : ReprZ x v) : field.invert x ⦃ r => ReprZ r v⁻¹ ⦄ := by
+theorem invertZ {x : FeB} {v : Z} (hx : ReprZ x v) :
+    ecc_field.element.Fe.invert field.BaseField.Insts.Ecc_fieldElementFieldParams6 x
+      ⦃ r => ReprZ r v⁻¹ ⦄ := by
   obtain ⟨a, ha, rfl⟩ := hx
-  exact spec_mono (invert_spec x a ha) fun r hr => ⟨_, hr, EccP384.Curve.toZ_inv a⟩
+  exact spec_mono (fe_invert_spec x a ha) fun r hr => ⟨_, hr, EccP384.Curve.toZ_inv a⟩
 
 /-- What `to_affine` and `batch_to_affine` return for the point `P`. -/
 def AffOut (t : FeB × FeB × _root_.ct_choice.choice.Choice) : Point P384.curve.F → Prop

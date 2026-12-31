@@ -14,6 +14,7 @@ carry_over
   ecc_field.add_mod_spec ecc_field.pow_spec ecc_field.new_spec ecc_field.fe_add_spec
   ecc_field.fe_double_spec ecc_field.fe_sub_spec ecc_field.fe_neg_spec ecc_field.fe_mul_spec
   ecc_field.fe_square_spec ecc_field.fe_pow_vartime_spec ecc_field.safegcd_invert_correct
+  ecc_field.safegcd_invert_six_correct
   ecc_field.modulus4_invert_spec ecc_field.fe_invert_spec ecc_field.fe_select_spec
   ecc_field.fe_is_zero_spec ecc_field.fe_ct_eq_spec ecc_field.fe_eq_vartime_spec
   ecc_field.fe_is_odd_spec ecc_field.fe_from_canonical_spec ecc_field.fe_from_canonical_const_spec

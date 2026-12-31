@@ -1,5 +1,5 @@
 /-
-The 590-step bound from the hull checks: the port of Bernstein's hull-light proof, as HOL Light
+The 590-step and 885-step bounds from the hull checks: the port of Bernstein's hull-light proof, as HOL Light
 checks it in `DIVSTEP_ENDTOEND_BITS_SIMPLE` (jrh13/hol-light, Divstep/, 709290c7), in its rational
 form. A run of division steps is a sequence `(i n, f n, g n)` with `delta = i + 1/2`. `W i` is a
 polygon for each `i`, built from the two stable hulls `H0` and `H1`; after `n` steps from a start
@@ -446,5 +446,27 @@ theorem steps590 (i f g : ℕ → ℤ) (hi0 : i 0 = 0) (hg0 : 0 ≤ g 0) (hgf : 
     (hstep : ∀ n, Step (i n) (f n) (g n) (i (n + 1)) (f (n + 1)) (g (n + 1))) :
     ∃ n ≤ 590, g n = 0 :=
   endtoend i f g _ 590 hi0 (by norm_num) hg0 hgf (by exact_mod_cast hfM) hstep limit590
+
+set_option exponentiation.threshold 400 in
+/-- `2^384 * s^885` is within the fuzziness: 885 steps cover `f` up to about `2^384.12`. -/
+theorem limit885 : (2^384 : ℚ) * s ^ 885 ≤ L * (2753 / 4096) := by
+  have h : 2^384 * 30902639 ^ 885 * 8388608 ≤ 8388391 * 41749730 ^ 885 := by decide +kernel
+  have h' : ((2^384 * 30902639 ^ 885 * 8388608 : Nat) : ℚ) ≤
+      ((8388391 * 41749730 ^ 885 : Nat) : ℚ) := by
+    exact_mod_cast h
+  simp only [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] at h'
+  have hd : (0 : ℚ) < 41749730 ^ 885 := by positivity
+  unfold s L
+  rw [div_pow, mul_div_assoc', div_le_iff₀ hd]
+  generalize (30902639 : ℚ) ^ 885 = A at h' ⊢
+  generalize (41749730 : ℚ) ^ 885 = B at h' ⊢
+  linarith
+
+/-- The end-to-end bound at 885 steps, for `f` up to `2^384`. -/
+theorem steps885 (i f g : ℕ → ℤ) (hi0 : i 0 = 0) (hg0 : 0 ≤ g 0) (hgf : g 0 ≤ f 0)
+    (hfM : f 0 ≤ 2^384)
+    (hstep : ∀ n, Step (i n) (f n) (g n) (i (n + 1)) (f (n + 1)) (g (n + 1))) :
+    ∃ n ≤ 885, g n = 0 :=
+  endtoend i f g _ 885 hi0 (by positivity) hg0 hgf (by exact_mod_cast hfM) hstep limit885
 
 end ecc_field.Hull

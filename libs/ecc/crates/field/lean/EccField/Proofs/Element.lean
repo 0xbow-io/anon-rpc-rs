@@ -3,7 +3,7 @@
 `MODULUS` is a valid modulus `p` (`Modulus.lean`), an element `x` stands for the specification's
 `e` when its limbs hold `e R mod p` (`Repr`), and every operation returns normally and takes
 representatives to the representative of the specification's result. Inversion also needs `p`
-prime: the code inverts by Fermat's little theorem and the specification by Euclid's algorithm.
+prime: the code computes `a^(p-2)`, by safegcd or by Fermat's little theorem, and the specification inverts by Euclid's algorithm.
 -/
 import EccField.Proofs.Pow
 import EccField.Proofs.SafegcdBound
@@ -27,55 +27,6 @@ theorem fp_sub_val {p : Nat} [NeZero p] (a b : Fp p) :
     (a - b).val = (a.val + (p - b.val) % p) % p := rfl
 
 theorem fp_neg_val {p : Nat} [NeZero p] (a : Fp p) : (-a).val = (p - a.val) % p := rfl
-
-theorem limbSum_mod_low (l : List Std.U64) (n j : Nat) :
-    limbSum l (n + j) % 2^(64*n) = limbSum l n % 2^(64*n) := by
-  induction j with
-  | zero => rfl
-  | succ j ih =>
-    rw [← add_assoc, limbSum_succ, show 64 * (n + j) = 64 * n + 64 * j by ring, pow_add,
-      ← mul_assoc, mul_comm _ (2^(64*n)), mul_assoc, Nat.add_mul_mod_self_left, ih]
-
-/-- `invert`'s copy of the four-limb inverse into `N ≥ 1` limbs, for a value that fits. -/
-theorem invert_loop_spec {N : Std.Usize} (inverse : Array Std.U64 4#usize) (value : Array Std.U64 N)
-    (i : Std.Usize) (hN : N.val ≤ 4) (hfit : val inverse < 2^(64*N.val)) (hi : i.val ≤ N.val)
-    (hval : ∀ k < N.val, value.val.getD k 0#u64 =
-      if k < i.val then inverse.val.getD k 0#u64 else 0#u64) :
-    element.Fe.invert_loop inverse value i ⦃ out => val out = val inverse ⦄ := by
-  unfold element.Fe.invert_loop
-  apply loop.spec_decr_nat (fun (y : Array Std.U64 N × Std.Usize) => N.val - y.2.val)
-    (fun y => y.2.val ≤ N.val ∧ ∀ k < N.val, y.1.val.getD k 0#u64 =
-      if k < y.2.val then inverse.val.getD k 0#u64 else 0#u64)
-  · rintro ⟨out, i⟩ ⟨hi, hout⟩
-    simp only at hi hout ⊢
-    unfold element.Fe.invert_loop.body
-    split
-    · step as ⟨v, hv⟩
-      step as ⟨out1, hout1⟩
-      step as ⟨i1, hi1⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      intro k hk
-      have hlen := out.property
-      rw [hout1, Array.set_val_eq, List.getD_eq_getElem?_getD, List.getElem?_set, hi1]
-      by_cases hki : k = i.val
-      · subst hki
-        rw [ite_eq_left rfl, ite_eq_left (by omega), Option.getD_some, ite_eq_left (by omega), hv,
-          getElem_eq_getD _ _ (by simp; scalar_tac)]
-      · rw [ite_eq_right (Ne.symm hki), ← List.getD_eq_getElem?_getD, hout k hk]
-        by_cases hk' : k < i.val
-        · rw [ite_eq_left hk', ite_eq_left (by omega)]
-        · rw [ite_eq_right hk', ite_eq_right (by omega)]
-    · rw [WP.spec_ok]
-      have hiN : i.val = N.val := by scalar_tac
-      have hc : limbSum out.val N.val = limbSum inverse.val N.val :=
-        limbSum_congr _ _ _ fun k hk => by rw [hout k hk, ite_eq_left (by omega)]
-      have h4 : val inverse = limbSum inverse.val (N.val + (4 - N.val)) := by
-        rw [show N.val + (4 - N.val) = 4 by omega]; rfl
-      have := limbSum_mod_low inverse.val N.val (4 - N.val)
-      rw [← h4, Nat.mod_eq_of_lt hfit, Nat.mod_eq_of_lt (limbSum_lt _ _)] at this
-      show limbSum out.val N.val = _
-      rw [hc, this]
-  · exact ⟨hi, hval⟩
 
 /-- `Fe::eq_vartime`'s loop from limb `i`, with the limbs below `i` equal: `true` exactly for
 equal values. -/
@@ -410,10 +361,65 @@ theorem fe_is_odd_spec (x : element.Fe F N) (a : Fp (val m.p)) (hx : Repr m x a)
   rintro c ⟨hc, hz⟩
   exact ⟨hc, by rw [hz, hb]⟩
 
+omit [NeZero (val m.p)] in
+include hm hv in
+/-- The safegcd branch of `Fe::invert`, for a value of at most six limbs below a prime `p`:
+`value^(p-2) mod p`, by the six-word inversion above four limbs and by the four-word one at four
+limbs or fewer. -/
+theorem safegcd_words_spec (hprime : (val m.p).Prime) (hN6 : N.val ≤ 6) (c : Array Std.U64 N)
+    (hc : val c < val m.p) :
+    (if N > 4#usize then do
+        let a ← modulus.low_words 6#usize c
+        let sm ← element.Fe.SAFEGCD_SIX_WORDS inst
+        let a1 ← safegcd.invert_six_words a sm
+        modulus.low_words N a1
+      else do
+        let a ← modulus.low_words 4#usize c
+        let m ← inst.MODULUS
+        let a1 ← safegcd.invert_four_words a m.safegcd
+        modulus.low_words N a1) ⦃ v => val v = val c ^ (val m.p - 2) % val m.p ⦄ := by
+  have hP : 0 < val m.p := by have := hv.hp3; omega
+  have hp := val_lt m.p
+  have hout : ∀ {W : Std.Usize} (r : Array Std.U64 W), val r = val c ^ (val m.p - 2) % val m.p →
+      val r < 2^(64 * N.val) := fun r hr => by rw [hr]; exact (Nat.mod_lt _ hP).trans hp
+  split
+  · have hP6 : val m.p < 2^(64 * (6#usize).val) :=
+      hp.trans_le (Nat.pow_le_pow_right (by norm_num) (by simp; omega))
+    step with low_words_spec 6#usize c as ⟨lo, hlo⟩
+    have hlov := low_words_val c lo hlo (hc.trans hP6)
+    unfold element.Fe.SAFEGCD_SIX_WORDS
+    simp only [hm, bind_ok]
+    step with low_words_spec 6#usize m.p as ⟨lp, hlp⟩
+    step with modulus_six_words_spec lp
+      (by rw [hlp 0 (by simp), ← Nat.mod_mod_of_dvd _ (by norm_num : 2 ∣ 2^64)]
+          have h := val_mod_word m.p hv.hN
+          have ho := hv.hodd
+          omega) as ⟨sg, hsv, hsinv, hscan⟩
+    have hsg := safegcdFor_low m.p hv.hN (by simp) lp hlp hP6 sg ⟨hsv, hsinv, hscan⟩
+    step with safegcd_invert_six_correct lo sg (val m.p) hsg hprime hv.hp3 hP6
+      (by rw [hlov]; exact hc) as ⟨r, hr⟩
+    rw [hlov] at hr
+    apply WP.spec_mono (low_words_spec N r)
+    intro v hvr
+    rw [low_words_val r v hvr (hout r hr), hr]
+  · have hN4 : N.val ≤ 4 := by scalar_tac
+    have hP4 : val m.p < 2^(64 * (4#usize).val) :=
+      hp.trans_le (Nat.pow_le_pow_right (by norm_num) (by simp; omega))
+    step with low_words_spec 4#usize c as ⟨lo, hlo⟩
+    have hlov := low_words_val c lo hlo (hc.trans hP4)
+    simp only [hm, bind_ok]
+    step with safegcd_invert_correct lo m.safegcd (val m.p) (hv.hsg hN4) hprime hv.hp3 hP4
+      (by rw [hlov]; exact hc) as ⟨r, hr⟩
+    rw [hlov] at hr
+    apply WP.spec_mono (low_words_spec N r)
+    intro v hvr
+    rw [low_words_val r v hvr (hout r hr), hr]
+
 include hm hv in
 /-- `Fe::invert` is the specification's inverse for a prime modulus, zero included: by Fermat's
-little theorem above four limbs and by safegcd at four limbs or fewer, which `safegcd_bound`
-shows finishes in 590 steps. -/
+little theorem above six limbs, by the seven-limb safegcd at five or six, which
+`safegcd_bound_six` shows finishes in 885 steps, and by the five-limb one at four or fewer, which
+`safegcd_bound` shows finishes in 590. -/
 theorem fe_invert_spec (hprime : (val m.p).Prime)
     (x : element.Fe F N) (a : Fp (val m.p))
     (hx : Repr m x a) : element.Fe.invert inst x ⦃ z => Repr m z (Fp.inv a) ⦄ := by
@@ -425,26 +431,17 @@ theorem fe_invert_spec (hprime : (val m.p).Prime)
       apply fp_ext
       rw [fp_pow_val, fp_inv_val hprime hv.hp3, hv.hpm2]
     rwa [he] at h
-  · rename_i hN4
-    have hN4' : N.val ≤ 4 := by scalar_tac
+  · have hN6 : N.val ≤ 6 := by scalar_tac
     have hP : 0 < val m.p := by have := hv.hp3; omega
     step with fe_to_canonical_spec inst m hm hv x a hx as ⟨c, hc⟩
-    step with low_four_spec c as ⟨lo, hlo⟩
-    have hlov : val lo = a.val := by rw [low_four_val c lo hlo hN4', hc]
-    simp only [hm, bind_ok]
-    have hPlt : val m.p < 2^256 :=
-      (val_lt m.p).trans_le (Nat.pow_le_pow_right (by norm_num) (by omega))
-    step with safegcd_invert_correct lo m.safegcd (val m.p) (hv.hsg hN4') hprime hv.hp3 hPlt
-      (by rw [hlov]; exact a.isLt) as ⟨inv, hinv⟩
+    step with safegcd_words_spec inst m hm hv hprime hN6 c (by rw [hc]; exact a.isLt)
+      as ⟨inv, hinv⟩
     have hinvlt : val inv < val m.p := by rw [hinv]; exact Nat.mod_lt _ hP
-    step with invert_loop_spec inv (Array.repeat N 0#u64) 0#usize hN4'
-      (hinvlt.trans (val_lt m.p)) (by simp)
-      (fun k _ => by rw [ite_eq_right (by simp)]; exact getD_repeat_zero k) as ⟨value, hvalue⟩
-    step with fe_from_canonical_spec inst m hm hv value as ⟨f, b, _, _, hf⟩
-    rw [hvalue, ite_eq_left hinvlt] at hf
+    step with fe_from_canonical_spec inst m hm hv inv as ⟨f, b, _, _, hf⟩
+    rw [ite_eq_left hinvlt] at hf
     have he : (Fp.ofNat (val inv) : Fp (val m.p)) = Fp.inv a := by
       apply fp_ext
-      rw [fp_inv_val hprime hv.hp3, ← hlov, ← hinv]
+      rw [fp_inv_val hprime hv.hp3, ← hc, ← hinv]
       exact Nat.mod_eq_of_lt hinvlt
     rwa [he] at hf
 

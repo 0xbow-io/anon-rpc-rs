@@ -122,7 +122,7 @@ impl Input {
 
     fn signing_key(&self) -> p384::ecdsa::SigningKey {
         use p384::elliptic_curve::ops::Reduce as _;
-        let scalar = p384::Scalar::reduce_bytes(&self.key.into());
+        let scalar = p384::Scalar::reduce(&p384::FieldBytes::from(self.key));
         let scalar = if bool::from(scalar.is_zero()) {
             p384::Scalar::ONE
         } else {
@@ -167,7 +167,7 @@ pub fn check(data: &[u8], counts: &mut Counts) {
     comparator_self_test(&input.key);
     counts.inputs += 1;
     let key = *input.signing_key().verifying_key();
-    let ours_key = PublicKey::from_sec1(key.to_encoded_point(false).as_bytes())
+    let ours_key = PublicKey::from_sec1(key.to_sec1_point(false).as_bytes())
         .expect("the incumbent's key decodes");
     let bytes = input.signature_bytes();
 

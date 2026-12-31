@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes crates/field/lean/EccField/Proofs/SafegcdHullData.lean, the data of the Lean proof
-of safegcd's 590-step bound: Bernstein's stable hulls and the certificates that the kernel checks.
+of safegcd's 590-step and 885-step bounds: Bernstein's stable hulls and the certificates that the kernel checks.
 
 The proof ports the rational form of Bernstein's 2023 hull-light proof, which HOL Light checks as
 DIVSTEP_ENDTOEND_BITS_SIMPLE (Divstep/divstep_bounds.ml). Its two stable hulls, `H0` for

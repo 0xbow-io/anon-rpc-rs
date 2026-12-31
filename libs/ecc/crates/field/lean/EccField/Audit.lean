@@ -67,8 +67,11 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_field.fe_square_spec
 #print axioms ecc_field.fe_pow_vartime_spec
 #print axioms ecc_field.safegcd_inverts
+#print axioms ecc_field.safegcd_inverts_six
 #print axioms ecc_field.safegcd_bound
+#print axioms ecc_field.safegcd_bound_six
 #print axioms ecc_field.safegcd_invert_correct
+#print axioms ecc_field.safegcd_invert_six_correct
 #print axioms ecc_field.modulus4_invert_spec
 #print axioms ecc_field.fe_invert_spec
 #print axioms ecc_field.fe_select_spec

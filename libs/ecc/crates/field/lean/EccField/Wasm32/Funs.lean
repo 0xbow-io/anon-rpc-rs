@@ -158,7 +158,7 @@ def be_bytes.limbs_to_be_bytes
   be_bytes.limbs_to_be_bytes_loop value out 0#usize
 
 /-- [ecc_field::element::{impl core::clone::Clone for ecc_field::element::Fe<F, N>}::clone]:
-    Source: 'src/element.rs', lines 19:4-21:5
+    Source: 'src/element.rs', lines 20:4-22:5
     Visibility: public -/
 def element.Fe.Insts.CoreCloneClone.clone
   {F : Type _} {N : Std.Usize} (self : element.Fe F N) :
@@ -167,7 +167,7 @@ def element.Fe.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [ecc_field::element::{impl core::clone::Clone for ecc_field::element::Fe<F, N>}]
-    Source: 'src/element.rs', lines 18:0-22:1 -/
+    Source: 'src/element.rs', lines 19:0-23:1 -/
 @[reducible]
 def element.Fe.Insts.CoreCloneClone (F : Type _) (N : Std.Usize) :
   core.clone.Clone (element.Fe F N) := {
@@ -175,7 +175,7 @@ def element.Fe.Insts.CoreCloneClone (F : Type _) (N : Std.Usize) :
 }
 
 /-- Trait implementation: [ecc_field::element::{impl core::marker::Copy for ecc_field::element::Fe<F, N>}]
-    Source: 'src/element.rs', lines 24:0-24:44 -/
+    Source: 'src/element.rs', lines 25:0-25:44 -/
 @[reducible]
 def element.Fe.Insts.CoreMarkerCopy (F : Type _) (N : Std.Usize) :
   core.marker.Copy (element.Fe F N) := {
@@ -183,7 +183,7 @@ def element.Fe.Insts.CoreMarkerCopy (F : Type _) (N : Std.Usize) :
 }
 
 /-- [ecc_field::element::{impl core::fmt::Debug for ecc_field::element::Fe<F, N>}::fmt]:
-    Source: 'src/element.rs', lines 27:4-29:5
+    Source: 'src/element.rs', lines 28:4-30:5
     Visibility: public -/
 def element.Fe.Insts.CoreFmtDebug.fmt
   {F : Type _} {N : Std.Usize} (self : element.Fe F N) (f : core.fmt.Formatter)
@@ -193,7 +193,7 @@ def element.Fe.Insts.CoreFmtDebug.fmt
   core.fmt.Formatter.write_str f (toStr "Fe(..)")
 
 /-- Trait implementation: [ecc_field::element::{impl core::fmt::Debug for ecc_field::element::Fe<F, N>}]
-    Source: 'src/element.rs', lines 26:0-30:1 -/
+    Source: 'src/element.rs', lines 27:0-31:1 -/
 @[reducible]
 def element.Fe.Insts.CoreFmtDebug (F : Type _) (N : Std.Usize) : core.fmt.Debug
   (element.Fe F N) := {
@@ -201,7 +201,7 @@ def element.Fe.Insts.CoreFmtDebug (F : Type _) (N : Std.Usize) : core.fmt.Debug
 }
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::from_montgomery]:
-    Source: 'src/element.rs', lines 36:4-41:5 -/
+    Source: 'src/element.rs', lines 38:4-43:5 -/
 def element.Fe.from_montgomery
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
   (value : Array Std.U64 N) :
@@ -210,7 +210,7 @@ def element.Fe.from_montgomery
   ok { limbs := value, field := () }
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::ZERO]
-    Source: 'src/element.rs', lines 33:4-33:57
+    Source: 'src/element.rs', lines 34:4-34:57
     Visibility: public -/
 @[global_simps, irreducible]
 def element.Fe.ZERO {F : Type _} {N : Std.Usize} (FieldParamsInst :
@@ -219,13 +219,154 @@ def element.Fe.ZERO {F : Type _} {N : Std.Usize} (FieldParamsInst :
   element.Fe.from_montgomery FieldParamsInst a
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::ONE]
-    Source: 'src/element.rs', lines 34:4-34:64
+    Source: 'src/element.rs', lines 35:4-35:64
     Visibility: public -/
 @[global_simps, irreducible]
 def element.Fe.ONE {F : Type _} {N : Std.Usize} (FieldParamsInst :
   element.FieldParams F N) : Result (element.Fe F N) := do
   let m ← FieldParamsInst.MODULUS
   element.Fe.from_montgomery FieldParamsInst m.one
+
+/-- [ecc_field::safegcd::M62]
+    Source: 'src/safegcd.rs', lines 15:0-15:31 -/
+@[global_simps, irreducible]
+def safegcd.M62 : Result Std.U64 := core.num.U64.MAX >>> 2#i32
+
+/-- [ecc_field::safegcd::six_to_signed62]:
+    Source: 'src/safegcd.rs', lines 106:0-116:1 -/
+def safegcd.six_to_signed62
+  (a : Array Std.U64 6#usize) : Result (Array Std.I64 7#usize) := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← safegcd.M62
+  let i2 ← lift (i &&& i1)
+  let i3 ← lift (UScalar.hcast .I64 i2)
+  let i4 ← i >>> 62#i32
+  let i5 ← Array.index_usize a 1#usize
+  let i6 ← i5 <<< 2#i32
+  let i7 ← lift (i4 ||| i6)
+  let i8 ← lift (i7 &&& i1)
+  let i9 ← lift (UScalar.hcast .I64 i8)
+  let i10 ← i5 >>> 60#i32
+  let i11 ← Array.index_usize a 2#usize
+  let i12 ← i11 <<< 4#i32
+  let i13 ← lift (i10 ||| i12)
+  let i14 ← lift (i13 &&& i1)
+  let i15 ← lift (UScalar.hcast .I64 i14)
+  let i16 ← i11 >>> 58#i32
+  let i17 ← Array.index_usize a 3#usize
+  let i18 ← i17 <<< 6#i32
+  let i19 ← lift (i16 ||| i18)
+  let i20 ← lift (i19 &&& i1)
+  let i21 ← lift (UScalar.hcast .I64 i20)
+  let i22 ← i17 >>> 56#i32
+  let i23 ← Array.index_usize a 4#usize
+  let i24 ← i23 <<< 8#i32
+  let i25 ← lift (i22 ||| i24)
+  let i26 ← lift (i25 &&& i1)
+  let i27 ← lift (UScalar.hcast .I64 i26)
+  let i28 ← i23 >>> 54#i32
+  let i29 ← Array.index_usize a 5#usize
+  let i30 ← i29 <<< 10#i32
+  let i31 ← lift (i28 ||| i30)
+  let i32 ← lift (i31 &&& i1)
+  let i33 ← lift (UScalar.hcast .I64 i32)
+  let i34 ← i29 >>> 52#i32
+  let i35 ← lift (UScalar.hcast .I64 i34)
+  ok (Array.make 7#usize [ i3, i9, i15, i21, i27, i33, i35 ])
+
+/-- [ecc_field::safegcd::inverse_mod_2_62]: loop body 0:
+    Source: 'src/safegcd.rs', lines 66:4-69:5 -/
+@[rust_loop_body]
+def safegcd.inverse_mod_2_62_loop.body
+  (p0 : Std.U64) (x : Std.U64) (step : Std.I32) :
+  Result (ControlFlow (Std.U64 × Std.I32) Std.U64)
+  := do
+  if step < 5#i32
+  then
+    let i ← lift (core.num.U64.wrapping_mul p0 x)
+    let i1 ← lift (core.num.U64.wrapping_sub 2#u64 i)
+    let x1 ← lift (core.num.U64.wrapping_mul x i1)
+    let step1 ← step + 1#i32
+    ok (cont (x1, step1))
+  else ok (done x)
+
+/-- [ecc_field::safegcd::inverse_mod_2_62]: loop 0:
+    Source: 'src/safegcd.rs', lines 66:4-69:5 -/
+@[rust_loop]
+def safegcd.inverse_mod_2_62_loop
+  (p0 : Std.U64) (x : Std.U64) (step : Std.I32) : Result Std.U64 := do
+  loop
+    (fun (x1, step1) => safegcd.inverse_mod_2_62_loop.body p0 x1 step1)
+    (x, step)
+
+/-- [ecc_field::safegcd::inverse_mod_2_62]:
+    Source: 'src/safegcd.rs', lines 61:0-72:1 -/
+def safegcd.inverse_mod_2_62 (p0 : Std.U64) : Result Std.U64 := do
+  let i ← lift (p0 &&& 1#u64)
+  massert (i = 1#u64)
+  let x ← safegcd.inverse_mod_2_62_loop p0 p0 0#i32
+  let i1 ← lift (core.num.U64.wrapping_mul p0 x)
+  massert (i1 = 1#u64)
+  let i2 ← safegcd.M62
+  ok (x &&& i2)
+
+/-- [ecc_field::safegcd::modulus_six_words]:
+    Source: 'src/safegcd.rs', lines 54:0-59:1 -/
+def safegcd.modulus_six_words
+  (p : Array Std.U64 6#usize) : Result (safegcd.SignedModulus 7#usize) := do
+  let a ← safegcd.six_to_signed62 p
+  let i ← Array.index_usize p 0#usize
+  let i1 ← safegcd.inverse_mod_2_62 i
+  ok { limbs := a, inv62 := i1 }
+
+/-- [ecc_field::modulus::low_words]: loop body 0:
+    Source: 'src/modulus.rs', lines 69:4-72:5 -/
+@[rust_loop_body]
+def modulus.low_words_loop.body
+  {N : Std.Usize} {W : Std.Usize} (value : Array Std.U64 N)
+  (out : Array Std.U64 W) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 W) × Std.Usize) (Array Std.U64 W))
+  := do
+  if i < N
+  then
+    if i < W
+    then
+      let i1 ← Array.index_usize value i
+      let a ← Array.update out i i1
+      let i2 ← i + 1#usize
+      ok (cont (a, i2))
+    else ok (done out)
+  else ok (done out)
+
+/-- [ecc_field::modulus::low_words]: loop 0:
+    Source: 'src/modulus.rs', lines 69:4-72:5 -/
+@[rust_loop]
+def modulus.low_words_loop
+  {N : Std.Usize} {W : Std.Usize} (value : Array Std.U64 N)
+  (out : Array Std.U64 W) (i : Std.Usize) :
+  Result (Array Std.U64 W)
+  := do
+  loop
+    (fun (out1, i1) => modulus.low_words_loop.body value out1 i1)
+    (out, i)
+
+/-- [ecc_field::modulus::low_words]:
+    Source: 'src/modulus.rs', lines 65:0-74:1 -/
+def modulus.low_words
+  {N : Std.Usize} (W : Std.Usize) (value : Array Std.U64 N) :
+  Result (Array Std.U64 W)
+  := do
+  let out := Array.repeat W 0#u64
+  modulus.low_words_loop value out 0#usize
+
+/-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::SAFEGCD_SIX_WORDS]
+    Source: 'src/element.rs', lines 36:4-36:92 -/
+@[global_simps, irreducible]
+def element.Fe.SAFEGCD_SIX_WORDS {F : Type _} {N : Std.Usize} (FieldParamsInst
+  : element.FieldParams F N) : Result (safegcd.SignedModulus 7#usize) := do
+  let m ← FieldParamsInst.MODULUS
+  let a ← modulus.low_words 6#usize m.p
+  safegcd.modulus_six_words a
 
 /-- [ecc_field::limbs::select]: loop body 0:
     Source: 'src/limbs.rs', lines 90:4-93:5 -/
@@ -820,7 +961,7 @@ def limbs.lt_mask
   limbs.mask_of_bit i
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::from_canonical_const]:
-    Source: 'src/element.rs', lines 49:4-55:5
+    Source: 'src/element.rs', lines 51:4-57:5
     Visibility: public -/
 def element.Fe.from_canonical_const
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -834,7 +975,7 @@ def element.Fe.from_canonical_const
   element.Fe.from_montgomery FieldParamsInst a
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::from_canonical]:
-    Source: 'src/element.rs', lines 58:4-63:5
+    Source: 'src/element.rs', lines 60:4-65:5
     Visibility: public -/
 def element.Fe.from_canonical
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -851,7 +992,7 @@ def element.Fe.from_canonical
   ok (out, c)
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::from_limbs_reduced]:
-    Source: 'src/element.rs', lines 66:4-68:5
+    Source: 'src/element.rs', lines 68:4-70:5
     Visibility: public -/
 def element.Fe.from_limbs_reduced
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -863,7 +1004,7 @@ def element.Fe.from_limbs_reduced
   element.Fe.from_montgomery FieldParamsInst a
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::from_montgomery_form]:
-    Source: 'src/element.rs', lines 71:4-75:5
+    Source: 'src/element.rs', lines 73:4-77:5
     Visibility: public -/
 def element.Fe.from_montgomery_form
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -879,7 +1020,7 @@ def element.Fe.from_montgomery_form
   ok (f, c)
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::to_canonical]:
-    Source: 'src/element.rs', lines 78:4-82:5
+    Source: 'src/element.rs', lines 80:4-84:5
     Visibility: public -/
 def element.Fe.to_canonical
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -892,7 +1033,7 @@ def element.Fe.to_canonical
   mont.mul self.limbs unit1 m
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::from_be_bytes]:
-    Source: 'src/element.rs', lines 85:4-87:5
+    Source: 'src/element.rs', lines 87:4-89:5
     Visibility: public -/
 def element.Fe.from_be_bytes
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -903,7 +1044,7 @@ def element.Fe.from_be_bytes
   element.Fe.from_canonical FieldParamsInst a
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::write_be_bytes]:
-    Source: 'src/element.rs', lines 89:4-91:5
+    Source: 'src/element.rs', lines 91:4-93:5
     Visibility: public -/
 def element.Fe.write_be_bytes
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -964,7 +1105,7 @@ def mont.add_mod
   mont.reduce_once sum carry p
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::add]:
-    Source: 'src/element.rs', lines 94:4-96:5
+    Source: 'src/element.rs', lines 96:4-98:5
     Visibility: public -/
 def element.Fe.add
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -1098,7 +1239,7 @@ def mont.sub_mod
       ok a2
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::sub]:
-    Source: 'src/element.rs', lines 99:4-101:5
+    Source: 'src/element.rs', lines 101:4-103:5
     Visibility: public -/
 def element.Fe.sub
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -1110,7 +1251,7 @@ def element.Fe.sub
   element.Fe.from_montgomery FieldParamsInst a
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::double]:
-    Source: 'src/element.rs', lines 104:4-106:5
+    Source: 'src/element.rs', lines 106:4-108:5
     Visibility: public -/
 def element.Fe.double
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -1120,7 +1261,7 @@ def element.Fe.double
   element.Fe.add FieldParamsInst self self
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::neg]:
-    Source: 'src/element.rs', lines 109:4-111:5
+    Source: 'src/element.rs', lines 111:4-113:5
     Visibility: public -/
 def element.Fe.neg
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -1131,7 +1272,7 @@ def element.Fe.neg
   element.Fe.sub FieldParamsInst f self
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::mul]:
-    Source: 'src/element.rs', lines 114:4-116:5
+    Source: 'src/element.rs', lines 116:4-118:5
     Visibility: public -/
 def element.Fe.mul
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -1385,7 +1526,7 @@ def mont.square
     else mont.mul a a field
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::square]:
-    Source: 'src/element.rs', lines 119:4-121:5
+    Source: 'src/element.rs', lines 121:4-123:5
     Visibility: public -/
 def element.Fe.square
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -1416,8 +1557,8 @@ def mont.WINDOW_ENTRIES : Result Std.Usize := 1#usize <<< mont.WINDOW_BITS
 def mont.pow_loop0.body
   {N : Std.Usize} (base : Array Std.U64 N) (a : Array Std.U64 N) (i : Std.U64)
   (a1 : Array Std.U64 N) (a2 : Array Std.U64 N) (a3 : Array Std.U64 N)
-  (m : safegcd.Modulus256) (table : Array (Array Std.U64 N) 16#usize)
-  (entry : Std.Usize) :
+  (sm : safegcd.SignedModulus 5#usize)
+  (table : Array (Array Std.U64 N) 16#usize) (entry : Std.Usize) :
   Result (ControlFlow ((Array (Array Std.U64 N) 16#usize) × Std.Usize) (Array
     (Array Std.U64 N) 16#usize))
   := do
@@ -1428,7 +1569,7 @@ def mont.pow_loop0.body
     let a4 ← Array.index_usize table i2
     let a5 ←
       mont.mul a4 base
-        { p := a, inv := i, one := a1, r2 := a2, p_minus_2 := a3, safegcd := m
+        { p := a, inv := i, one := a1, r2 := a2, p_minus_2 := a3, safegcd := sm
         }
     let a6 ← Array.update table entry a5
     let entry1 ← entry + 1#usize
@@ -1441,12 +1582,12 @@ def mont.pow_loop0.body
 def mont.pow_loop0
   {N : Std.Usize} (base : Array Std.U64 N) (a : Array Std.U64 N) (i : Std.U64)
   (a1 : Array Std.U64 N) (a2 : Array Std.U64 N) (a3 : Array Std.U64 N)
-  (m : safegcd.Modulus256) (table : Array (Array Std.U64 N) 16#usize)
-  (entry : Std.Usize) :
+  (sm : safegcd.SignedModulus 5#usize)
+  (table : Array (Array Std.U64 N) 16#usize) (entry : Std.Usize) :
   Result (Array (Array Std.U64 N) 16#usize)
   := do
   loop
-    (fun (table1, entry1) => mont.pow_loop0.body base a i a1 a2 a3 m table1
+    (fun (table1, entry1) => mont.pow_loop0.body base a i a1 a2 a3 sm table1
       entry1)
     (table, entry)
 
@@ -1455,15 +1596,22 @@ def mont.pow_loop0
 @[rust_loop_body]
 def mont.pow_loop1_loop0.body
   {N : Std.Usize} (a : Array Std.U64 N) (i : Std.U64) (acc : Array Std.U64 N)
-  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N) (m : safegcd.Modulus256)
-  (acc1 : Array Std.U64 N) (squaring : Std.Usize) :
+  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N)
+  (sm : safegcd.SignedModulus 5#usize) (acc1 : Array Std.U64 N)
+  (squaring : Std.Usize) :
   Result (ControlFlow ((Array Std.U64 N) × Std.Usize) (Array Std.U64 N))
   := do
   if squaring < mont.WINDOW_BITS
   then
     let acc2 ←
       mont.square acc1
-        { p := a, inv := i, one := acc, r2 := a1, p_minus_2 := a2, safegcd := m
+        {
+          p := a,
+          inv := i,
+          one := acc,
+          r2 := a1,
+          p_minus_2 := a2,
+          safegcd := sm
         }
     let squaring1 ← squaring + 1#usize
     ok (cont (acc2, squaring1))
@@ -1474,12 +1622,13 @@ def mont.pow_loop1_loop0.body
 @[rust_loop]
 def mont.pow_loop1_loop0
   {N : Std.Usize} (a : Array Std.U64 N) (i : Std.U64) (acc : Array Std.U64 N)
-  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N) (m : safegcd.Modulus256)
-  (acc1 : Array Std.U64 N) (squaring : Std.Usize) :
+  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N)
+  (sm : safegcd.SignedModulus 5#usize) (acc1 : Array Std.U64 N)
+  (squaring : Std.Usize) :
   Result (Array Std.U64 N)
   := do
   loop
-    (fun (acc2, squaring1) => mont.pow_loop1_loop0.body a i acc a1 a2 m acc2
+    (fun (acc2, squaring1) => mont.pow_loop1_loop0.body a i acc a1 a2 sm acc2
       squaring1)
     (acc1, squaring)
 
@@ -1489,7 +1638,8 @@ def mont.pow_loop1_loop0
 def mont.pow_loop1.body
   {N : Std.Usize} (i : Std.Usize) (exponent : Array Std.U64 N)
   (a : Array Std.U64 N) (i1 : Std.U64) (acc : Array Std.U64 N)
-  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N) (m : safegcd.Modulus256)
+  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N)
+  (sm : safegcd.SignedModulus 5#usize)
   (table : Array (Array Std.U64 N) 16#usize) (acc1 : Array Std.U64 N)
   (window : Std.Usize) :
   Result (ControlFlow ((Array Std.U64 N) × Std.Usize) (Array Std.U64 N))
@@ -1497,7 +1647,7 @@ def mont.pow_loop1.body
   if window > 0#usize
   then
     let window1 ← window - 1#usize
-    let acc2 ← mont.pow_loop1_loop0 a i1 acc a1 a2 m acc1 0#usize
+    let acc2 ← mont.pow_loop1_loop0 a i1 acc a1 a2 sm acc1 0#usize
     let i2 ← window1 % i
     let shift ← mont.WINDOW_BITS * i2
     let i3 ← window1 / i
@@ -1514,7 +1664,7 @@ def mont.pow_loop1.body
           one := acc,
           r2 := a1,
           p_minus_2 := a2,
-          safegcd := m
+          safegcd := sm
         }
     ok (cont (acc3, window1))
   else ok (done acc1)
@@ -1525,13 +1675,14 @@ def mont.pow_loop1.body
 def mont.pow_loop1
   {N : Std.Usize} (i : Std.Usize) (exponent : Array Std.U64 N)
   (a : Array Std.U64 N) (i1 : Std.U64) (acc : Array Std.U64 N)
-  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N) (m : safegcd.Modulus256)
+  (a1 : Array Std.U64 N) (a2 : Array Std.U64 N)
+  (sm : safegcd.SignedModulus 5#usize)
   (table : Array (Array Std.U64 N) 16#usize) (acc1 : Array Std.U64 N)
   (window : Std.Usize) :
   Result (Array Std.U64 N)
   := do
   loop
-    (fun (acc2, window1) => mont.pow_loop1.body i exponent a i1 acc a1 a2 m
+    (fun (acc2, window1) => mont.pow_loop1.body i exponent a i1 acc a1 a2 sm
       table acc2 window1)
     (acc1, window)
 
@@ -1552,7 +1703,7 @@ def mont.pow
     m.one window
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::pow_vartime]:
-    Source: 'src/element.rs', lines 124:4-126:5
+    Source: 'src/element.rs', lines 126:4-128:5
     Visibility: public -/
 def element.Fe.pow_vartime
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -1563,24 +1714,14 @@ def element.Fe.pow_vartime
   let a ← mont.pow self.limbs exponent m
   element.Fe.from_montgomery FieldParamsInst a
 
-/-- [ecc_field::safegcd::LIMBS]
-    Source: 'src/safegcd.rs', lines 17:0-17:23 -/
-@[global_simps, irreducible] def safegcd.LIMBS : Std.Usize := 5#usize
-
-/-- [ecc_field::safegcd::M62]
-    Source: 'src/safegcd.rs', lines 15:0-15:31 -/
-@[global_simps, irreducible]
-def safegcd.M62 : Result Std.U64 := core.num.U64.MAX >>> 2#i32
-
 /-- [ecc_field::safegcd::carry]: loop body 0:
-    Source: 'src/safegcd.rs', lines 282:4-286:5 -/
+    Source: 'src/safegcd.rs', lines 345:4-349:5 -/
 @[rust_loop_body]
 def safegcd.carry_loop.body
-  (r : Array Std.I64 5#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.I64 5#usize) × Std.Usize) (Array Std.I64
-    5#usize))
+  {L : Std.Usize} (r : Array Std.I64 L) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.I64 L) × Std.Usize) (Array Std.I64 L))
   := do
-  let i1 ← safegcd.LIMBS - 1#usize
+  let i1 ← L - 1#usize
   if i < i1
   then
     let i2 ← Array.index_usize r i
@@ -1598,33 +1739,32 @@ def safegcd.carry_loop.body
   else ok (done r)
 
 /-- [ecc_field::safegcd::carry]: loop 0:
-    Source: 'src/safegcd.rs', lines 282:4-286:5 -/
+    Source: 'src/safegcd.rs', lines 345:4-349:5 -/
 @[rust_loop]
 def safegcd.carry_loop
-  (r : Array Std.I64 5#usize) (i : Std.Usize) :
-  Result (Array Std.I64 5#usize)
+  {L : Std.Usize} (r : Array Std.I64 L) (i : Std.Usize) :
+  Result (Array Std.I64 L)
   := do
   loop
     (fun (r1, i1) => safegcd.carry_loop.body r1 i1)
     (r, i)
 
 /-- [ecc_field::safegcd::carry]:
-    Source: 'src/safegcd.rs', lines 278:0-288:1 -/
+    Source: 'src/safegcd.rs', lines 341:0-351:1 -/
 @[reducible]
 def safegcd.carry
-  (x : Array Std.I64 5#usize) : Result (Array Std.I64 5#usize) := do
+  {L : Std.Usize} (x : Array Std.I64 L) : Result (Array Std.I64 L) := do
   safegcd.carry_loop x 0#usize
 
 /-- [ecc_field::safegcd::add_masked]: loop body 0:
-    Source: 'src/safegcd.rs', lines 267:4-270:5 -/
+    Source: 'src/safegcd.rs', lines 330:4-333:5 -/
 @[rust_loop_body]
 def safegcd.add_masked_loop.body
-  (x : Array Std.I64 5#usize) (m : Array Std.I64 5#usize) (mask : Std.I64)
-  (negate : Std.I64) (out : Array Std.I64 5#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.I64 5#usize) × Std.Usize) (Array Std.I64
-    5#usize))
+  {L : Std.Usize} (x : Array Std.I64 L) (m : Array Std.I64 L) (mask : Std.I64)
+  (negate : Std.I64) (out : Array Std.I64 L) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.I64 L) × Std.Usize) (Array Std.I64 L))
   := do
-  if i < safegcd.LIMBS
+  if i < L
   then
     let i1 ← Array.index_usize x i
     let i2 ← Array.index_usize m i
@@ -1638,41 +1778,42 @@ def safegcd.add_masked_loop.body
   else ok (done out)
 
 /-- [ecc_field::safegcd::add_masked]: loop 0:
-    Source: 'src/safegcd.rs', lines 267:4-270:5 -/
+    Source: 'src/safegcd.rs', lines 330:4-333:5 -/
 @[rust_loop]
 def safegcd.add_masked_loop
-  (x : Array Std.I64 5#usize) (m : Array Std.I64 5#usize) (mask : Std.I64)
-  (negate : Std.I64) (out : Array Std.I64 5#usize) (i : Std.Usize) :
-  Result (Array Std.I64 5#usize)
+  {L : Std.Usize} (x : Array Std.I64 L) (m : Array Std.I64 L) (mask : Std.I64)
+  (negate : Std.I64) (out : Array Std.I64 L) (i : Std.Usize) :
+  Result (Array Std.I64 L)
   := do
   loop
     (fun (out1, i1) => safegcd.add_masked_loop.body x m mask negate out1 i1)
     (out, i)
 
 /-- [ecc_field::safegcd::add_masked]:
-    Source: 'src/safegcd.rs', lines 263:0-272:1 -/
+    Source: 'src/safegcd.rs', lines 321:0-335:1 -/
 def safegcd.add_masked
-  (x : Array Std.I64 5#usize) (m : Array Std.I64 5#usize) (mask : Std.I64)
+  {L : Std.Usize} (x : Array Std.I64 L) (m : Array Std.I64 L) (mask : Std.I64)
   (negate : Std.I64) :
-  Result (Array Std.I64 5#usize)
+  Result (Array Std.I64 L)
   := do
-  let out := Array.repeat 5#usize 0#i64
+  let out := Array.repeat L 0#i64
   safegcd.add_masked_loop x m mask negate out 0#usize
 
 /-- [ecc_field::safegcd::mask]:
-    Source: 'src/safegcd.rs', lines 255:0-257:1 -/
+    Source: 'src/safegcd.rs', lines 313:0-315:1 -/
 def safegcd.mask (sign : Std.I64) : Result Std.I64 := do
   let i ← core.num.I64.cast_unsigned sign
   let i1 ← ct_choice.barrier.hide i
   core.num.U64.cast_signed i1
 
 /-- [ecc_field::safegcd::normalize]:
-    Source: 'src/safegcd.rs', lines 247:0-253:1 -/
+    Source: 'src/safegcd.rs', lines 305:0-311:1 -/
 def safegcd.normalize
-  (x : Array Std.I64 5#usize) (sign : Std.I64) (modulus : safegcd.Modulus256) :
-  Result (Array Std.I64 5#usize)
+  {L : Std.Usize} (x : Array Std.I64 L) (sign : Std.I64)
+  (modulus : safegcd.SignedModulus L) :
+  Result (Array Std.I64 L)
   := do
-  let i ← safegcd.LIMBS - 1#usize
+  let i ← L - 1#usize
   let i1 ← Array.index_usize x i
   let i2 ← i1 >>> 63#i32
   let add ← safegcd.mask i2
@@ -1687,12 +1828,12 @@ def safegcd.normalize
   safegcd.carry a1
 
 /-- [ecc_field::safegcd::product::LOW]
-    Source: 'src/safegcd.rs', lines 66:4-66:33 -/
+    Source: 'src/safegcd.rs', lines 83:4-83:33 -/
 @[global_simps, irreducible]
 def safegcd.product.LOW : Std.U64 := 4294967295#u64
 
 /-- [ecc_field::safegcd::product]:
-    Source: 'src/safegcd.rs', lines 65:0-77:1 -/
+    Source: 'src/safegcd.rs', lines 82:0-94:1 -/
 def safegcd.product (a : Std.I64) (b : Std.I64) : Result Std.I128 := do
   let ua ← lift (IScalar.hcast .U64 a)
   let ub ← lift (IScalar.hcast .U64 b)
@@ -1733,18 +1874,17 @@ def safegcd.product (a : Std.I64) (b : Std.I64) : Result Std.I128 := do
   ok (UScalar.hcast .I128 i21)
 
 /-- [ecc_field::safegcd::update_fg]: loop body 0:
-    Source: 'src/safegcd.rs', lines 233:4-241:5 -/
+    Source: 'src/safegcd.rs', lines 287:4-295:5 -/
 @[rust_loop_body]
 def safegcd.update_fg_loop.body
-  (f : Array Std.I64 5#usize) (g : Array Std.I64 5#usize) (u : Std.I64)
+  {L : Std.Usize} (f : Array Std.I64 L) (g : Array Std.I64 L) (u : Std.I64)
   (v : Std.I64) (q : Std.I64) (r : Std.I64) (cf : Std.I128) (cg : Std.I128)
-  (next_f : Array Std.I64 5#usize) (next_g : Array Std.I64 5#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.I128 × Std.I128 × (Array Std.I64 5#usize) ×
-    (Array Std.I64 5#usize) × Std.Usize) (Std.I128 × Std.I128 × (Array
-    Std.I64 5#usize) × (Array Std.I64 5#usize)))
+  (next_f : Array Std.I64 L) (next_g : Array Std.I64 L) (i : Std.Usize) :
+  Result (ControlFlow (Std.I128 × Std.I128 × (Array Std.I64 L) × (Array
+    Std.I64 L) × Std.Usize) (Std.I128 × Std.I128 × (Array Std.I64 L) ×
+    (Array Std.I64 L)))
   := do
-  if i < safegcd.LIMBS
+  if i < L
   then
     let i1 ← Array.index_usize f i
     let i2 ← safegcd.product u i1
@@ -1773,15 +1913,13 @@ def safegcd.update_fg_loop.body
   else ok (done (cf, cg, next_f, next_g))
 
 /-- [ecc_field::safegcd::update_fg]: loop 0:
-    Source: 'src/safegcd.rs', lines 233:4-241:5 -/
+    Source: 'src/safegcd.rs', lines 287:4-295:5 -/
 @[rust_loop]
 def safegcd.update_fg_loop
-  (f : Array Std.I64 5#usize) (g : Array Std.I64 5#usize) (u : Std.I64)
+  {L : Std.Usize} (f : Array Std.I64 L) (g : Array Std.I64 L) (u : Std.I64)
   (v : Std.I64) (q : Std.I64) (r : Std.I64) (cf : Std.I128) (cg : Std.I128)
-  (next_f : Array Std.I64 5#usize) (next_g : Array Std.I64 5#usize)
-  (i : Std.Usize) :
-  Result (Std.I128 × Std.I128 × (Array Std.I64 5#usize) × (Array Std.I64
-    5#usize))
+  (next_f : Array Std.I64 L) (next_g : Array Std.I64 L) (i : Std.Usize) :
+  Result (Std.I128 × Std.I128 × (Array Std.I64 L) × (Array Std.I64 L))
   := do
   loop
     (fun (cf1, cg1, next_f1, next_g1, i1) => safegcd.update_fg_loop.body f g u
@@ -1789,11 +1927,11 @@ def safegcd.update_fg_loop
     (cf, cg, next_f, next_g, i)
 
 /-- [ecc_field::safegcd::update_fg]:
-    Source: 'src/safegcd.rs', lines 219:0-245:1 -/
+    Source: 'src/safegcd.rs', lines 273:0-299:1 -/
 def safegcd.update_fg
-  (f : Array Std.I64 5#usize) (g : Array Std.I64 5#usize)
+  {L : Std.Usize} (f : Array Std.I64 L) (g : Array Std.I64 L)
   (t : safegcd.Transition) :
-  Result ((Array Std.I64 5#usize) × (Array Std.I64 5#usize))
+  Result ((Array Std.I64 L) × (Array Std.I64 L))
   := do
   let i ← Array.index_usize f 0#usize
   let i1 ← safegcd.product t.u i
@@ -1805,11 +1943,11 @@ def safegcd.update_fg
   let cg ← i4 + i5
   let cf1 ← cf >>> 62#i32
   let cg1 ← cg >>> 62#i32
-  let next_f := Array.repeat 5#usize 0#i64
-  let next_g := Array.repeat 5#usize 0#i64
+  let next_f := Array.repeat L 0#i64
+  let next_g := Array.repeat L 0#i64
   let (cf2, cg2, next_f1, next_g1) ←
     safegcd.update_fg_loop f g t.u t.v t.q t.r cf1 cg1 next_f next_g 1#usize
-  let i6 ← safegcd.LIMBS - 1#usize
+  let i6 ← L - 1#usize
   let i7 ← lift (IScalar.cast .I64 cf2)
   let next_f2 ← Array.update next_f1 i6 i7
   let i8 ← lift (IScalar.cast .I64 cg2)
@@ -1817,19 +1955,18 @@ def safegcd.update_fg
   ok (next_f2, next_g2)
 
 /-- [ecc_field::safegcd::update_de]: loop body 0:
-    Source: 'src/safegcd.rs', lines 201:4-209:5 -/
+    Source: 'src/safegcd.rs', lines 255:4-263:5 -/
 @[rust_loop_body]
 def safegcd.update_de_loop.body
-  (i : Std.U64) (d : Array Std.I64 5#usize) (e : Array Std.I64 5#usize)
-  (u : Std.I64) (v : Std.I64) (q : Std.I64) (r : Std.I64)
-  (m : Array Std.I64 5#usize) (md : Std.I64) (me : Std.I64) (cd : Std.I128)
-  (ce : Std.I128) (next_d : Array Std.I64 5#usize)
-  (next_e : Array Std.I64 5#usize) (i1 : Std.Usize) :
-  Result (ControlFlow (Std.I128 × Std.I128 × (Array Std.I64 5#usize) ×
-    (Array Std.I64 5#usize) × Std.Usize) (Std.I128 × Std.I128 × (Array
-    Std.I64 5#usize) × (Array Std.I64 5#usize)))
+  {L : Std.Usize} (i : Std.U64) (d : Array Std.I64 L) (e : Array Std.I64 L)
+  (u : Std.I64) (v : Std.I64) (q : Std.I64) (r : Std.I64) (m : Array Std.I64 L)
+  (md : Std.I64) (me : Std.I64) (cd : Std.I128) (ce : Std.I128)
+  (next_d : Array Std.I64 L) (next_e : Array Std.I64 L) (i1 : Std.Usize) :
+  Result (ControlFlow (Std.I128 × Std.I128 × (Array Std.I64 L) × (Array
+    Std.I64 L) × Std.Usize) (Std.I128 × Std.I128 × (Array Std.I64 L) ×
+    (Array Std.I64 L)))
   := do
-  if i1 < safegcd.LIMBS
+  if i1 < L
   then
     let i2 ← Array.index_usize d i1
     let i3 ← safegcd.product u i2
@@ -1862,16 +1999,14 @@ def safegcd.update_de_loop.body
   else ok (done (cd, ce, next_d, next_e))
 
 /-- [ecc_field::safegcd::update_de]: loop 0:
-    Source: 'src/safegcd.rs', lines 201:4-209:5 -/
+    Source: 'src/safegcd.rs', lines 255:4-263:5 -/
 @[rust_loop]
 def safegcd.update_de_loop
-  (i : Std.U64) (d : Array Std.I64 5#usize) (e : Array Std.I64 5#usize)
-  (u : Std.I64) (v : Std.I64) (q : Std.I64) (r : Std.I64)
-  (m : Array Std.I64 5#usize) (md : Std.I64) (me : Std.I64) (cd : Std.I128)
-  (ce : Std.I128) (next_d : Array Std.I64 5#usize)
-  (next_e : Array Std.I64 5#usize) (i1 : Std.Usize) :
-  Result (Std.I128 × Std.I128 × (Array Std.I64 5#usize) × (Array Std.I64
-    5#usize))
+  {L : Std.Usize} (i : Std.U64) (d : Array Std.I64 L) (e : Array Std.I64 L)
+  (u : Std.I64) (v : Std.I64) (q : Std.I64) (r : Std.I64) (m : Array Std.I64 L)
+  (md : Std.I64) (me : Std.I64) (cd : Std.I128) (ce : Std.I128)
+  (next_d : Array Std.I64 L) (next_e : Array Std.I64 L) (i1 : Std.Usize) :
+  Result (Std.I128 × Std.I128 × (Array Std.I64 L) × (Array Std.I64 L))
   := do
   loop
     (fun (cd1, ce1, next_d1, next_e1, i2) => safegcd.update_de_loop.body i d e
@@ -1879,13 +2014,13 @@ def safegcd.update_de_loop
     (cd, ce, next_d, next_e, i1)
 
 /-- [ecc_field::safegcd::update_de]:
-    Source: 'src/safegcd.rs', lines 169:0-213:1 -/
+    Source: 'src/safegcd.rs', lines 223:0-267:1 -/
 def safegcd.update_de
-  (d : Array Std.I64 5#usize) (e : Array Std.I64 5#usize)
-  (t : safegcd.Transition) (modulus : safegcd.Modulus256) :
-  Result ((Array Std.I64 5#usize) × (Array Std.I64 5#usize))
+  {L : Std.Usize} (d : Array Std.I64 L) (e : Array Std.I64 L)
+  (t : safegcd.Transition) (modulus : safegcd.SignedModulus L) :
+  Result ((Array Std.I64 L) × (Array Std.I64 L))
   := do
-  let i ← safegcd.LIMBS - 1#usize
+  let i ← L - 1#usize
   let i1 ← Array.index_usize d i
   let sd ← i1 >>> 63#i32
   let i2 ← Array.index_usize e i
@@ -1926,8 +2061,8 @@ def safegcd.update_de
   let ce1 ← ce + i28
   let cd2 ← cd1 >>> 62#i32
   let ce2 ← ce1 >>> 62#i32
-  let next_d := Array.repeat 5#usize 0#i64
-  let next_e := Array.repeat 5#usize 0#i64
+  let next_d := Array.repeat L 0#i64
+  let next_e := Array.repeat L 0#i64
   let (cd3, ce3, next_d1, next_e1) ←
     safegcd.update_de_loop i17 d e t.u t.v t.q t.r modulus.limbs md1 me1 cd2
       ce2 next_d next_e 1#usize
@@ -1938,14 +2073,14 @@ def safegcd.update_de
   ok (next_d2, next_e2)
 
 /-- [ecc_field::safegcd::low_factor]:
-    Source: 'src/safegcd.rs', lines 157:0-159:1 -/
+    Source: 'src/safegcd.rs', lines 211:0-213:1 -/
 def safegcd.low_factor (word : Std.U64) : Result Std.I64 := do
   let i ← lift (UScalar.cast .U32 word)
   let i1 ← lift (UScalar.hcast .I32 i)
   ok (IScalar.cast .I64 i1)
 
 /-- [ecc_field::safegcd::high_factor]:
-    Source: 'src/safegcd.rs', lines 161:0-163:1 -/
+    Source: 'src/safegcd.rs', lines 215:0-217:1 -/
 def safegcd.high_factor (word : Std.U64) : Result Std.I64 := do
   let i ← lift (UScalar.hcast .I64 word)
   let i1 ← safegcd.low_factor word
@@ -1953,7 +2088,7 @@ def safegcd.high_factor (word : Std.U64) : Result Std.I64 := do
   i2 >>> 32#i32
 
 /-- [ecc_field::safegcd::packed]: loop body 0:
-    Source: 'src/safegcd.rs', lines 139:4-153:5 -/
+    Source: 'src/safegcd.rs', lines 193:4-207:5 -/
 @[rust_loop_body]
 def safegcd.packed_loop.body
   (steps : Std.U32) (zeta : Std.I64) (f : Std.U64) (g : Std.U64) (uv : Std.U64)
@@ -1992,7 +2127,7 @@ def safegcd.packed_loop.body
   else ok (done (zeta, uv, qr))
 
 /-- [ecc_field::safegcd::packed]: loop 0:
-    Source: 'src/safegcd.rs', lines 139:4-153:5 -/
+    Source: 'src/safegcd.rs', lines 193:4-207:5 -/
 @[rust_loop]
 def safegcd.packed_loop
   (zeta : Std.I64) (f : Std.U64) (g : Std.U64) (steps : Std.U32) (uv : Std.U64)
@@ -2005,7 +2140,7 @@ def safegcd.packed_loop
     (zeta, f, g, uv, qr, i)
 
 /-- [ecc_field::safegcd::packed]:
-    Source: 'src/safegcd.rs', lines 135:0-155:1 -/
+    Source: 'src/safegcd.rs', lines 189:0-209:1 -/
 def safegcd.packed
   (zeta : Std.I64) (f : Std.U64) (g : Std.U64) (steps : Std.U32) :
   Result (Std.I64 × Std.U64 × Std.U64)
@@ -2014,19 +2149,19 @@ def safegcd.packed
   safegcd.packed_loop zeta f g steps 1#u64 qr 0#u32
 
 /-- [ecc_field::safegcd::RUN]
-    Source: 'src/safegcd.rs', lines 133:0-133:20 -/
+    Source: 'src/safegcd.rs', lines 187:0-187:20 -/
 @[global_simps, irreducible] def safegcd.RUN : Std.U32 := 30#u32
 
 /-- [ecc_field::safegcd::STEPS]
-    Source: 'src/safegcd.rs', lines 21:0-21:22 -/
+    Source: 'src/safegcd.rs', lines 23:0-23:22 -/
 @[global_simps, irreducible] def safegcd.STEPS : Std.U32 := 59#u32
 
 /-- [ecc_field::safegcd::SCALE]
-    Source: 'src/safegcd.rs', lines 19:0-19:22 -/
+    Source: 'src/safegcd.rs', lines 21:0-21:22 -/
 @[global_simps, irreducible] def safegcd.SCALE : Std.U32 := 62#u32
 
 /-- [ecc_field::safegcd::divsteps]:
-    Source: 'src/safegcd.rs', lines 105:0-131:1 -/
+    Source: 'src/safegcd.rs', lines 159:0-185:1 -/
 def safegcd.divsteps
   (zeta : Std.I64) (f0 : Std.U64) (g0 : Std.U64) :
   Result (Std.I64 × safegcd.Transition)
@@ -2075,9 +2210,137 @@ def safegcd.divsteps
   let i29 ← i28 <<< i16
   ok (zeta2, { u := i17, v := i21, q := i25, r := i29 })
 
-/-- [ecc_field::safegcd::from_signed62]:
-    Source: 'src/safegcd.rs', lines 89:0-103:1 -/
-def safegcd.from_signed62
+/-- [ecc_field::safegcd::invert]: loop body 0:
+    Source: 'src/safegcd.rs', lines 371:4-377:5 -/
+@[rust_loop_body]
+def safegcd.invert_loop.body
+  {L : Std.Usize} (f : Array Std.I64 L) (i : Std.U64) (batch_count : Std.Usize)
+  (d : Array Std.I64 L) (e : Array Std.I64 L) (f1 : Array Std.I64 L)
+  (g : Array Std.I64 L) (zeta : Std.I64) (batch : Std.Usize) :
+  Result (ControlFlow ((Array Std.I64 L) × (Array Std.I64 L) × (Array Std.I64
+    L) × (Array Std.I64 L) × Std.I64 × Std.Usize) ((Array Std.I64 L) ×
+    (Array Std.I64 L)))
+  := do
+  if batch < batch_count
+  then
+    let i1 ← Array.index_usize f1 0#usize
+    let i2 ← lift (IScalar.hcast .U64 i1)
+    let i3 ← Array.index_usize g 0#usize
+    let i4 ← lift (IScalar.hcast .U64 i3)
+    let (next, t) ← safegcd.divsteps zeta i2 i4
+    let (d1, e1) ← safegcd.update_de d e t { limbs := f, inv62 := i }
+    let (f2, g1) ← safegcd.update_fg f1 g t
+    let batch1 ← batch + 1#usize
+    ok (cont (d1, e1, f2, g1, next, batch1))
+  else ok (done (d, f1))
+
+/-- [ecc_field::safegcd::invert]: loop 0:
+    Source: 'src/safegcd.rs', lines 371:4-377:5 -/
+@[rust_loop]
+def safegcd.invert_loop
+  {L : Std.Usize} (f : Array Std.I64 L) (i : Std.U64) (batch_count : Std.Usize)
+  (d : Array Std.I64 L) (e : Array Std.I64 L) (f1 : Array Std.I64 L)
+  (g : Array Std.I64 L) (zeta : Std.I64) (batch : Std.Usize) :
+  Result ((Array Std.I64 L) × (Array Std.I64 L))
+  := do
+  loop
+    (fun (d1, e1, f2, g1, zeta1, batch1) => safegcd.invert_loop.body f i
+      batch_count d1 e1 f2 g1 zeta1 batch1)
+    (d, e, f1, g, zeta, batch)
+
+/-- [ecc_field::safegcd::invert]:
+    Source: 'src/safegcd.rs', lines 357:0-379:1 -/
+def safegcd.invert
+  {L : Std.Usize} (x : Array Std.I64 L) (modulus : safegcd.SignedModulus L)
+  (batch_count : Std.Usize) :
+  Result (Array Std.I64 L)
+  := do
+  let d := Array.repeat L 0#i64
+  let e := Array.repeat L 0#i64
+  let a ← Array.update e 0#usize 1#i64
+  let (d1, f) ←
+    safegcd.invert_loop modulus.limbs modulus.inv62 batch_count d a
+      modulus.limbs x (-1)#i64 0#usize
+  let i ← L - 1#usize
+  let i1 ← Array.index_usize f i
+  safegcd.normalize d1 i1 modulus
+
+/-- [ecc_field::safegcd::six_from_signed62]:
+    Source: 'src/safegcd.rs', lines 134:0-152:1 -/
+def safegcd.six_from_signed62
+  (a : Array Std.I64 7#usize) : Result (Array Std.U64 6#usize) := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← lift (IScalar.hcast .U64 i)
+  let i2 ← Array.index_usize a 1#usize
+  let i3 ← lift (IScalar.hcast .U64 i2)
+  let i4 ← Array.index_usize a 2#usize
+  let i5 ← lift (IScalar.hcast .U64 i4)
+  let i6 ← Array.index_usize a 3#usize
+  let i7 ← lift (IScalar.hcast .U64 i6)
+  let i8 ← Array.index_usize a 4#usize
+  let i9 ← lift (IScalar.hcast .U64 i8)
+  let i10 ← Array.index_usize a 5#usize
+  let i11 ← lift (IScalar.hcast .U64 i10)
+  let i12 ← Array.index_usize a 6#usize
+  let i13 ← lift (IScalar.hcast .U64 i12)
+  let a0 ←
+    Array.index_usize (Array.make 7#usize [ i1, i3, i5, i7, i9, i11, i13 ])
+      0#usize
+  let a1 ←
+    Array.index_usize (Array.make 7#usize [ i1, i3, i5, i7, i9, i11, i13 ])
+      1#usize
+  let a2 ←
+    Array.index_usize (Array.make 7#usize [ i1, i3, i5, i7, i9, i11, i13 ])
+      2#usize
+  let a3 ←
+    Array.index_usize (Array.make 7#usize [ i1, i3, i5, i7, i9, i11, i13 ])
+      3#usize
+  let a4 ←
+    Array.index_usize (Array.make 7#usize [ i1, i3, i5, i7, i9, i11, i13 ])
+      4#usize
+  let a5 ←
+    Array.index_usize (Array.make 7#usize [ i1, i3, i5, i7, i9, i11, i13 ])
+      5#usize
+  let a6 ←
+    Array.index_usize (Array.make 7#usize [ i1, i3, i5, i7, i9, i11, i13 ])
+      6#usize
+  let i14 ← a1 <<< 62#i32
+  let i15 ← lift (a0 ||| i14)
+  let i16 ← a1 >>> 2#i32
+  let i17 ← a2 <<< 60#i32
+  let i18 ← lift (i16 ||| i17)
+  let i19 ← a2 >>> 4#i32
+  let i20 ← a3 <<< 58#i32
+  let i21 ← lift (i19 ||| i20)
+  let i22 ← a3 >>> 6#i32
+  let i23 ← a4 <<< 56#i32
+  let i24 ← lift (i22 ||| i23)
+  let i25 ← a4 >>> 8#i32
+  let i26 ← a5 <<< 54#i32
+  let i27 ← lift (i25 ||| i26)
+  let i28 ← a5 >>> 10#i32
+  let i29 ← a6 <<< 52#i32
+  let i30 ← lift (i28 ||| i29)
+  ok (Array.make 6#usize [ i15, i18, i21, i24, i27, i30 ])
+
+/-- [ecc_field::safegcd::BATCHES_SIX_WORDS]
+    Source: 'src/safegcd.rs', lines 27:0-27:36 -/
+@[global_simps, irreducible]
+def safegcd.BATCHES_SIX_WORDS : Std.Usize := 15#usize
+
+/-- [ecc_field::safegcd::invert_six_words]:
+    Source: 'src/safegcd.rs', lines 386:0-389:1 -/
+def safegcd.invert_six_words
+  (x : Array Std.U64 6#usize) (modulus : safegcd.SignedModulus 7#usize) :
+  Result (Array Std.U64 6#usize)
+  := do
+  let x1 ← safegcd.six_to_signed62 x
+  let a ← safegcd.invert x1 modulus safegcd.BATCHES_SIX_WORDS
+  safegcd.six_from_signed62 a
+
+/-- [ecc_field::safegcd::four_from_signed62]:
+    Source: 'src/safegcd.rs', lines 118:0-132:1 -/
+def safegcd.four_from_signed62
   (a : Array Std.I64 5#usize) : Result (Array Std.U64 4#usize) := do
   let i ← Array.index_usize a 0#usize
   let i1 ← lift (IScalar.hcast .U64 i)
@@ -2112,9 +2375,9 @@ def safegcd.from_signed62
   let i20 ← lift (i18 ||| i19)
   ok (Array.make 4#usize [ i11, i14, i17, i20 ])
 
-/-- [ecc_field::safegcd::to_signed62]:
-    Source: 'src/safegcd.rs', lines 79:0-87:1 -/
-def safegcd.to_signed62
+/-- [ecc_field::safegcd::four_to_signed62]:
+    Source: 'src/safegcd.rs', lines 96:0-104:1 -/
+def safegcd.four_to_signed62
   (a : Array Std.U64 4#usize) : Result (Array Std.I64 5#usize) := do
   let i ← Array.index_usize a 0#usize
   let i1 ← safegcd.M62
@@ -2142,157 +2405,50 @@ def safegcd.to_signed62
   let i23 ← lift (UScalar.hcast .I64 i22)
   ok (Array.make 5#usize [ i3, i9, i15, i21, i23 ])
 
-/-- [ecc_field::safegcd::BATCHES]
-    Source: 'src/safegcd.rs', lines 23:0-23:26 -/
-@[global_simps, irreducible] def safegcd.BATCHES : Std.Usize := 10#usize
+/-- [ecc_field::safegcd::BATCHES_FOUR_WORDS]
+    Source: 'src/safegcd.rs', lines 25:0-25:37 -/
+@[global_simps, irreducible]
+def safegcd.BATCHES_FOUR_WORDS : Std.Usize := 10#usize
 
-/-- [ecc_field::safegcd::invert]: loop body 0:
-    Source: 'src/safegcd.rs', lines 299:4-305:5 -/
-@[rust_loop_body]
-def safegcd.invert_loop.body
-  (f : Array Std.I64 5#usize) (i : Std.U64) (d : Array Std.I64 5#usize)
-  (e : Array Std.I64 5#usize) (f1 : Array Std.I64 5#usize)
-  (g : Array Std.I64 5#usize) (zeta : Std.I64) (batch : Std.Usize) :
-  Result (ControlFlow ((Array Std.I64 5#usize) × (Array Std.I64 5#usize) ×
-    (Array Std.I64 5#usize) × (Array Std.I64 5#usize) × Std.I64 × Std.Usize)
-    ((Array Std.I64 5#usize) × (Array Std.I64 5#usize)))
-  := do
-  if batch < safegcd.BATCHES
-  then
-    let i1 ← Array.index_usize f1 0#usize
-    let i2 ← lift (IScalar.hcast .U64 i1)
-    let i3 ← Array.index_usize g 0#usize
-    let i4 ← lift (IScalar.hcast .U64 i3)
-    let (next, t) ← safegcd.divsteps zeta i2 i4
-    let (d1, e1) ← safegcd.update_de d e t { limbs := f, inv62 := i }
-    let (f2, g1) ← safegcd.update_fg f1 g t
-    let batch1 ← batch + 1#usize
-    ok (cont (d1, e1, f2, g1, next, batch1))
-  else ok (done (d, f1))
-
-/-- [ecc_field::safegcd::invert]: loop 0:
-    Source: 'src/safegcd.rs', lines 299:4-305:5 -/
-@[rust_loop]
-def safegcd.invert_loop
-  (f : Array Std.I64 5#usize) (i : Std.U64) (d : Array Std.I64 5#usize)
-  (e : Array Std.I64 5#usize) (f1 : Array Std.I64 5#usize)
-  (g : Array Std.I64 5#usize) (zeta : Std.I64) (batch : Std.Usize) :
-  Result ((Array Std.I64 5#usize) × (Array Std.I64 5#usize))
-  := do
-  loop
-    (fun (d1, e1, f2, g1, zeta1, batch1) => safegcd.invert_loop.body f i d1 e1
-      f2 g1 zeta1 batch1)
-    (d, e, f1, g, zeta, batch)
-
-/-- [ecc_field::safegcd::invert]:
-    Source: 'src/safegcd.rs', lines 290:0-307:1 -/
-def safegcd.invert
-  (x : Array Std.U64 4#usize) (modulus : safegcd.Modulus256) :
+/-- [ecc_field::safegcd::invert_four_words]:
+    Source: 'src/safegcd.rs', lines 381:0-384:1 -/
+def safegcd.invert_four_words
+  (x : Array Std.U64 4#usize) (modulus : safegcd.SignedModulus 5#usize) :
   Result (Array Std.U64 4#usize)
   := do
-  let d := Array.repeat 5#usize 0#i64
-  let e := Array.repeat 5#usize 0#i64
-  let a ← Array.update e 0#usize 1#i64
-  let g ← safegcd.to_signed62 x
-  let (d1, f) ←
-    safegcd.invert_loop modulus.limbs modulus.inv62 d a modulus.limbs g
-      (-1)#i64 0#usize
-  let i ← safegcd.LIMBS - 1#usize
-  let i1 ← Array.index_usize f i
-  let a1 ← safegcd.normalize d1 i1 modulus
-  safegcd.from_signed62 a1
-
-/-- [ecc_field::modulus::low_four]: loop body 0:
-    Source: 'src/modulus.rs', lines 69:4-72:5 -/
-@[rust_loop_body]
-def modulus.low_four_loop.body
-  {N : Std.Usize} (value : Array Std.U64 N) (out : Array Std.U64 4#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 4#usize) × Std.Usize) (Array Std.U64
-    4#usize))
-  := do
-  if i < N
-  then
-    if i < 4#usize
-    then
-      let i1 ← Array.index_usize value i
-      let a ← Array.update out i i1
-      let i2 ← i + 1#usize
-      ok (cont (a, i2))
-    else ok (done out)
-  else ok (done out)
-
-/-- [ecc_field::modulus::low_four]: loop 0:
-    Source: 'src/modulus.rs', lines 69:4-72:5 -/
-@[rust_loop]
-def modulus.low_four_loop
-  {N : Std.Usize} (value : Array Std.U64 N) (out : Array Std.U64 4#usize)
-  (i : Std.Usize) :
-  Result (Array Std.U64 4#usize)
-  := do
-  loop
-    (fun (out1, i1) => modulus.low_four_loop.body value out1 i1)
-    (out, i)
-
-/-- [ecc_field::modulus::low_four]:
-    Source: 'src/modulus.rs', lines 65:0-74:1 -/
-def modulus.low_four
-  {N : Std.Usize} (value : Array Std.U64 N) :
-  Result (Array Std.U64 4#usize)
-  := do
-  let out := Array.repeat 4#usize 0#u64
-  modulus.low_four_loop value out 0#usize
-
-/-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::invert]: loop body 0:
-    Source: 'src/element.rs', lines 141:8-144:9
-    Visibility: public -/
-@[rust_loop_body]
-def element.Fe.invert_loop.body
-  {N : Std.Usize} (inverse : Array Std.U64 4#usize) (value : Array Std.U64 N)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 N) × Std.Usize) (Array Std.U64 N))
-  := do
-  if i < N
-  then
-    let i1 ← Array.index_usize inverse i
-    let a ← Array.update value i i1
-    let i2 ← i + 1#usize
-    ok (cont (a, i2))
-  else ok (done value)
-
-/-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::invert]: loop 0:
-    Source: 'src/element.rs', lines 141:8-144:9
-    Visibility: public -/
-@[rust_loop]
-def element.Fe.invert_loop
-  {N : Std.Usize} (inverse : Array Std.U64 4#usize) (value : Array Std.U64 N)
-  (i : Std.Usize) :
-  Result (Array Std.U64 N)
-  := do
-  loop
-    (fun (value1, i1) => element.Fe.invert_loop.body inverse value1 i1)
-    (value, i)
+  let x1 ← safegcd.four_to_signed62 x
+  let a ← safegcd.invert x1 modulus safegcd.BATCHES_FOUR_WORDS
+  safegcd.four_from_signed62 a
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::invert]:
-    Source: 'src/element.rs', lines 133:4-146:5
+    Source: 'src/element.rs', lines 131:4-145:5
     Visibility: public -/
 def element.Fe.invert
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
   (self : element.Fe F N) :
   Result (element.Fe F N)
   := do
-  if N > 4#usize
+  if N > 6#usize
   then
     let m ← FieldParamsInst.MODULUS
     element.Fe.pow_vartime FieldParamsInst self m.p_minus_2
   else
-    let a ← element.Fe.to_canonical FieldParamsInst self
-    let a1 ← modulus.low_four a
-    let m ← FieldParamsInst.MODULUS
-    let inverse ← safegcd.invert a1 m.safegcd
-    let value := Array.repeat N 0#u64
-    let value1 ← element.Fe.invert_loop inverse value 0#usize
-    let (f, _) ← element.Fe.from_canonical FieldParamsInst value1
+    let value ← element.Fe.to_canonical FieldParamsInst self
+    let inverse ←
+      if N > 4#usize
+      then
+        do
+        let a ← modulus.low_words 6#usize value
+        let sm ← element.Fe.SAFEGCD_SIX_WORDS FieldParamsInst
+        let a1 ← safegcd.invert_six_words a sm
+        modulus.low_words N a1
+      else
+        do
+        let a ← modulus.low_words 4#usize value
+        let m ← FieldParamsInst.MODULUS
+        let a1 ← safegcd.invert_four_words a m.safegcd
+        modulus.low_words N a1
+    let (f, _) ← element.Fe.from_canonical FieldParamsInst inverse
     ok f
 
 /-- [ecc_field::limbs::is_zero_word]:
@@ -2336,7 +2492,7 @@ def limbs.is_zero_mask
   limbs.is_zero_word any
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::is_zero]:
-    Source: 'src/element.rs', lines 149:4-151:5
+    Source: 'src/element.rs', lines 148:4-150:5
     Visibility: public -/
 def element.Fe.is_zero
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -2388,7 +2544,7 @@ def limbs.eq_mask
   limbs.is_zero_word any
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::ct_eq]:
-    Source: 'src/element.rs', lines 154:4-156:5
+    Source: 'src/element.rs', lines 153:4-155:5
     Visibility: public -/
 def element.Fe.ct_eq
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -2399,7 +2555,7 @@ def element.Fe.ct_eq
   ct_choice.choice.Choice.from_mask i
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::eq_vartime]: loop body 0:
-    Source: 'src/element.rs', lines 166:8-173:5
+    Source: 'src/element.rs', lines 165:8-172:5
     Visibility: public -/
 @[rust_loop_body]
 def element.Fe.eq_vartime_loop.body
@@ -2418,7 +2574,7 @@ def element.Fe.eq_vartime_loop.body
   else ok (done true)
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::eq_vartime]: loop 0:
-    Source: 'src/element.rs', lines 166:8-173:5
+    Source: 'src/element.rs', lines 165:8-172:5
     Visibility: public -/
 @[rust_loop]
 def element.Fe.eq_vartime_loop
@@ -2431,7 +2587,7 @@ def element.Fe.eq_vartime_loop
     i
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::eq_vartime]:
-    Source: 'src/element.rs', lines 163:4-173:5
+    Source: 'src/element.rs', lines 162:4-172:5
     Visibility: public -/
 @[reducible]
 def element.Fe.eq_vartime
@@ -2442,7 +2598,7 @@ def element.Fe.eq_vartime
   element.Fe.eq_vartime_loop self other 0#usize
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::is_odd]:
-    Source: 'src/element.rs', lines 176:4-178:5
+    Source: 'src/element.rs', lines 175:4-177:5
     Visibility: public -/
 def element.Fe.is_odd
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -2455,7 +2611,7 @@ def element.Fe.is_odd
   ct_choice.choice.Choice.from_bit i1
 
 /-- [ecc_field::element::{ecc_field::element::Fe<F, N>}::select]:
-    Source: 'src/element.rs', lines 181:4-183:5
+    Source: 'src/element.rs', lines 180:4-182:5
     Visibility: public -/
 def element.Fe.select
   {F : Type _} {N : Std.Usize} (FieldParamsInst : element.FieldParams F N)
@@ -2630,25 +2786,24 @@ def modulus.Modulus.Insts.CoreMarkerCopy (N : Std.Usize) : core.marker.Copy
   cloneInst := modulus.Modulus.Insts.CoreCloneClone N
 }
 
-/-- [ecc_field::safegcd::{impl core::fmt::Debug for ecc_field::safegcd::Modulus256}::fmt]:
-    Source: 'src/safegcd.rs', lines 33:22-33:27
+/-- [ecc_field::safegcd::{impl core::fmt::Debug for ecc_field::safegcd::SignedModulus<L>}::fmt]:
+    Source: 'src/safegcd.rs', lines 37:22-37:27
     Visibility: public -/
-def safegcd.Modulus256.Insts.CoreFmtDebug.fmt
-  (self : safegcd.Modulus256) (f : core.fmt.Formatter) :
+def safegcd.SignedModulus.Insts.CoreFmtDebug.fmt
+  {L : Std.Usize} (self : safegcd.SignedModulus L) (f : core.fmt.Formatter) :
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
-  let dyn :=
-    Dyn.mk _ (Array.Insts.CoreFmtDebug 5#usize core.fmt.DebugI64) self.limbs
+  let dyn := Dyn.mk _ (Array.Insts.CoreFmtDebug L core.fmt.DebugI64) self.limbs
   let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.inv62
-  core.fmt.Formatter.debug_struct_field2_finish f (toStr "Modulus256") (toStr
-    "limbs") dyn (toStr "inv62") dyn1
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr "SignedModulus")
+    (toStr "limbs") dyn (toStr "inv62") dyn1
 
-/-- Trait implementation: [ecc_field::safegcd::{impl core::fmt::Debug for ecc_field::safegcd::Modulus256}]
-    Source: 'src/safegcd.rs', lines 33:22-33:27 -/
+/-- Trait implementation: [ecc_field::safegcd::{impl core::fmt::Debug for ecc_field::safegcd::SignedModulus<L>}]
+    Source: 'src/safegcd.rs', lines 37:22-37:27 -/
 @[reducible]
-def safegcd.Modulus256.Insts.CoreFmtDebug : core.fmt.Debug safegcd.Modulus256
-  := {
-  fmt := safegcd.Modulus256.Insts.CoreFmtDebug.fmt
+def safegcd.SignedModulus.Insts.CoreFmtDebug (L : Std.Usize) : core.fmt.Debug
+  (safegcd.SignedModulus L) := {
+  fmt := safegcd.SignedModulus.Insts.CoreFmtDebug.fmt
 }
 
 /-- [ecc_field::modulus::{impl core::fmt::Debug for ecc_field::modulus::Modulus<N>}::fmt]:
@@ -2665,8 +2820,8 @@ def modulus.Modulus.Insts.CoreFmtDebug.fmt
   let dyn4 :=
     Dyn.mk _ (Array.Insts.CoreFmtDebug N core.fmt.DebugU64) self.p_minus_2
   let dyn5 :=
-    Dyn.mk _ (core.fmt.DebugShared safegcd.Modulus256.Insts.CoreFmtDebug)
-      self.safegcd
+    Dyn.mk _ (core.fmt.DebugShared (safegcd.SignedModulus.Insts.CoreFmtDebug
+      5#usize)) self.safegcd
   let values :=
     Array.to_slice (Array.make 6#usize [ dyn, dyn1, dyn2, dyn3, dyn4, dyn5 ])
   let s ←
@@ -2692,11 +2847,14 @@ def modulus.Modulus.Insts.CoreMarkerStructuralPartialEq (N : Std.Usize) :
   core.marker.StructuralPartialEq (modulus.Modulus N) := {
 }
 
-/-- [ecc_field::safegcd::{impl core::cmp::PartialEq<ecc_field::safegcd::Modulus256> for ecc_field::safegcd::Modulus256}::eq]:
-    Source: 'src/safegcd.rs', lines 33:29-33:38
+/-- [ecc_field::safegcd::{impl core::cmp::PartialEq<ecc_field::safegcd::SignedModulus<L>> for ecc_field::safegcd::SignedModulus<L>}::eq]:
+    Source: 'src/safegcd.rs', lines 37:29-37:38
     Visibility: public -/
-def safegcd.Modulus256.Insts.CoreCmpPartialEqModulus256.eq
-  (self : safegcd.Modulus256) (other : safegcd.Modulus256) : Result Bool := do
+def safegcd.SignedModulus.Insts.CoreCmpPartialEqSignedModulus.eq
+  {L : Std.Usize} (self : safegcd.SignedModulus L)
+  (other : safegcd.SignedModulus L) :
+  Result Bool
+  := do
   if self.inv62 = other.inv62
   then
     core.array.equality.PartialEqArray.eq core.cmp.PartialEqI64 self.limbs
@@ -2732,8 +2890,8 @@ def modulus.Modulus.Insts.CoreCmpPartialEqModulus.eq
               self.p_minus_2 other.p_minus_2
           if b3
           then
-            safegcd.Modulus256.Insts.CoreCmpPartialEqModulus256.eq self.safegcd
-              other.safegcd
+            safegcd.SignedModulus.Insts.CoreCmpPartialEqSignedModulus.eq
+              self.safegcd other.safegcd
           else ok false
         else ok false
       else ok false
@@ -2764,49 +2922,14 @@ def modulus.Modulus.Insts.CoreCmpEq (N : Std.Usize) : core.cmp.Eq
   assert_fields_are_eq := modulus.Modulus.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
-/-- [ecc_field::safegcd::{ecc_field::safegcd::Modulus256}::new]: loop body 0:
-    Source: 'src/safegcd.rs', lines 45:8-48:9 -/
-@[rust_loop_body]
-def safegcd.Modulus256.new_loop.body
-  (p : Array Std.U64 4#usize) (x : Std.U64) (step : Std.I32) :
-  Result (ControlFlow (Std.U64 × Std.I32) Std.U64)
-  := do
-  if step < 5#i32
-  then
-    let i ← Array.index_usize p 0#usize
-    let i1 ← lift (core.num.U64.wrapping_mul i x)
-    let i2 ← lift (core.num.U64.wrapping_sub 2#u64 i1)
-    let x1 ← lift (core.num.U64.wrapping_mul x i2)
-    let step1 ← step + 1#i32
-    ok (cont (x1, step1))
-  else ok (done x)
-
-/-- [ecc_field::safegcd::{ecc_field::safegcd::Modulus256}::new]: loop 0:
-    Source: 'src/safegcd.rs', lines 45:8-48:9 -/
-@[rust_loop]
-def safegcd.Modulus256.new_loop
-  (p : Array Std.U64 4#usize) (x : Std.U64) (step : Std.I32) :
-  Result Std.U64
-  := do
-  loop
-    (fun (x1, step1) => safegcd.Modulus256.new_loop.body p x1 step1)
-    (x, step)
-
-/-- [ecc_field::safegcd::{ecc_field::safegcd::Modulus256}::new]:
-    Source: 'src/safegcd.rs', lines 40:4-54:5 -/
-def safegcd.Modulus256.new
-  (p : Array Std.U64 4#usize) : Result safegcd.Modulus256 := do
+/-- [ecc_field::safegcd::modulus_four_words]:
+    Source: 'src/safegcd.rs', lines 47:0-52:1 -/
+def safegcd.modulus_four_words
+  (p : Array Std.U64 4#usize) : Result (safegcd.SignedModulus 5#usize) := do
+  let a ← safegcd.four_to_signed62 p
   let i ← Array.index_usize p 0#usize
-  let i1 ← lift (i &&& 1#u64)
-  massert (i1 = 1#u64)
-  let x ← safegcd.Modulus256.new_loop p i 0#i32
-  let i2 ← Array.index_usize p 0#usize
-  let i3 ← lift (core.num.U64.wrapping_mul i2 x)
-  massert (i3 = 1#u64)
-  let a ← safegcd.to_signed62 p
-  let i4 ← safegcd.M62
-  let i5 ← lift (x &&& i4)
-  ok { limbs := a, inv62 := i5 }
+  let i1 ← safegcd.inverse_mod_2_62 i
+  ok { limbs := a, inv62 := i1 }
 
 /-- [ecc_field::modulus::double_mod]:
     Source: 'src/modulus.rs', lines 103:0-107:1 -/
@@ -2916,18 +3039,18 @@ def modulus.Modulus.new
     let a ← modulus.power_of_two p i5
     let i6 ← 128#usize * N
     let a1 ← modulus.power_of_two p i6
-    let a2 ← modulus.low_four p
-    let m ← safegcd.Modulus256.new a2
-    ok { p, inv := i4, one := a, r2 := a1, p_minus_2, safegcd := m }
+    let a2 ← modulus.low_words 4#usize p
+    let sm ← safegcd.modulus_four_words a2
+    ok { p, inv := i4, one := a, r2 := a1, p_minus_2, safegcd := sm }
   else
     let i4 ← modulus.neg_inverse_word i
     let i5 ← 64#usize * N
     let a ← modulus.power_of_two p i5
     let i6 ← 128#usize * N
     let a1 ← modulus.power_of_two p i6
-    let a2 ← modulus.low_four p
-    let m ← safegcd.Modulus256.new a2
-    ok { p, inv := i4, one := a, r2 := a1, p_minus_2, safegcd := m }
+    let a2 ← modulus.low_words 4#usize p
+    let sm ← safegcd.modulus_four_words a2
+    ok { p, inv := i4, one := a, r2 := a1, p_minus_2, safegcd := sm }
 
 /-- [ecc_field::modulus::{ecc_field::modulus::Modulus<N>}::limbs]:
     Source: 'src/modulus.rs', lines 49:4-51:5
@@ -2943,7 +3066,7 @@ def modulus.Modulus4.invert
   (self : modulus.Modulus 4#usize) (value : Array Std.U64 4#usize) :
   Result (Array Std.U64 4#usize)
   := do
-  safegcd.invert value self.safegcd
+  safegcd.invert_four_words value self.safegcd
 
 /-- [ecc_field::public::MAX_PUBLIC_LIMBS]
     Source: 'src/public.rs', lines 6:0-6:40
@@ -3343,8 +3466,8 @@ def public.Modulus.new_public
       massert (borrow = 0#u64)
       let i2 ← modulus.neg_inverse_word i
       let a := Array.repeat N 0#u64
-      let a1 ← modulus.low_four p
-      let m ← safegcd.Modulus256.new a1
+      let a1 ← modulus.low_words 4#usize p
+      let sm ← safegcd.modulus_four_words a1
       let start := Array.repeat N 0#u64
       let i3 ← bits - 1#usize
       let i4 ← i3 % public.WORD_BITS
@@ -3357,8 +3480,8 @@ def public.Modulus.new_public
       let r_two_n ← public.doubled a2 0#usize i8 p
       let a3 ←
         public.squared r_two_n
-          { p, inv := i2, one := a2, r2 := a, p_minus_2, safegcd := m }
-      ok (some { p, inv := i2, one := a2, r2 := a3, p_minus_2, safegcd := m })
+          { p, inv := i2, one := a2, r2 := a, p_minus_2, safegcd := sm }
+      ok (some { p, inv := i2, one := a2, r2 := a3, p_minus_2, safegcd := sm })
 
 /-- [ecc_field::public::pow_bits]: loop body 0:
     Source: 'src/public.rs', lines 133:4-139:5 -/

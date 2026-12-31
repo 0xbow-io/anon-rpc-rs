@@ -7,7 +7,7 @@ use fiat_crypto::p256_scalar_64 as fiat_scalar;
 use p256::ecdsa::signature::hazmat::{PrehashSigner as _, PrehashVerifier as _};
 use p256::elliptic_curve::ff::{Field as _, PrimeField as _};
 use p256::elliptic_curve::group::Group as _;
-use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
 
 use super::input::{Input, SignatureForm, VALUE_BYTES, incumbent_key, multiple_of_g, reduced};
 use crate::common::{Counts, outcome};
@@ -36,7 +36,6 @@ pub const HYBRID_EXP: usize = 29;
 pub const RANDOM_SCALAR: usize = 30;
 pub const VERIFY_VARTIME: usize = 31;
 const COMPACT: usize = 0;
-const DIGEST_AT_OR_ABOVE_N: usize = 1;
 
 const _: () = assert!(
     super::CHECKS.len() == VERIFY_VARTIME + 1,
@@ -259,7 +258,7 @@ pub fn ours_encoding(point: &ProjectivePoint) -> Vec<u8> {
 }
 
 pub fn incumbent_encoding(point: &p256::ProjectivePoint) -> Vec<u8> {
-    point.to_affine().to_encoded_point(true).as_bytes().to_vec()
+    point.to_affine().to_sec1_point(true).as_bytes().to_vec()
 }
 
 pub fn keys(input: &Input, counts: &mut Counts) {
@@ -280,13 +279,13 @@ pub fn keys(input: &Input, counts: &mut Counts) {
             PUBLIC_KEY,
             "p256",
             &ours.point().to_uncompressed(),
-            theirs.to_encoded_point(false).as_bytes(),
+            theirs.to_sec1_point(false).as_bytes(),
         );
         counts.agree(
             PUBLIC_KEY,
             "p256",
             &ours.point().to_compressed(),
-            theirs.to_encoded_point(true).as_bytes(),
+            theirs.to_sec1_point(true).as_bytes(),
         );
     }
 }
@@ -302,7 +301,7 @@ pub fn encodings(input: &Input, counts: &mut Counts) {
         return;
     }
     let ours_bytes = ours.map(|key| key.point().to_uncompressed().to_vec());
-    let theirs_bytes = theirs.map(|key| key.to_encoded_point(false).as_bytes().to_vec());
+    let theirs_bytes = theirs.map(|key| key.to_sec1_point(false).as_bytes().to_vec());
     counts.agree(
         SEC1_DECODE,
         "p256",
@@ -315,7 +314,7 @@ pub fn encodings(input: &Input, counts: &mut Counts) {
             SEC1_ENCODE,
             "p256",
             &ours.point().to_compressed(),
-            theirs.to_encoded_point(true).as_bytes(),
+            theirs.to_sec1_point(true).as_bytes(),
         );
     }
 }
@@ -330,7 +329,7 @@ fn keys_of(input: &Input) -> (PublicKey, p256::PublicKey) {
     let mut k2 = input.k2;
     if !bool::from(reduced(&k2).is_zero()) {
         let theirs = p256::PublicKey::from_affine(multiple_of_g(&k2)).expect("not the identity");
-        let ours = PublicKey::from_sec1(theirs.to_encoded_point(false).as_bytes())
+        let ours = PublicKey::from_sec1(theirs.to_sec1_point(false).as_bytes())
             .expect("the incumbent's key decodes");
         return (ours, theirs);
     }
@@ -338,7 +337,7 @@ fn keys_of(input: &Input) -> (PublicKey, p256::PublicKey) {
     k2[VALUE_BYTES - 1] = 1;
     let theirs = p256::PublicKey::from_affine(multiple_of_g(&k2)).expect("G");
     (
-        PublicKey::from_sec1(theirs.to_encoded_point(false).as_bytes()).expect("G decodes"),
+        PublicKey::from_sec1(theirs.to_sec1_point(false).as_bytes()).expect("G decodes"),
         theirs,
     )
 }
@@ -428,8 +427,7 @@ pub fn signature_bytes(input: &Input) -> [u8; 64] {
 }
 
 pub fn incumbent_sign(key: &p256::ecdsa::SigningKey, digest: &Bytes) -> p256::ecdsa::Signature {
-    let reduced: Bytes = reduced(digest).to_bytes().into();
-    key.sign_prehash(&reduced).expect("a 32-octet digest signs")
+    key.sign_prehash(digest).expect("a 32-octet digest signs")
 }
 
 pub fn signatures(input: &Input, counts: &mut Counts) {
@@ -439,9 +437,6 @@ pub fn signatures(input: &Input, counts: &mut Counts) {
     ) {
         counts.evaluate(SIGN);
         let signature = ecdsa::sign_prehash(&ours, &input.digest).expect("signing succeeds");
-        if input.digest >= super::input::N {
-            counts.expect(DIGEST_AT_OR_ABOVE_N);
-        }
         counts.agree(
             SIGN,
             "p256",
@@ -463,7 +458,7 @@ pub fn signatures(input: &Input, counts: &mut Counts) {
     let theirs_signature = p256::ecdsa::Signature::from_slice(&bytes).ok();
     let key = incumbent_key(&input.k);
     let theirs_key = *key.verifying_key();
-    let ours_key = PublicKey::from_sec1(theirs_key.to_encoded_point(false).as_bytes())
+    let ours_key = PublicKey::from_sec1(theirs_key.to_sec1_point(false).as_bytes())
         .expect("the incumbent's key decodes");
     counts.evaluate(VERIFY);
     let ours =
@@ -523,7 +518,7 @@ pub fn nominal_group(input: &Input, counts: &mut Counts) {
     let scalar = incumbent_scalar(&input.a);
     let (ours_scalar, in_range) = Scalar::from_be_bytes(&input.a);
     if let (Some(theirs_scalar), true) = (scalar, in_range.to_bool()) {
-        let k2_g = multiple_of_g(&input.k2).to_encoded_point(false);
+        let k2_g = multiple_of_g(&input.k2).to_sec1_point(false);
         for element in [&input.encoding[..], &hybrid::GENERATOR[..], k2_g.as_bytes()] {
             counts.evaluate(HYBRID_EXP);
             let ours = hybrid::exp(element, &ours_scalar).ok();
@@ -532,7 +527,7 @@ pub fn nominal_group(input: &Input, counts: &mut Counts) {
                 .flatten()
                 .map(|key| (key.to_projective() * theirs_scalar).to_affine())
                 .filter(|point| !bool::from(point.is_identity()))
-                .map(|point| point.to_encoded_point(false).as_bytes().to_vec());
+                .map(|point| point.to_sec1_point(false).as_bytes().to_vec());
             counts.agree(HYBRID_EXP, "p256", &outcome(ours), &outcome(theirs));
         }
     }
