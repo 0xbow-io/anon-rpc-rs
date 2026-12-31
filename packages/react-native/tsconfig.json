@@ -9,7 +9,6 @@
       "DOM.Iterable"
     ],
     "types": [
-      "jest",
       "node"
     ],
     "strict": true,

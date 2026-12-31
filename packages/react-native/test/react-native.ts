@@ -1,18 +1,6 @@
-// The parts of React Native that the facade loads at run time, for tests on
-// the host: an iOS platform and an event emitter that keeps its listeners.
+// The part of React Native that the package loads at run time, for tests on
+// the host: a registry with one native module, whose methods each test sets.
 
-export const Platform = { OS: "ios" };
+export const nativeModule: Record<string, unknown> = {};
 
-export class NativeEventEmitter {
-  static created: NativeEventEmitter[] = [];
-  readonly listeners = new Map<string, (event: never) => void>();
-
-  constructor(readonly module?: unknown) {
-    NativeEventEmitter.created.push(this);
-  }
-
-  addListener(eventType: string, listener: (event: never) => void) {
-    this.listeners.set(eventType, listener);
-    return { remove: () => this.listeners.delete(eventType) };
-  }
-}
+export const TurboModuleRegistry = { getEnforcing: () => nativeModule };

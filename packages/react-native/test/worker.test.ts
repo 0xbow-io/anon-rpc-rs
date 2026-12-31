@@ -1,63 +1,71 @@
-// The JavaScript facade over a mockNative native module.
+// The JavaScript facade over a fake native module.
+
+import assert from "node:assert/strict";
+import { beforeEach, mock, test } from "node:test";
+
+import { AnonRpcWorker, ReplacingWorker, RpcError, WorkerPool } from "@0xbow/anon-rpc-rs-react-native";
+import native from "../src/NativeAnonRpc";
+import { nativeModule } from "./react-native";
 
 type Pending = { resolve: (value: string) => void; reject: (error: unknown) => void };
 
-const mockNative = {
+const fake = {
   calls: [] as [string, ...unknown[]][],
   pending: new Map<number, Pending>(),
   /** Record a call; a synchronous create's `null` is its success. */
   record(name: string, ...args: unknown[]): null {
-    mockNative.calls.push([name, ...args]);
+    fake.calls.push([name, ...args]);
     return null;
   },
   callsOf(name: string) {
-    return mockNative.calls.filter(([called]) => called === name).map(([, ...args]) => args);
+    return fake.calls.filter(([called]) => called === name).map(([, ...args]) => args);
   },
   /** A promise the test settles through `pending`, keyed by call id. */
   hold(callId: number): Promise<string> {
-    return new Promise((resolve, reject) => mockNative.pending.set(callId, { resolve, reject }));
+    return new Promise((resolve, reject) => fake.pending.set(callId, { resolve, reject }));
   },
 };
 
-jest.mock("../src/NativeAnonRpc", () => ({
-  __esModule: true,
-  default: {
-    createTor: (...args: unknown[]) => mockNative.record("createTor", ...args),
-    createDirect: (...args: unknown[]) => mockNative.record("createDirect", ...args),
-    createReplacing: (...args: unknown[]) => mockNative.record("createReplacing", ...args),
-    createPool: (...args: unknown[]) => mockNative.record("createPool", ...args),
-    poolGroup: (...args: unknown[]) => mockNative.record("poolGroup", ...args),
-    closePool: (...args: unknown[]) => mockNative.record("closePool", ...args),
-    ready: async (...args: unknown[]) => mockNative.record("ready", ...args),
-    fetch: (workerId: number, callId: number, request: string) => {
-      mockNative.record("fetch", workerId, callId, request);
-      return mockNative.hold(callId);
-    },
-    acceptLog: (workerId: number, callId: number) => {
-      mockNative.record("acceptLog", workerId, callId);
-      return mockNative.hold(callId);
-    },
-    cancel: (callId: number) => {
-      mockNative.record("cancel", callId);
-      mockNative.pending.get(callId)?.reject(Object.assign(new Error("operation cancelled"), { code: "cancelled" }));
-    },
-    close: (...args: unknown[]) => mockNative.record("close", ...args),
+Object.assign(nativeModule, {
+  createTor: (...args: unknown[]) => fake.record("createTor", ...args),
+  createDirect: (...args: unknown[]) => fake.record("createDirect", ...args),
+  createReplacing: (...args: unknown[]) => fake.record("createReplacing", ...args),
+  createPool: (...args: unknown[]) => fake.record("createPool", ...args),
+  poolGroup: (...args: unknown[]) => fake.record("poolGroup", ...args),
+  closePool: (...args: unknown[]) => fake.record("closePool", ...args),
+  ready: async (...args: unknown[]) => fake.record("ready", ...args),
+  fetch: (workerId: number, callId: number, request: string) => {
+    fake.record("fetch", workerId, callId, request);
+    return fake.hold(callId);
   },
-}));
-
-import { AnonRpcWorker, ReplacingWorker, RpcError, WorkerPool } from "@0xbow/anon-rpc-rs-react-native";
-import native from "../src/NativeAnonRpc";
+  acceptLog: (workerId: number, callId: number) => {
+    fake.record("acceptLog", workerId, callId);
+    return fake.hold(callId);
+  },
+  cancel: (callId: number) => {
+    fake.record("cancel", callId);
+    fake.pending.get(callId)?.reject(Object.assign(new Error("operation cancelled"), { code: "cancelled" }));
+  },
+  close: (...args: unknown[]) => fake.record("close", ...args),
+});
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The call id of the latest native call named `name`. */
 function lastCallId(name: string): number {
-  return mockNative.callsOf(name).at(-1)![1] as number;
+  return fake.callsOf(name).at(-1)![1] as number;
+}
+
+/** Checks the properties of `error` that `expected` names. */
+function fails(error: unknown, expected: Record<string, unknown>): void {
+  assert.throws(() => {
+    throw error;
+  }, expected);
 }
 
 beforeEach(() => {
-  mockNative.calls = [];
-  mockNative.pending.clear();
+  fake.calls = [];
+  fake.pending.clear();
 });
 
 test("fetch works as a free function and returns a WHATWG Response", async () => {
@@ -69,8 +77,8 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
     body: "hi",
   });
   await tick();
-  const [workerId, callId, request] = mockNative.callsOf("fetch")[0]!;
-  expect(JSON.parse(request as string)).toEqual({
+  const [workerId, callId, request] = fake.callsOf("fetch")[0]!;
+  assert.deepEqual(JSON.parse(request as string), {
     head: {
       method: "POST",
       url: "https://rpc.example/",
@@ -79,15 +87,15 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
     text: "hi",
     text_response: true,
   });
-  expect(mockNative.callsOf("createDirect")[0]).toEqual([workerId]);
-  mockNative.pending.get(callId as number)!.resolve(
+  assert.deepEqual(fake.callsOf("createDirect")[0], [workerId]);
+  fake.pending.get(callId as number)!.resolve(
     JSON.stringify({ status: 200, headers: [["x-a", "1"]], url: "https://rpc.example/final", body: "b2s=" }),
   );
   const result = await response;
-  expect(result.status).toBe(200);
-  expect(result.headers.get("x-a")).toBe("1");
-  expect(result.url).toBe("https://rpc.example/final");
-  expect(await result.text()).toBe("ok");
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("x-a"), "1");
+  assert.equal(result.url, "https://rpc.example/final");
+  assert.equal(await result.text(), "ok");
 });
 
 test("forwarded entries cross in the head, tagged, and one that is not plain rejects the fetch", async () => {
@@ -101,11 +109,11 @@ test("forwarded entries cross in the head, tagged, and one that is not plain rej
   } as RequestInit;
   worker.fetch("https://rpc.example/", init);
   worker.fetch(new Request("https://rpc.example/"));
-  await expect(worker.fetch("https://rpc.example/", { fn: () => 1 } as RequestInit)).rejects.toBeInstanceOf(TypeError);
+  await assert.rejects(worker.fetch("https://rpc.example/", { fn: () => 1 } as RequestInit), TypeError);
   await tick();
-  const heads = mockNative.callsOf("fetch").map(([, , request]) => JSON.parse(request as string).head);
-  expect(heads).toHaveLength(2);
-  expect(heads[0].fields).toEqual({
+  const heads = fake.callsOf("fetch").map(([, , request]) => JSON.parse(request as string).head);
+  assert.equal(heads.length, 2);
+  assert.deepEqual(heads[0].fields, {
     map: [
       ["mode", "cors"],
       ["anonOptions", { map: [["isolationKey", "account-1"]] }],
@@ -114,12 +122,12 @@ test("forwarded entries cross in the head, tagged, and one that is not plain rej
       ["zero", { number: "-0" }],
     ],
   });
-  expect(heads[1].fields).toBeUndefined();
+  assert.equal(heads[1].fields, undefined);
 });
 
 test("string and byte bodies cross without reading the Request", async () => {
   // React Native's Request reads its body through a native Blob.
-  const read = jest.spyOn(Request.prototype, "arrayBuffer");
+  const read = mock.method(Request.prototype, "arrayBuffer");
   const worker = AnonRpcWorker.tor();
   worker.fetch("https://rpc.example/");
   worker.fetch("https://rpc.example/", { method: "POST", body: "hi" });
@@ -130,13 +138,13 @@ test("string and byte bodies cross without reading the Request", async () => {
   bytes.fill(120);
   worker.fetch(new Request("https://rpc.example/", { method: "POST", body: "hi" }));
   await tick();
-  const bodies = mockNative.callsOf("fetch").map(([, , request]) => {
+  const bodies = fake.callsOf("fetch").map(([, , request]) => {
     const { body, text } = JSON.parse(request as string);
     return text === undefined ? body : { text };
   });
-  expect(bodies).toEqual([undefined, { text: "hi" }, "aGk=", "AGhp", "aGk="]);
-  expect(read).toHaveBeenCalledTimes(1);
-  read.mockRestore();
+  assert.deepEqual(bodies, [undefined, { text: "hi" }, "aGk=", "AGhp", "aGk="]);
+  assert.equal(read.mock.callCount(), 1);
+  read.mock.restore();
 });
 
 test("an AbortSignal cancels the native operation", async () => {
@@ -145,14 +153,12 @@ test("an AbortSignal cancels the native operation", async () => {
   const response = worker.fetch("https://rpc.example/", { signal: controller.signal });
   await tick();
   controller.abort();
-  await expect(response).rejects.toMatchObject({ name: "AbortError" });
-  expect(mockNative.callsOf("cancel")).toEqual([[lastCallId("fetch")]]);
+  await assert.rejects(response, { name: "AbortError" });
+  assert.deepEqual(fake.callsOf("cancel"), [[lastCallId("fetch")]]);
 
   // An already aborted signal starts nothing.
-  await expect(worker.fetch("https://rpc.example/", { signal: controller.signal })).rejects.toMatchObject({
-    name: "AbortError",
-  });
-  expect(mockNative.callsOf("fetch")).toHaveLength(1);
+  await assert.rejects(worker.fetch("https://rpc.example/", { signal: controller.signal }), { name: "AbortError" });
+  assert.equal(fake.callsOf("fetch").length, 1);
 
   // Nor does a signal that aborts while the body is read.
   const reading = new AbortController();
@@ -160,25 +166,29 @@ test("an AbortSignal cancels the native operation", async () => {
     signal: reading.signal,
   });
   reading.abort();
-  await expect(posted).rejects.toMatchObject({ name: "AbortError" });
-  expect(mockNative.callsOf("fetch")).toHaveLength(1);
+  await assert.rejects(posted, { name: "AbortError" });
+  assert.equal(fake.callsOf("fetch").length, 1);
 
   // A caller's reason, even null, is the rejection.
   const nulled = new AbortController();
   nulled.abort(null);
-  await expect(worker.fetch("https://rpc.example/", { signal: nulled.signal })).rejects.toBeNull();
+  const reason = await worker.fetch("https://rpc.example/", { signal: nulled.signal }).then(
+    () => "fetched",
+    (error: unknown) => error,
+  );
+  assert.equal(reason, null);
 });
 
 test("a worker-defined failure code reaches RpcError.code unchanged", async () => {
   const worker = AnonRpcWorker.tor();
   const response = worker.fetch("https://rpc.example/");
   await tick();
-  mockNative.pending
+  fake.pending
     .get(lastCallId("fetch"))!
     .reject(Object.assign(new Error("chain 7"), { code: "unsupported-chain" }));
   const error = await response.catch((e: unknown) => e);
-  expect(error).toBeInstanceOf(RpcError);
-  expect(error).toMatchObject({ name: "RpcError", code: "unsupported-chain", message: "chain 7" });
+  assert.ok(error instanceof RpcError);
+  fails(error, { name: "RpcError", code: "unsupported-chain", message: "chain 7" });
 });
 
 test("a rejection's details become own properties of the RpcError", async () => {
@@ -186,7 +196,7 @@ test("a rejection's details become own properties of the RpcError", async () => 
   const reject = async (userInfo: unknown) => {
     const response = worker.fetch("https://rpc.example/");
     await tick();
-    mockNative.pending
+    fake.pending
       .get(lastCallId("fetch"))!
       .reject(Object.assign(new Error("x"), { code: "network-error", userInfo }));
     return response.catch((e: unknown) => e);
@@ -194,16 +204,16 @@ test("a rejection's details become own properties of the RpcError", async () => 
 
   const details = { map: [["torKind", "RemoteStreamError"], ["code", "shadowed"], ["n", { number: "NaN" }]] };
   const error = await reject({ details: JSON.stringify(details) });
-  expect(error).toBeInstanceOf(RpcError);
-  expect(error).toMatchObject({ name: "RpcError", code: "network-error", message: "x", torKind: "RemoteStreamError" });
-  expect(Object.getOwnPropertyDescriptor(error, "torKind")).toMatchObject({ enumerable: true });
-  expect((error as { n?: unknown }).n).toBeNaN();
+  assert.ok(error instanceof RpcError);
+  fails(error, { name: "RpcError", code: "network-error", message: "x", torKind: "RemoteStreamError" });
+  assert.equal(Object.getOwnPropertyDescriptor(error, "torKind")?.enumerable, true);
+  assert.ok(Number.isNaN((error as { n?: unknown }).n));
 
   for (const userInfo of [null, {}, { details: "{" }, { details: '{"map":7}' }, { details: '"text"' }]) {
     const plain = await reject(userInfo);
-    expect(plain).toBeInstanceOf(RpcError);
-    expect(plain).toMatchObject({ name: "RpcError", code: "network-error", message: "x" });
-    expect(plain).not.toHaveProperty("torKind");
+    assert.ok(plain instanceof RpcError);
+    fails(plain, { name: "RpcError", code: "network-error", message: "x" });
+    assert.ok(!("torKind" in (plain as RpcError)));
   }
 });
 
@@ -211,24 +221,24 @@ test("acceptLog decodes tagged arguments and an abort cancels it", async () => {
   const worker = AnonRpcWorker.tor();
   const entry = worker.acceptLog();
   await tick();
-  mockNative.pending.get(lastCallId("acceptLog"))!.resolve(
+  fake.pending.get(lastCallId("acceptLog"))!.resolve(
     JSON.stringify({
       level: "info",
       args: ["a", 1, { undefined: true }, { number: "NaN" }, { bytes: "Bw==" }, { object: [["k", [true]]] }],
     }),
   );
-  expect(await entry).toEqual({ level: "info", args: ["a", 1, undefined, NaN, new Uint8Array([7]), { k: [true] }] });
+  assert.deepEqual(await entry, { level: "info", args: ["a", 1, undefined, NaN, new Uint8Array([7]), { k: [true] }] });
 
   const controller = new AbortController();
   const aborted = worker.acceptLog({ signal: controller.signal });
   await tick();
   controller.abort();
-  await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
-  expect(mockNative.callsOf("cancel")).toEqual([[lastCallId("acceptLog")]]);
+  await assert.rejects(aborted, { name: "AbortError" });
+  assert.deepEqual(fake.callsOf("cancel"), [[lastCallId("acceptLog")]]);
 
   // An already aborted signal takes nothing.
-  await expect(worker.acceptLog({ signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
-  expect(mockNative.callsOf("acceptLog")).toHaveLength(2);
+  await assert.rejects(worker.acceptLog({ signal: controller.signal }), { name: "AbortError" });
+  assert.equal(fake.callsOf("acceptLog").length, 2);
 });
 
 test("each plain create passes its wire document to the native module", async () => {
@@ -238,9 +248,9 @@ test("each plain create passes its wire document to the native module", async ()
     AnonRpcWorker.direct(),
   ];
   await Promise.all(workers.map((worker) => worker.ready));
-  const documents = (name: string) => mockNative.callsOf(name).map((args) => args.slice(1));
-  expect(documents("createTor")).toEqual([['{"state_dir":"/state"}'], ['{"state_dir":"/state","cache_dir":"/cache"}']]);
-  expect(documents("createDirect")).toEqual([[]]);
+  const documents = (name: string) => fake.callsOf(name).map((args) => args.slice(1));
+  assert.deepEqual(documents("createTor"), [['{"state_dir":"/state"}'], ['{"state_dir":"/state","cache_dir":"/cache"}']]);
+  assert.deepEqual(documents("createDirect"), [[]]);
   for (const worker of workers) worker.close();
 });
 
@@ -248,42 +258,42 @@ test("ReplacingWorker hands the native module its start and deadlines, and fetch
   const replacing = new ReplacingWorker({ start: { direct: true }, callTimeoutMs: 90_000 });
   const response = replacing.fetch("https://rpc.example/");
   await tick();
-  const [workerId, init, ...rest] = mockNative.callsOf("createReplacing")[0]!;
-  expect(JSON.parse(init as string)).toEqual({ start: { direct: true }, call_timeout_ms: 90_000 });
-  expect(rest).toEqual([]);
-  expect(mockNative.callsOf("fetch")[0]![0]).toBe(workerId);
-  mockNative.pending.get(lastCallId("fetch"))!.resolve(JSON.stringify({ status: 200, headers: [], url: "", body: "" }));
-  expect((await response).status).toBe(200);
-  expect(mockNative.callsOf("ready")).toHaveLength(0);
+  const [workerId, init, ...rest] = fake.callsOf("createReplacing")[0]!;
+  assert.deepEqual(JSON.parse(init as string), { start: { direct: true }, call_timeout_ms: 90_000 });
+  assert.deepEqual(rest, []);
+  assert.equal(fake.callsOf("fetch")[0]![0], workerId);
+  fake.pending.get(lastCallId("fetch"))!.resolve(JSON.stringify({ status: 200, headers: [], url: "", body: "" }));
+  assert.equal((await response).status, 200);
+  assert.equal(fake.callsOf("ready").length, 0);
   await replacing.ready();
-  expect(mockNative.callsOf("ready").map(([id]) => id)).toEqual([workerId]);
+  assert.deepEqual(fake.callsOf("ready").map(([id]) => id), [workerId]);
   replacing.close();
   await tick();
-  expect(mockNative.callsOf("close")).toEqual([[workerId]]);
+  assert.deepEqual(fake.callsOf("close"), [[workerId]]);
 });
 
 test("WorkerPool gives each key one group over the native pool", async () => {
   const pool = new WorkerPool({ start: { tor: {} }, maxWorkers: 2, spare: 1 });
   const group = pool.group("a", { idleCloseMs: 1_000 });
-  expect(pool.group("a")).toBe(group);
+  assert.equal(pool.group("a"), group);
   await group.ready();
-  const [poolId, init] = mockNative.callsOf("createPool")[0]!;
-  expect(JSON.parse(init as string)).toEqual({ start: { tor: {} }, max_workers: 2, spare: 1 });
-  const [groupPool, workerId, request] = mockNative.callsOf("poolGroup")[0]!;
-  expect([groupPool, JSON.parse(request as string)]).toEqual([poolId, { key: "a", idle_close_ms: 1_000 }]);
-  expect(mockNative.callsOf("ready").map(([id]) => id)).toEqual([workerId]);
+  const [poolId, init] = fake.callsOf("createPool")[0]!;
+  assert.deepEqual(JSON.parse(init as string), { start: { tor: {} }, max_workers: 2, spare: 1 });
+  const [groupPool, workerId, request] = fake.callsOf("poolGroup")[0]!;
+  assert.deepEqual([groupPool, JSON.parse(request as string)], [poolId, { key: "a", idle_close_ms: 1_000 }]);
+  assert.deepEqual(fake.callsOf("ready").map(([id]) => id), [workerId]);
   group.close();
   const again = pool.group("a");
-  expect(again).not.toBe(group);
+  assert.notEqual(again, group);
   // The closed group's native worker closes before the key's next group is made.
-  const order = mockNative.calls.filter(([name]) => name === "poolGroup" || name === "close");
-  expect(order.map(([name, ...args]) => [name, name === "close" ? args[0] : args[1]])).toEqual([
+  const order = fake.calls.filter(([name]) => name === "poolGroup" || name === "close");
+  assert.deepEqual(order.map(([name, ...args]) => [name, name === "close" ? args[0] : args[1]]), [
     ["poolGroup", workerId],
     ["close", workerId],
-    ["poolGroup", mockNative.callsOf("poolGroup")[1]![1]],
+    ["poolGroup", fake.callsOf("poolGroup")[1]![1]],
   ]);
   pool.close();
-  expect(mockNative.callsOf("closePool")).toEqual([[poolId]]);
+  assert.deepEqual(fake.callsOf("closePool"), [[poolId]]);
 });
 
 test("native refusals throw this package's RpcError from the constructor or group()", () => {
@@ -296,18 +306,18 @@ test("native refusals throw this package's RpcError from the constructor or grou
     throw new Error("nothing thrown");
   };
   const pool = new WorkerPool({ start: { tor: {} }, maxWorkers: 1 });
-  jest.spyOn(native, "poolGroup").mockReturnValueOnce(JSON.stringify({ code: "closed", message: "no such pool" }));
+  mock.method(native, "poolGroup", () => JSON.stringify({ code: "closed", message: "no such pool" }), { times: 1 });
   const closed = thrown(() => pool.group("a"));
-  expect(closed).toBeInstanceOf(RpcError);
-  expect(closed).toMatchObject({ code: "closed" });
+  assert.ok(closed instanceof RpcError);
+  fails(closed, { code: "closed" });
 
-  jest.spyOn(native, "createPool").mockReturnValueOnce(JSON.stringify({ code: "unsupported", message: "max_workers must be at least 1" }));
-  expect(thrown(() => new WorkerPool({ start: { tor: {} }, maxWorkers: 0 }))).toMatchObject({ code: "unsupported" });
+  mock.method(native, "createPool", () => JSON.stringify({ code: "unsupported", message: "max_workers must be at least 1" }), { times: 1 });
+  fails(thrown(() => new WorkerPool({ start: { tor: {} }, maxWorkers: 0 })), { code: "unsupported" });
 
-  jest.spyOn(native, "createTor").mockReturnValueOnce(JSON.stringify({ code: "permission-denied", message: "state dir" }));
+  mock.method(native, "createTor", () => JSON.stringify({ code: "permission-denied", message: "state dir" }), { times: 1 });
   const worker = thrown(() => AnonRpcWorker.tor({ stateDir: "/" }));
-  expect(worker).toBeInstanceOf(RpcError);
-  expect(worker).toMatchObject({ code: "permission-denied" });
+  assert.ok(worker instanceof RpcError);
+  fails(worker, { code: "permission-denied" });
 });
 
 test("closing a pool releases every group's native handle, and each ready is its own call", async () => {
@@ -315,11 +325,11 @@ test("closing a pool releases every group's native handle, and each ready is its
   const a = pool.group("a");
   const b = pool.group("b");
   await Promise.all([a.ready(), a.ready()]);
-  const callIds = mockNative.callsOf("ready").map(([, callId]) => callId);
-  expect(new Set(callIds).size).toBe(2);
+  const callIds = fake.callsOf("ready").map(([, callId]) => callId);
+  assert.equal(new Set(callIds).size, 2);
   pool.close();
-  const groups = mockNative.callsOf("poolGroup").map(([, workerId]) => workerId);
-  expect(mockNative.callsOf("close").map(([id]) => id)).toEqual(groups);
-  expect(pool.group("a")).not.toBe(a);
+  const groups = fake.callsOf("poolGroup").map(([, workerId]) => workerId);
+  assert.deepEqual(fake.callsOf("close").map(([id]) => id), groups);
+  assert.notEqual(pool.group("a"), a);
   void b;
 });
