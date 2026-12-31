@@ -447,6 +447,8 @@ impl Mix {
         content: &[u8; packet::CONTENT_LEN],
         out: &mut [u8; FORWARD_LEN_MAX],
     ) -> Result<packet::Forwarded, NoRoute> {
+        #[cfg(feature = "sim")]
+        assert!(ecc_field::dit::holds());
         let topology = Arc::clone(&self.topology);
         let last = topology.gateway(&recipient.gateway)?.hop;
         let home = topology.gateway(&self.owner.gateway)?.hop;
@@ -466,6 +468,8 @@ impl Mix {
     }
 
     pub fn on_ack(&mut self, content: &[u8; ACK_CONTENT_LEN], now: u64) {
+        #[cfg(feature = "sim")]
+        assert!(ecc_field::dit::holds());
         let id = self.ack_key.open(content);
         if let Some(late) = lateness::since(id, now) {
             return self.lateness.observe(late);
@@ -489,6 +493,8 @@ impl Mix {
         delivered: &[u8; DELIVERED_LEN],
         now: u64,
     ) -> Result<Delivered, BadReply> {
+        #[cfg(feature = "sim")]
+        assert!(ecc_field::dit::holds());
         let Some((head, sealed)) = delivered.split_first_chunk::<KEY_LEN>() else {
             return Err(BadReply::Length);
         };
@@ -514,6 +520,8 @@ impl Mix {
     }
 
     fn on_stranger(&mut self, ephemeral: &[u8; KEY_LEN], content: &mut [u8; packet::CONTENT_LEN]) {
+        #[cfg(feature = "sim")]
+        assert!(ecc_field::dit::holds());
         let mut key = crypt::shared_stream_key(&self.private, ephemeral);
         crypt::stream(&key, content);
         key.wipe();

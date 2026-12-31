@@ -159,6 +159,8 @@ struct SessionKey(Aes256GcmSiv);
 
 impl SessionKey {
     fn derive(private: &[u8; KEY_LEN], public: &[u8; KEY_LEN], salt: &[u8; SALT_LEN]) -> Self {
+        #[cfg(feature = "sim")]
+        assert!(ecc_field::dit::holds());
         let mut shared = x25519::x25519(private, public);
         let mut key = crypt::blake3_hkdf(salt, &shared);
         let cipher = Aes256GcmSiv::new(&key);
@@ -337,6 +339,8 @@ impl Session {
         frame: &'a mut [u8; FRAME_LEN_MAX],
         packet_len: usize,
     ) -> Result<&'a [u8], GatewayError> {
+        #[cfg(feature = "sim")]
+        assert!(ecc_field::dit::holds());
         assert!(packet_len <= FORWARD_LEN_MAX);
         let nonce = rng.array::<NONCE_LEN>();
         let (head, rest) = frame.split_at_mut(FRAME_HEAD_LEN);
@@ -353,6 +357,8 @@ impl Session {
     }
 
     pub fn open<'a>(&self, frame: &'a mut [u8]) -> Result<Pushed<'a>, GatewayError> {
+        #[cfg(feature = "sim")]
+        assert!(ecc_field::dit::holds());
         let (head, rest) = frame
             .split_first_chunk_mut::<FRAME_HEAD_LEN>()
             .ok_or(GatewayError::Malformed)?;

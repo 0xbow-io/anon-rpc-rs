@@ -29,19 +29,20 @@ sim = []
 fuzz = []
 
 [dependencies]
-aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", default-features = false }
-aes-gcm-siv = { package = "aes-gcm-siv-aead", path = "../../libs/aead/crates/aes-gcm-siv", default-features = false, features = ["alloc"] }
-blake2 = { package = "blake2-hash", path = "../../libs/blake/crates/blake2", default-features = false }
-blake3 = { package = "blake3-hash", path = "../../libs/blake/crates/blake3", default-features = false }
-chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../../libs/aead/crates/chacha20-poly1305", default-features = false }
-ct-base64 = { path = "../../libs/ct/crates/base64", default-features = false, features = ["alloc"] }
-ct-choice = { path = "../../libs/ct/crates/choice" }
-ct-wipe = { path = "../../libs/ct/crates/wipe", default-features = false }
-curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519" }
-ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed25519", default-features = false }
-hkdf = { package = "provisional-hkdf", path = "../../libs/sha2/crates/hkdf", default-features = false }
-json = { package = "provisional-json", path = "../../libs/json/crates/json" }
-sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", default-features = false }
-tcpip = { package = "tcpip-client", path = "../../libs/tcpip/crates/tcpip", default-features = false }
-websocket = { package = "websocket-client", path = "../../libs/websocket/crates/websocket", features = ["std"] }
-x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", default-features = false }
+aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", version = "0.1.0-alpha.0", default-features = false }
+aes-gcm-siv = { package = "aes-gcm-siv-aead", path = "../../libs/aead/crates/aes-gcm-siv", version = "0.1.0-alpha.0", default-features = false, features = ["alloc"] }
+blake2 = { package = "blake2-hash", path = "../../libs/blake/crates/blake2", version = "0.1.0-alpha.0", default-features = false }
+blake3 = { package = "blake3-hash", path = "../../libs/blake/crates/blake3", version = "0.1.0-alpha.0", default-features = false }
+chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../../libs/aead/crates/chacha20-poly1305", version = "0.1.0-alpha.0", default-features = false }
+ct-base64 = { path = "../../libs/ct/crates/base64", version = "0.1.0-alpha.0", default-features = false, features = ["alloc"] }
+ct-choice = { path = "../../libs/ct/crates/choice", version = "0.1.0-alpha.0" }
+ct-wipe = { path = "../../libs/ct/crates/wipe", version = "0.1.0-alpha.0", default-features = false }
+curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519", version = "0.1.0-alpha.0" }
+ecc-field = { path = "../../libs/ecc/crates/field", version = "0.1.0-alpha.0" }
+ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed25519", version = "0.1.0-alpha.0", default-features = false }
+hkdf = { package = "provisional-hkdf", path = "../../libs/sha2/crates/hkdf", version = "0.1.0-alpha.0", default-features = false }
+json = { package = "provisional-json", path = "../../libs/json/crates/json", version = "0.1.0-alpha.0" }
+sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", version = "0.1.0-alpha.0", default-features = false }
+tcpip = { package = "tcpip-client", path = "../../libs/tcpip/crates/tcpip", version = "0.1.0-alpha.0", default-features = false }
+websocket = { package = "websocket-client", path = "../../libs/websocket/crates/websocket", version = "0.1.0-alpha.0", features = ["std"] }
+x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", version = "0.1.0-alpha.0", default-features = false }

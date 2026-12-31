@@ -39,6 +39,7 @@ dependencies = [
  "ct-choice",
  "ct-wipe",
  "ecc-25519",
+ "ecc-field",
  "provisional-aes-gcm",
  "provisional-chacha20-poly1305",
  "provisional-ed25519",

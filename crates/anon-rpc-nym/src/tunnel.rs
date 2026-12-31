@@ -3,6 +3,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::net::SocketAddr;
 
+use ecc_field::dit;
+
 use crate::exit::{self, Addresses, Connect, FrameKind, Incoming, Version};
 use crate::gateway::{Identity, Pushed};
 use crate::kind::Kind;
@@ -70,6 +72,7 @@ pub struct Tunnel {
 
 impl Tunnel {
     pub fn new(config: Config, now: Now) -> Self {
+        let _dit = dit::Guard::set();
         let mut rng = Drbg::new(&config.seed);
         let identity = Identity::new(&mut rng);
         let setup = Setup {
@@ -114,6 +117,7 @@ impl Tunnel {
     }
 
     pub fn open_link(&mut self, address: &Address<'_>, now: Now) -> Result<(), Kind> {
+        let _dit = dit::Guard::set();
         self.link = Some(Link::new(address, &mut self.rng)?);
         self.link_open = false;
         self.link_deadline = now.nanos.saturating_add(LINK_WAIT);
@@ -121,6 +125,7 @@ impl Tunnel {
     }
 
     pub fn drop_link(&mut self, kind: Kind) {
+        let _dit = dit::Guard::set();
         if self.link.take().is_some() {
             self.link_open = false;
             self.link_deadline = u64::MAX;
@@ -147,6 +152,7 @@ impl Tunnel {
     }
 
     pub fn connect_exit(&mut self, node: &ExitNode, now: Now) -> Result<(), Kind> {
+        let _dit = dit::Guard::set();
         self.mix.set_exit(node.recipient);
         self.stream = self.rng.u64();
         self.sequence = 1;
@@ -187,6 +193,7 @@ impl Tunnel {
         now: Now,
         mut packet: impl FnMut(&[u8]),
     ) -> Result<(), Kind> {
+        let _dit = dit::Guard::set();
         let Some(link) = &mut self.link else {
             return Ok(());
         };
@@ -271,6 +278,7 @@ impl Tunnel {
     }
 
     pub fn send_packet(&mut self, packet: &[u8], now: Now) -> bool {
+        let _dit = dit::Guard::set();
         let (stream, sequence) = (self.stream, self.sequence);
         let len = exit::data_len(packet.len());
         let sent = self.mix.send(DATA_BLOCKS, len, |writer| {
@@ -311,6 +319,7 @@ impl Tunnel {
     }
 
     pub fn tick(&mut self, now: Now) {
+        let _dit = dit::Guard::set();
         if self.link_deadline <= now.nanos && !sim_canary!("link-silence-ignored") {
             self.drop_link(Kind::GatewayUnavailable);
         }

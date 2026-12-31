@@ -123,16 +123,23 @@ impl Client {
 
     pub(crate) async fn run(mut self) {
         let closer = poll_fn(|cx| self.poll_turn(cx)).await;
-        self.fail_waiting(&Failure::Closed);
-        self.slots.clear();
+        {
+            let _dit = ecc_field::dit::Guard::set();
+            self.fail_waiting(&Failure::Closed);
+            self.slots.clear();
+        }
         self.finish_storing().await;
-        drop(self);
+        {
+            let _dit = ecc_field::dit::Guard::set();
+            drop(self);
+        }
         if let Some(closer) = closer {
             let _ = closer.send(());
         }
     }
 
     fn poll_turn(&mut self, cx: &mut Context<'_>) -> Poll<Option<oneshot::Sender<()>>> {
+        let _dit = ecc_field::dit::Guard::set();
         for _ in 0..PASSES_MAX {
             let mut progressed = self.poll_commands(cx);
             progressed |= self.poll_kept(cx);

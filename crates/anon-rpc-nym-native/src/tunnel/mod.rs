@@ -147,8 +147,10 @@ impl Actor {
 
     pub(crate) async fn run(mut self) {
         let failure = poll_fn(|cx| self.poll_turn(cx)).await;
+        let _dit = ecc_field::dit::Guard::set();
         self.streams.end_all(failure.kind());
         self.report(Status::Ended(failure));
+        drop(self);
     }
 
     fn report(&self, status: Status) {
@@ -160,6 +162,7 @@ impl Actor {
     }
 
     fn poll_turn(&mut self, cx: &mut Context<'_>) -> Poll<Failure> {
+        let _dit = ecc_field::dit::Guard::set();
         for _ in 0..PASSES_MAX {
             let progressed = self.pass(cx);
             if let Some(failure) = self.ended.take() {
