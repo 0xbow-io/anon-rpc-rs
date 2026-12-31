@@ -9,7 +9,7 @@
 // Sepolia and carries a mainnet call); and that the address an echo service
 // sees through the worker differs from this machine's own, which is the
 // evidence that the call left through the network rather than directly.
-// A header echo must not see the User-Agent the host set (§9.1): tor-js
+// A header echo must not see the User-Agent the host set (§9.1): Tor
 // carries the empty one the harness sends, and a network's exit may set its
 // own, as Nox's does. A `WorkerPool` whose later starts expect another bundle hash must
 // refuse them after one specifier read, while the running group still
@@ -22,8 +22,8 @@
 // host's resend under a new random key answers on the worker it started.
 //
 // Run: npm run test:live (after npm run build). WORKERS (default
-// "nym,nox,tor-js") and BROWSERS (default "chromium") are comma-separated.
-// tor-js uses the demonstration gateway from adopters.json5 unless
+// "nym,nox,tor") and BROWSERS (default "chromium") are comma-separated.
+// The Tor worker uses the demonstration gateway from adopters.json5 unless
 // TOR_GATEWAY names another.
 
 import { createServer } from "node:http";
@@ -37,7 +37,7 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const HOST = fileURLToPath(new URL("../dist/host.js", import.meta.url));
 
 privateFirefoxAppData();
-const WORKERS = listFromEnv("WORKERS", "nym,nox,tor-js");
+const WORKERS = listFromEnv("WORKERS", "nym,nox,tor");
 const BROWSERS = listFromEnv("BROWSERS", "chromium");
 const BOOT_LIMIT_MS = 240_000;
 
@@ -82,11 +82,11 @@ const direct = (await (await fetch(ECHO)).json()).ip;
 
 const adopters = readFileSync(new URL("../../../adopters.json5", import.meta.url), "utf8");
 const gateway = process.env.TOR_GATEWAY ?? adopters.match(/gateways: \["([^"]+)"\]/)?.[1];
-const CONFIG = { "tor-js": { gateways: [gateway] } };
+const CONFIG = { tor: { gateways: [gateway] } };
 // Workers whose pinned bundle acts on `anonOptions.isolationKey`.
-const ISOLATING = new Set(["tor-js"]);
-if (WORKERS.includes("tor-js")) {
-  console.log(`tor-js gateway: ${gateway}${process.env.TOR_GATEWAY ? "" : " (the demonstration gateway in adopters.json5)"}`);
+const ISOLATING = new Set(["tor"]);
+if (WORKERS.includes("tor")) {
+  console.log(`Tor gateway: ${gateway}${process.env.TOR_GATEWAY ? "" : " (the demonstration gateway in adopters.json5)"}`);
 }
 
 let failures = 0;

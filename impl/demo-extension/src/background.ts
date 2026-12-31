@@ -194,7 +194,7 @@ async function ensureWorker(s: Settings): Promise<{ worker: AnonRpcWorker; bootM
   const key = `${s.specifier.toLowerCase()}|${s.config}`;
   if (worker && workerKey === key) return { worker, bootMs: 0, cold: false };
   // A poll that lands while the same worker is still booting through the same
-  // bootstrap RPC (a cold tor-js boot outlasts the popup's poll interval)
+  // bootstrap RPC (a cold Tor boot outlasts the popup's poll interval)
   // waits for that boot rather than starting a second one.
   const bootKey = `${key}|${s.bootstrap}`;
   if (booting?.key === bootKey) return booting.boot;

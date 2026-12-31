@@ -228,7 +228,7 @@ The manifest's isolation and policy work as follows:
   only a Firefox manifest needs `data:`.
 - **Firefox 140 (ESR) is the oldest version measured.** The policy shown is
   the narrowest one measured to work where a policy applies.
-  `'wasm-unsafe-eval'` is for bundles that compile WebAssembly, as tor-js does.
+  `'wasm-unsafe-eval'` is for bundles that compile WebAssembly, as the Tor worker does.
 
 Because the host is an event page, two behaviors change:
 
@@ -411,7 +411,7 @@ Two behaviors on Chromium are incomplete by design:
   sets and on the Chrome version. Base64 works in every case, so the harness
   uses it.
 - **Errors cross as their name, message, and `code`.** A failed call also
-  carries its error's §8 details, such as tor-js's `torKind`, so
+  carries its error's §8 details, such as a Tor worker's `torKind`, so
   `isTorExitFailure(error)` works on it. A `SpecifierChainError` (with its
   chain IDs) and a `WorkerHashMismatchError` (with its hashes) are rebuilt as
   those classes. The service worker checks the address, `expectedWorkerHash`,

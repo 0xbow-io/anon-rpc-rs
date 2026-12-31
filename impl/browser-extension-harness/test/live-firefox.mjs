@@ -8,11 +8,11 @@
 // it; and the address an echo service sees through it differs from this
 // machine's. Then the first worker is kept open and polled every 5 s for
 // 45 s (POLL_SECONDS), past Firefox's 30 s idle limit for an event page.
-// tor-js uses the demonstration gateway from adopters.json5 unless
+// The Tor worker uses the demonstration gateway from adopters.json5 unless
 // TOR_GATEWAY names another.
 //
 // Run: npm run test:live (after npm run build), with FIREFOX_BIN and
-// GECKODRIVER set as for the Firefox e2e. WORKERS (default "nym,nox,tor-js")
+// GECKODRIVER set as for the Firefox e2e. WORKERS (default "nym,nox,tor")
 // is comma-separated.
 
 import { build } from "esbuild";
@@ -34,9 +34,9 @@ if (!FIREFOX_BIN || !GECKODRIVER) {
 }
 privateFirefoxAppData();
 
-const WORKERS = listFromEnv("WORKERS", "nym,nox,tor-js");
+const WORKERS = listFromEnv("WORKERS", "nym,nox,tor");
 const RPC = { 1: "https://ethereum-rpc.publicnode.com", 11155111: "https://ethereum-sepolia-rpc.publicnode.com" };
-const CHAIN = { passthrough: 1, "tor-js": 1, nym: 1, nox: 11155111 };
+const CHAIN = { passthrough: 1, tor: 1, nym: 1, nox: 11155111 };
 const ECHO = "https://api.ipify.org?format=json";
 const BOOT_LIMIT_MS = 240_000;
 // After the cases, the first worker is kept open and polled every 5 s for this
@@ -59,11 +59,11 @@ const cases = WORKERS.map((id) => {
     id,
     bootstrap: RPC[chain],
     wrongBootstrap: RPC[chain === 1 ? 11155111 : 1],
-    ...(id === "tor-js" ? { config: { gateways: [gateway] } } : {}),
+    ...(id === "tor" ? { config: { gateways: [gateway] } } : {}),
   };
 });
-if (WORKERS.includes("tor-js")) {
-  console.log(`  tor-js gateway: ${gateway}${process.env.TOR_GATEWAY ? "" : " (the demonstration gateway in adopters.json5)"}`);
+if (WORKERS.includes("tor")) {
+  console.log(`  Tor gateway: ${gateway}${process.env.TOR_GATEWAY ? "" : " (the demonstration gateway in adopters.json5)"}`);
 }
 
 let failures = 0;

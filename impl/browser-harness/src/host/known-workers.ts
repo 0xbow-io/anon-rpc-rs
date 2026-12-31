@@ -6,7 +6,7 @@
 
 import type { PlainValue, RpcProvider, WorkerInit } from "../spec-types.js";
 
-export type KnownWorkerId = "passthrough" | "tor-js" | "nym" | "nox";
+export type KnownWorkerId = "passthrough" | "tor" | "nym" | "nox";
 
 export type KnownWorker = {
   readonly id: KnownWorkerId;
@@ -44,10 +44,10 @@ const ENTRIES: KnownWorker[] = [
     isolatesByKey: false,
   },
   {
-    id: "tor-js",
-    label: "tor-js: fetch over Tor",
+    id: "tor",
+    label: "Tor: fetch over the Tor network",
     kind: "network",
-    specifier: "0x700dA3193D35fA54Cd3fBf29B66f2a2A0385659e",
+    specifier: "0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d",
     specifierChainId: 1,
     // The KPS gateways Tor traffic leaves the browser through. The one in
     // adopters.json5 is a demonstration gateway, so it is not a default.
@@ -93,6 +93,8 @@ export type KnownWorkerOptions = {
   rpcProvider: RpcProvider;
   /** The worker's own config (§7.1, a §9.4 plain value), including any key it requires. */
   config?: PlainValue;
+  /** The bundle hash to require (§5): the worker fails with a WorkerHashMismatchError if the specifier pins another. */
+  expectedWorkerHash?: string;
   iframeUrl?: string;
 };
 
@@ -113,6 +115,7 @@ export function knownWorkerInit(id: KnownWorkerId, opts: KnownWorkerOptions): Wo
     address: w.specifier,
     specifierChainId: w.specifierChainId,
     ...(opts.config === undefined ? {} : { config: opts.config }),
+    ...(opts.expectedWorkerHash === undefined ? {} : { expectedWorkerHash: opts.expectedWorkerHash }),
     ...(opts.iframeUrl === undefined ? {} : { iframeUrl: opts.iframeUrl }),
     preExisting: { rpcProvider: opts.rpcProvider },
   };

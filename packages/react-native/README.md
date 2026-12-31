@@ -115,7 +115,7 @@ console.log(result);
 worker.close();
 ```
 
-On web, `AnonRpcWorker.tor()` takes the tor-js worker's options, as [Web](#web) describes.
+On web, `AnonRpcWorker.tor()` takes the browser Tor worker's options, as [Web](#web) describes.
 
 ## Fetch
 
@@ -124,7 +124,7 @@ On web, `AnonRpcWorker.tor()` takes the tor-js worker's options, as [Web](#web) 
 - Header fields pass through React Native's `Headers`, which keeps them in the order they were added and joins a repeated field's values with commas, `set-cookie` included.
 - Aborting the request's `signal` cancels the native transfer.
 - Any other member of `init` is a forwarded entry (SPEC §9.1), which crosses to the worker. Its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`.
-- A `tor()` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation). On the web, the tor-js worker reads it too.
+- A `tor()` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation). On the web, the Tor worker reads it too.
 
 ## Testing without Tor
 
@@ -166,7 +166,7 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 
 On `react-native-web`, the package's `browser` entry re-exports `AnonRpcWorker` and `RpcError` from [`@0xbow/anon-rpc-rs-browser-harness`](../../impl/browser-harness/), which runs workers in a sandboxed iframe. The entry's `ReplacingWorker` and `WorkerPool` run the harness's workers and start each one as `start` says. On web, the package differs from iOS and Android in the following ways:
 
-- `AnonRpcWorker.tor({ gateways, rpcProvider, iframeUrl })` runs the tor-js worker, whose traffic leaves through the KPS `gateways`. `gateways` is required, and a `tor` start takes the same object.
+- `AnonRpcWorker.tor({ gateways, rpcProvider, expectedWorkerHash, iframeUrl })` runs the browser Tor worker, whose traffic leaves through the KPS `gateways`. `gateways` is required, `expectedWorkerHash` pins the bundle, and a `tor` start takes the same object.
 - `new AnonRpcWorker({ address, preExisting: { rpcProvider } })` runs the worker bundle that a specifier address names, and a `{ specifier: workerInit }` start takes the same object.
 - The harness's `AnonRpcWorker` has no `direct()`, and a `bundle` or `direct` start fails with `unsupported`.
 - `iframeUrl` is honored.

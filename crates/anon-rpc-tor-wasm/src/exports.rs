@@ -5,7 +5,6 @@
 )]
 
 use alloc::boxed::Box;
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use anon_rpc_tor::rng::SEED_LEN;
@@ -292,11 +291,8 @@ pub extern "C" fn tor_bundle_fetch(
         headers: (headers_ptr, headers_len),
         body: (body_ptr, body_len),
     };
-    let isolation = if isolation_status == ISOLATION_PRESENT {
-        take_string(isolation_ptr, isolation_len).map(Some)
-    } else {
-        Ok(None::<String>)
-    };
+    let isolation = take_string(isolation_ptr, isolation_len)
+        .map(|key| (isolation_status == ISOLATION_PRESENT).then_some(key));
     match request(&args).and_then(|request| Ok((request, isolation?))) {
         Ok((request, isolation)) => handle_event(
             driver,

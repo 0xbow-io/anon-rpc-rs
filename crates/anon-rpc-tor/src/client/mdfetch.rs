@@ -336,13 +336,14 @@ impl<T: Transport> Client<T> {
 
     fn md_settle(&mut self) {
         let remaining = self.boot.md.remaining();
+        let floor_pct = self.first_paths_pct();
         let enough = || {
             !sim_canary!("client-waits-for-every-microdescriptor")
                 && self
                     .boot
                     .net
                     .as_ref()
-                    .is_some_and(super::netdir::NetDir::has_enough_paths)
+                    .is_some_and(|net| net.has_enough_paths(floor_pct))
         };
         if self.boot.fetching_microdescs() && (!remaining || enough()) {
             self.boot_ready();

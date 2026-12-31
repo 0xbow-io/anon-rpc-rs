@@ -19,8 +19,10 @@ Each `fetch` call runs on a Tor stream, over TLS 1.3 or TLS 1.2 for
 origin can share an HTTP/2 connection. A call that sets neither
 `Accept-Encoding` nor `Range` asks for gzip, and the worker hands the host
 the decoded body, as SPEC §9.2 states. The response body streams. The
-worker follows no redirects. Calls under
-different `anonOptions.isolationKey` values never share a circuit. A
+worker follows no redirects, and a call with `redirect: "error"` fails
+with `network-error` when a redirect answers it. Calls under different
+`anonOptions.isolationKey` values never share a circuit, and a key that
+isn't a string of 1 to 256 bytes fails the call with `unsupported`. A
 failed call's error carries `code` and, for a failure inside Tor,
 `torKind`. The [`anon-rpc-tor-wasm` README](../../crates/anon-rpc-tor-wasm/README.md)
 has the rules, the bounds and where the worker differs from Arti and
@@ -34,11 +36,10 @@ its streams, and the next stream dials again.
 A path that dies without notice, such as a move from Wi-Fi to cellular,
 closes the connection only when WebRTC's consent checks fail, about 15
 seconds later. Chromium opens a stream on such a connection at once,
-without the peer's acknowledgement. A tunnel opened in that window then
-waits for the close, where a connection of its own works at once. No
-channel timeout in the browser ends the wait sooner. Arti puts 10
-seconds on a channel through a transport, and the native driver applies
-Arti's 5 seconds for a direct one as `CONNECT_MS_MAX`.
+without the peer's acknowledgement. A tunnel opened in that window
+waits for the close, or for the 10 seconds that Arti gives a channel
+through a transport, whichever comes first. The native driver applies
+Arti's 5 seconds for a direct channel as `CONNECT_MS_MAX`.
 
 ## Build
 
@@ -57,17 +58,37 @@ the module and its deflated copy to `build/` and the bundle to
 inflates it with `DecompressionStream("deflate-raw")` as it compiles, so
 it needs Chrome 103, Firefox 113 or Safari 16.4.
 
+## Specifier
+
+The worker's specifier is
+[`0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d`](https://etherscan.io/address/0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d#readContract)
+on mainnet, and `AnonRpcWorker.tor()` starts the bundle it pins. A single
+key held by 0xbow owns the contract and can change that bundle. To run only a
+bundle you have reviewed, build it, then pass its hash as
+`expectedWorkerHash`. To read the contract, run:
+
+```sh
+anon-rpc-specifier read 0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d \
+  --rpc-url https://ethereum-rpc.publicnode.com
+```
+
 ## Test
 
 ```sh
 npm run typecheck
+npm test
 npm run test:browser
 npm run measure
 npm run test:live
 npm run test:live:remote
 ```
 
-`test:browser` boots the bundle in headless Chromium through the browser
+`npm test` checks what the glue does without the module: its clock, the
+isolation keys it refuses, and how it reads and encodes a call.
+
+`test:browser` first drives the built module in Node and checks that every
+event gives back the buffers it took, with and without an isolation key.
+Then it boots the bundle in headless Chromium through the browser
 harness against a fake gateway on a real KPS peer. The gateway serves the
 directory in `crates/anon-rpc-tor/fixtures` and refuses every tunnel, so
 the client bootstraps but no guard channel opens, and the worker stays

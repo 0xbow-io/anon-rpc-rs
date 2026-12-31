@@ -7,6 +7,21 @@ workspace version.
 
 ## Unreleased
 
+- **Changed: `AnonRpcWorker.tor()` runs the first-party Tor worker**
+  (`impl/tor-worker`) in place of tor-js, from a specifier of its own on
+  mainnet. In `KNOWN_WORKERS` its id is `tor`, and `tor-js` is gone. It
+  takes the same `gateways`. The first start doesn't read the directory
+  that tor-js stored, so it downloads one. A key that isn't a string of 1 to
+  256 bytes fails the call with `unsupported`, where tor-js failed it with
+  `INVALID_OPTIONS`.
+- **Added: `expectedWorkerHash` in `AnonRpcWorker.tor()` and
+  `knownWorkerInit()`.** The worker then runs only the bundle with that
+  hash, so whoever holds the specifier's key can't change the code you run.
+- **Changed: anon options that aren't an object, or an `isolationKey` that
+  isn't a string, fail the call with `unsupported` before it reaches the
+  worker** (spec §9.3). A `ReplacingWorker` counts such a call for nothing.
+- **Fixed: a page whose IndexedDB won't open keeps the worker's storage in
+  memory.** Before, every storage call failed for as long as the worker ran.
 - **Removed: the `@kpstreams/core` dependency.** The harness bundles a
   copy of `@kpstreams/core` 0.2.1 (`src/host/kps-core/`), so installing it
   installs no KPS package.

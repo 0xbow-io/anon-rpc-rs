@@ -234,6 +234,7 @@ pub struct Config {
     pub authorities: Vec<[u8; 20]>,
     pub fallbacks: Vec<Fallback>,
     pub boot_restarts_max: u32,
+    pub first_paths_pct: u32,
 }
 
 pub const FALLBACKS_MAX: usize = 256;
@@ -245,6 +246,7 @@ pub enum ConfigError {
     NoFallbacks,
     TooManyFallbacks,
     TooManyBootRestarts,
+    FirstPathsPastWhole,
 }
 
 impl Config {
@@ -269,6 +271,7 @@ impl Config {
             authorities,
             fallbacks,
             boot_restarts_max: BOOT_RESTARTS_MAX,
+            first_paths_pct: 0,
         }
     }
 }
@@ -318,6 +321,9 @@ impl<T: Transport> Client<T> {
         }
         if config.boot_restarts_max > BOOT_RESTARTS_MAX {
             return Err(ConfigError::TooManyBootRestarts);
+        }
+        if config.first_paths_pct > 100 {
+            return Err(ConfigError::FirstPathsPastWhole);
         }
         Ok(Self {
             config,

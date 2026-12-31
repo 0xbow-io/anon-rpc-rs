@@ -1094,8 +1094,8 @@ impl<T: Transport> Client<T> {
         add_loaded_mds(&mut net, &self.boot.mds_text);
         let missing = net.missing_by_bandwidth();
         let want = u32::try_from(net.relays().len()).unwrap_or(u32::MAX);
-        let enough =
-            net.has_enough_paths() && !sim_canary!("client-waits-for-every-microdescriptor");
+        let enough = net.has_enough_paths(self.first_paths_pct())
+            && !sim_canary!("client-waits-for-every-microdescriptor");
         self.boot.net = Some(net);
         if self.boot.is_usable() && !sim_canary!("client-refresh-keeps-dropped-guards") {
             self.refresh_guards();
@@ -1121,6 +1121,14 @@ impl<T: Transport> Client<T> {
         self.md_begin(&missing);
         if !sim_canary!("client-install-keeps-dir-channels") {
             self.dir_work_done();
+        }
+    }
+
+    pub(super) fn first_paths_pct(&self) -> u32 {
+        if self.boot.is_usable() {
+            0
+        } else {
+            self.config.first_paths_pct
         }
     }
 

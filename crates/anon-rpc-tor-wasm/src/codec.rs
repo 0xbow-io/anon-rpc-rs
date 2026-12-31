@@ -1,7 +1,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::driver::{Action, Level};
+use crate::driver::{Action, Level, StreamId};
 
 pub(crate) const TAG_OPEN: u8 = 1;
 pub(crate) const TAG_WRITE: u8 = 2;
@@ -18,6 +18,7 @@ pub(crate) const TAG_BODY: u8 = 12;
 pub(crate) const TAG_FINISH: u8 = 13;
 pub(crate) const TAG_CALL_FAILED: u8 = 14;
 pub(crate) const TAG_REMOVE: u8 = 15;
+pub(crate) const TAG_HANG_UP: u8 = 16;
 
 fn short(out: &mut Vec<u8>, text: &str) {
     let len = u8::try_from(text.len()).unwrap_or(u8::MAX);
@@ -62,28 +63,29 @@ const fn level(level: Level) -> u8 {
     }
 }
 
+fn on_stream(out: &mut Vec<u8>, tag: u8, stream: StreamId) {
+    out.push(tag);
+    out.extend_from_slice(&stream.to_le_bytes());
+}
+
 pub(crate) fn encode(action: Action) -> Vec<u8> {
     let mut out = Vec::new();
     match action {
         Action::Open {
             stream, gateway, ..
         } => {
-            out.push(TAG_OPEN);
-            out.extend_from_slice(&stream.to_le_bytes());
+            on_stream(&mut out, TAG_OPEN, stream);
             out.extend_from_slice(&gateway.to_le_bytes());
         }
         Action::Write { stream, bytes } => {
-            out.push(TAG_WRITE);
-            out.extend_from_slice(&stream.to_le_bytes());
+            on_stream(&mut out, TAG_WRITE, stream);
             out.extend_from_slice(&bytes);
         }
-        Action::CloseWrite { stream } => {
-            out.push(TAG_CLOSE_WRITE);
-            out.extend_from_slice(&stream.to_le_bytes());
-        }
-        Action::Close { stream } => {
-            out.push(TAG_CLOSE);
-            out.extend_from_slice(&stream.to_le_bytes());
+        Action::CloseWrite { stream } => on_stream(&mut out, TAG_CLOSE_WRITE, stream),
+        Action::Close { stream } => on_stream(&mut out, TAG_CLOSE, stream),
+        Action::HangUp { gateway } => {
+            out.push(TAG_HANG_UP);
+            out.extend_from_slice(&gateway.to_le_bytes());
         }
         Action::Load { key } => {
             out.push(TAG_LOAD);

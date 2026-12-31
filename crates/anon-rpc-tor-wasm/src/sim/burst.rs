@@ -186,6 +186,9 @@ pub enum Server {
     Lose,
     Mute,
     Flood,
+    UntilClose,
+    UntilCut,
+    LengthThenClose,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1334,7 +1337,11 @@ impl World<'_> {
 fn allowed(server: Server, error: FetchError) -> bool {
     let quiet = error.tor_kind().is_none();
     match server {
-        Server::Http2 | Server::Http1 => false,
+        Server::Http2
+        | Server::Http1
+        | Server::UntilClose
+        | Server::UntilCut
+        | Server::LengthThenClose => false,
         Server::Refuse | Server::GoAway => matches!(error, FetchError::Reset(_)),
         Server::Lose => quiet && error.code() == "network-error",
         Server::Mute => error == FetchError::Silent,

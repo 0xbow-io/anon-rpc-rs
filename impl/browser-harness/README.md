@@ -84,8 +84,9 @@ worker.close(); // tears down the iframe and worker
 
 ### Tor
 
-`AnonRpcWorker.tor` starts the tor-js worker, a Tor client compiled to
-WebAssembly, from its specifier on mainnet:
+`AnonRpcWorker.tor` starts the [Tor worker](../tor-worker/), this
+repository's Tor client compiled to WebAssembly, from its specifier on
+mainnet:
 
 ```ts
 const worker = AnonRpcWorker.tor({
@@ -93,23 +94,30 @@ const worker = AnonRpcWorker.tor({
   // "<ip>:<port>:<certhash>". There is no default gateway.
   gateways: ["152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"],
   rpcProvider,
+  // The hash of a bundle you have reviewed; the worker runs no other.
+  expectedWorkerHash: "0x…",
   // iframeUrl: optional, as for the constructor.
 });
 ```
 
 `AnonRpcWorker.tor` is shorthand for
-`new AnonRpcWorker(knownWorkerInit("tor-js", { rpcProvider, config: { gateways }, iframeUrl }))`,
+`new AnonRpcWorker(knownWorkerInit("tor", { rpcProvider, config: { gateways }, expectedWorkerHash, iframeUrl }))`,
 so it also checks that `rpcProvider` answers for mainnet (see
 [The specifier's chain](#the-specifiers-chain)). The gateway in the example is
 a demonstration relay with limited capacity; for production traffic, run a
 gateway you operate. The Rust crate and the Swift, Kotlin, React Native (on iOS
-and Android), Flutter, and Node packages run no worker bundles, so tor-js
-doesn't run there. Their `tor` constructor uses the native Tor client instead.
+and Android), Flutter, and Node packages run no worker bundles: their `tor`
+constructor runs the same Tor client natively, and it needs no gateway.
+
+A single key held by 0xbow owns the specifier, so its holder can change the
+bundle that `AnonRpcWorker.tor` runs. To run only a bundle you have reviewed,
+set `expectedWorkerHash`. The worker then fails with a
+`WorkerHashMismatchError` when the specifier pins another bundle.
 
 ### Nym, Nox, and the other published workers
 
 `KNOWN_WORKERS` lists the workers in
-[`adopters.json5`](../../adopters.json5) (passthrough, tor-js, Nym, and Nox),
+[`adopters.json5`](../../adopters.json5) (passthrough, Tor, Nym, and Nox),
 with each one's specifier and the chain it is published on. `knownWorkerInit`
 turns a name into a `WorkerInit`:
 
@@ -127,7 +135,7 @@ await nox.fetch("https://ethereum-rpc.publicnode.com", { method: "POST", body })
 
 The list is data: the harness boots every worker the same way. `kind` is
 `"reference"` for passthrough, which does not anonymize. You must pass every
-required config key (tor-js needs `gateways`), and `knownWorkerInit` throws a
+required config key (Tor needs `gateways`), and `knownWorkerInit` throws a
 `TypeError` when one is missing. Nym's bundle is about 18 MB and its mixnet
 takes several seconds to join; Nox's bundle is about 2 MB. Nym's first call to
 each host can take half a minute. For more information, see
@@ -198,8 +206,8 @@ SPEC §5.1 defines `ReplacingWorker`. It follows these rules:
   that is not a plain value, which fails with a `TypeError` before it is
   sent.
 - **Keys.** A call with an `anonOptions.isolationKey` counts for nothing in the
-  rules below. A worker that takes keys, such as tor-js, is a whole client that
-  builds its own routes again, so it is replaced only when it has failed: the
+  rules below. A worker that takes keys, such as the Tor worker, is a whole
+  client that builds its own routes again, so it is replaced only when it has failed: the
   call that fails with its failure retires it. Don't send keys to a worker that
   doesn't isolate by them, or it gets no route health.
 - **Replacement.** The worker is replaced when a call fails with none answered
@@ -294,7 +302,7 @@ SPEC §5.2 defines `WorkerPool`. It follows these rules:
 ### Pass per-call options
 
 Every call reaches the worker with one empty `user-agent` header in place of
-any you set (SPEC §9.1), so tor-js and Nym send no User-Agent that names your
+any you set (SPEC §9.1), so Tor and Nym send no User-Agent that names your
 browser. The passthrough worker passes the call to the browser's `fetch`:
 Chromium drops the header, and Firefox and Safari ask for it in the CORS
 preflight of a cross-origin call, which the server must allow.
@@ -316,12 +324,11 @@ options, even when the input is a `Request`. `ReplacingWorker` and every
 
 Support varies by worker. A worker that does not act on a key carries every
 call alike. Pass a key only to a worker whose bundle hash you require
-(`expectedWorkerHash`) and whose handling of it you know. The tor-js 0.4.4
-bundle, which the tor-js specifier pins, gives each key its own circuits and
-TLS session cache, so calls under different keys share neither, and an empty
-key or one over 256 bytes fails the call. One tor-js worker can then carry
-every identity, where a worker that ignores the key needs a worker or
-`WorkerPool` group for each.
+(`expectedWorkerHash`) and whose handling of it you know. The Tor worker
+gives each key its own circuits and connections, so calls under different keys
+share neither, and a key that isn't a string of 1 to 256 bytes fails the call
+with `unsupported`. One Tor worker can then carry every identity, where a
+worker that ignores the key needs a worker or `WorkerPool` group for each.
 
 ### Collect the worker's logs
 
@@ -394,9 +401,11 @@ sandbox boundary as messages, so browsers that can't transfer a stream (Safari
 before 27) run every worker.
 
 Tested with Chromium 156, Firefox 157, and WebKit 27.2 (Playwright 1.64),
-Safari 27.0.1 on macOS, and Safari on iOS 26.4 and 26.5 (Simulator): Nym,
-Nox, and tor-js boot and carry calls in each. Versions between the minimum
-and these are untested.
+Safari 27.0.1 on macOS, and Safari on iOS 26.4 and 26.5 (Simulator): Nym
+and Nox boot and carry calls in each. The Tor worker does in Chromium 159,
+Firefox 159, and WebKit 27.2 (Playwright). Its minimum is Chrome 103,
+Firefox 113, or Safari 16.4. Versions between the minimum and these are
+untested.
 
 ## Notes
 

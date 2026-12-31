@@ -207,7 +207,7 @@ follows:
 | Worker | Anonymizes | Specifier chain | Config | Web page | Extension, Chromium | Extension, Firefox | Native packages |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Does not run |
-| tor-js | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox) | Runs | Runs | Does not run; `tor()` uses the native Tor client |
+| Tor | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox, Safari) | Runs | Runs | Does not run; `tor()` runs the same Tor client natively |
 | Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
 | Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
 
@@ -237,9 +237,9 @@ behaviors, some specific to Nym and some shared by every worker:
 - A worker that acts on an isolation key can keep identities apart inside
   itself. Pass `anonOptions.isolationKey` in the `init` argument of `fetch`
   (SPEC §9.3), one key per identity, such as an account or an operation with
-  its receipt polls. The native `tor()` worker and the tor-js bundle that
-  its specifier pins (0.4.4) read it: calls with different keys never share
-  a circuit or a TLS session, so one Tor worker can carry every identity.
+  its receipt polls. The native `tor()` worker and the browser Tor
+  worker read it: calls with different keys never share a circuit or a
+  connection, so one Tor worker can carry every identity.
   A worker that does not define the key ignores it, so pass it only to a
   worker whose bundle hash you require.
 
@@ -256,9 +256,8 @@ in the extension harness README.
 The Rust crate [`anon-rpc`](../crates/anon-rpc/) sends requests over a
 native Tor client with `AnonRpcWorker::tor`. Native packages run no worker
 bundles, so they have no address or bundle constructor. Their
-`AnonRpcWorker.tor()` runs the Tor client of `anon-rpc-tor-native`, which
-is not the tor-js worker, and `AnonRpcWorker.direct()` sends calls without
-anonymity, for tests. Native apps get the same `AnonRpcWorker` from
+`AnonRpcWorker.tor()` runs the Tor client of `anon-rpc-tor-native`, and
+`AnonRpcWorker.direct()` sends calls without anonymity, for tests. Native apps get the same `AnonRpcWorker` from
 packages over the crate:
 
 - [Swift](../packages/swift/) for iOS and macOS, and

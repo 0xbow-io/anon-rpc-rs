@@ -249,7 +249,9 @@ while let Some(output) = client.poll_output() {
   paths by Arti's rule. That rule takes the weighted fraction of
   guards, middles and exits that have microdescriptors and multiplies
   them. The product must reach the consensus's
-  `min_paths_for_circs_pct`, 60 by default. The native driver's
+  `min_paths_for_circs_pct`, 60 by default, and, until the first
+  directory is usable, `Config::first_paths_pct`. That is 0 except in the
+  browser worker, whose first directory comes from one gateway. The native driver's
   `bootstrap()` resolves there, as Arti's `TorClient::bootstrap` does
   at a usable directory. `Client::has_open_guard_channel` says whether
   a channel to a guard in the sample has finished its handshake; the

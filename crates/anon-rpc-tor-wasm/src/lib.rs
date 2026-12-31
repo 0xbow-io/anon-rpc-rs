@@ -42,11 +42,13 @@ mod exports;
 pub mod gateway;
 pub mod head;
 pub mod http;
+mod keys;
 mod known;
 pub mod metadata;
 mod mux;
 mod prepared;
 pub mod provider;
+mod pulse;
 pub mod roots;
 mod route;
 #[cfg(feature = "sim")]

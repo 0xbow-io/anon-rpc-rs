@@ -57,7 +57,7 @@ test("a required config key is one adopters.json5 shows an example of, and nothi
     const example = adopters.workers.find((a) => a.id === w.id)?.exampleConfig ?? {};
     for (const key of w.requiredConfig) assert.ok(key in example, `${w.id}: ${key}`);
   }
-  assert.deepEqual(knownWorker("tor-js").requiredConfig, ["gateways"]);
+  assert.deepEqual(knownWorker("tor").requiredConfig, ["gateways"]);
   assert.deepEqual(knownWorker("nym").requiredConfig, []);
   assert.deepEqual(knownWorker("nox").requiredConfig, []);
 });
@@ -80,14 +80,14 @@ test("knownWorkerInit fills address and chain, and passes config through", () =>
   assert.equal(nym.specifierChainId, 1);
   assert.equal(nym.iframeUrl, "/boot.html");
   assert.equal("config" in nym, false, "Nym and Nox need no config");
-  const tor = knownWorkerInit("tor-js", { rpcProvider, config: { gateways: ["192.0.2.1:1:uEiB"] } });
+  const tor = knownWorkerInit("tor", { rpcProvider, config: { gateways: ["192.0.2.1:1:uEiB"] } });
   assert.deepEqual(tor.config, { gateways: ["192.0.2.1:1:uEiB"] });
 });
 
-test("knownWorkerInit refuses tor-js without gateways and unknown names", () => {
+test("knownWorkerInit refuses tor without gateways and unknown names", () => {
   const rpcProvider: RpcProvider = { request: async () => "0x1" };
   for (const config of [undefined, {}, { gateways: [] }, { gateways: null }]) {
-    assert.throws(() => knownWorkerInit("tor-js", { rpcProvider, config }), /needs config.gateways/);
+    assert.throws(() => knownWorkerInit("tor", { rpcProvider, config }), /needs config.gateways/);
   }
   assert.throws(() => knownWorkerInit("arti" as never, { rpcProvider }), RangeError);
 });

@@ -24,6 +24,24 @@ test("get/set/has/delete round-trip", async () => {
   assert.equal(await s.get(A, "k"), undefined);
 });
 
+test("a database that will not open leaves the worker a store for the page", async () => {
+  const refusing = {
+    open() {
+      const request: { error: Error; onerror?: () => void } = { error: new Error("site data is blocked") };
+      queueMicrotask(() => request.onerror?.());
+      return request;
+    },
+  };
+  Object.defineProperty(globalThis, "indexedDB", { value: refusing, configurable: true });
+  try {
+    const s = await openStorageBackend();
+    await s.set(A, "k", bytes("v"));
+    assert.equal(text(await s.get(A, "k")), "v");
+  } finally {
+    Reflect.deleteProperty(globalThis, "indexedDB");
+  }
+});
+
 test("namespaces are isolated by address (§11)", async () => {
   const s = await openStorageBackend();
   await s.set(A, "shared-key", bytes("from-A"));

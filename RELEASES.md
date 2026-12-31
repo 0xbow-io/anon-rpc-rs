@@ -192,6 +192,10 @@ keep their own changelogs, and specification changes are in the
   and `CONNECT` tunnel is a stream on one KPS connection to that gateway,
   as in tor-js. A connection that closes resets its streams, and the next
   stream dials again.
+- **Added: a specifier on mainnet,**
+  `0x46c385EC40C59E97F52F9D9DC192A4d7fb392c7d`. `AnonRpcWorker.tor()` in the
+  browser harness and on React Native's web lane runs the worker it pins,
+  in place of tor-js. A single key held by 0xbow owns it.
 
 ## 0.4.0-beta.3 (2026-12-01)
 

@@ -17,6 +17,7 @@ use anon_rpc_tor_wasm::sim::burst::{
     Burst, BurstPlan, Negotiated, Peer, Reply, SENT_CODED, Server, judge_burst, reply_to,
 };
 use anon_rpc_tor_wasm::sim::canary::{PEER_CANARIES, arm};
+use anon_rpc_tor_wasm::sim::cut::judge_cut;
 use h2_side::{H2Side, Records};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -208,7 +209,7 @@ struct Answer {
     response: Vec<u8>,
 }
 
-fn answer(request: &mut Vec<u8>) -> Result<Option<Answer>, String> {
+fn answer(request: &mut Vec<u8>, server: Server) -> Result<Option<Answer>, String> {
     let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
         return Ok(None);
     };
@@ -231,11 +232,12 @@ fn answer(request: &mut Vec<u8>) -> Result<Option<Answer>, String> {
     } else {
         String::new()
     };
-    let mut response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n{coding}\r\n",
-        data.len()
-    )
-    .into_bytes();
+    let length = if matches!(server, Server::UntilClose | Server::UntilCut) {
+        String::new()
+    } else {
+        format!("content-length: {}\r\n", data.len())
+    };
+    let mut response = format!("HTTP/1.1 200 OK\r\n{length}{coding}\r\n").into_bytes();
     response.extend_from_slice(&data);
     Ok(Some(Answer { body, response }))
 }
@@ -309,7 +311,7 @@ fn serve(served: &mut Served, bytes: &[u8], records: &mut Records) -> Result<Vec
         Mode::Http1 { request } => {
             request.extend_from_slice(&plain);
             for _ in 0..IO_ROUNDS_MAX {
-                let Some(Answer { body, response }) = answer(request)? else {
+                let Some(Answer { body, response }) = answer(request, served.server)? else {
                     break;
                 };
                 records.received.push(body.clone());
@@ -322,6 +324,9 @@ fn serve(served: &mut Served, bytes: &[u8], records: &mut Records) -> Result<Vec
                     .writer()
                     .write_all(&response)
                     .map_err(|error| format!("write: {error}"))?;
+                if matches!(served.server, Server::UntilClose | Server::LengthThenClose) {
+                    served.tls.send_close_notify();
+                }
             }
         }
         Mode::Http2(side) => {
@@ -437,6 +442,7 @@ impl Peer for Rustls {
 }
 
 fn run(seed: u64) -> Result<Burst, String> {
+    judge_cut(seed, &mut Rustls::new(seed))?;
     judge_burst(seed, &mut Rustls::new(seed))
 }
 
