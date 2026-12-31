@@ -59,15 +59,27 @@ pub struct Directory {
     pub nodes: Vec<Node>,
 }
 
-fn push_call(out: &mut Vec<u8>, id: u64, registry: &[u8; ADDRESS_LEN], data: &[u8], block: u64) {
+fn push_call(
+    out: &mut Vec<u8>,
+    id: u64,
+    registry: &[u8; ADDRESS_LEN],
+    data: &[u8],
+    block: Option<u64>,
+) {
     out.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":");
     push_decimal(out, id);
     out.extend_from_slice(b",\"method\":\"eth_call\",\"params\":[{\"to\":\"0x");
     push_hex(out, registry);
     out.extend_from_slice(b"\",\"data\":\"0x");
     push_hex(out, data);
-    out.extend_from_slice(b"\"},\"0x");
-    push_quantity(out, block);
+    out.extend_from_slice(b"\"},\"");
+    match block {
+        Some(block) => {
+            out.extend_from_slice(b"0x");
+            push_quantity(out, block);
+        }
+        None => out.extend_from_slice(b"latest"),
+    }
     out.extend_from_slice(b"\"]}");
 }
 
@@ -83,7 +95,20 @@ fn push_quantity(out: &mut Vec<u8>, value: u64) {
 }
 
 pub fn batch_body(registry: &[u8; ADDRESS_LEN], seed: &Seed) -> Vec<u8> {
-    let block = seed.block_number;
+    let members = seed.members.iter().map(|member| &member.address);
+    batch(registry, members, Some(seed.block_number))
+}
+
+pub fn batch_body_ahead(pinned: &Pinned) -> Vec<u8> {
+    let members = pinned.members.iter().map(|pin| &pin.address);
+    batch(&pinned.registry, members, None)
+}
+
+fn batch<'a>(
+    registry: &[u8; ADDRESS_LEN],
+    members: impl Iterator<Item = &'a [u8; ADDRESS_LEN]>,
+    block: Option<u64>,
+) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(
         b"[{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"eth_blockNumber\",\"params\":[]},",
@@ -104,12 +129,12 @@ pub fn batch_body(registry: &[u8; ADDRESS_LEN], seed: &Seed) -> Vec<u8> {
         block,
     );
     let mut id = FIXED_CALLS;
-    for member in &seed.members {
+    for address in members {
         out.push(b',');
-        let relayers = abi::call_data(abi::RELAYERS, Some(&member.address));
+        let relayers = abi::call_data(abi::RELAYERS, Some(address));
         push_call(&mut out, id, registry, &relayers, block);
         out.push(b',');
-        let role = abi::call_data(abi::NODE_ROLE, Some(&member.address));
+        let role = abi::call_data(abi::NODE_ROLE, Some(address));
         push_call(&mut out, id + 1, registry, &role, block);
         id += 2;
     }
@@ -170,13 +195,6 @@ fn quantity(bytes: &[u8]) -> Option<u64> {
     let mut word = [0u8; 8];
     word.get_mut(8 - bytes.len()..)?.copy_from_slice(bytes);
     Some(u64::from_be_bytes(word))
-}
-
-pub fn parse_head(body: &[u8]) -> Option<u64> {
-    if body.len() > RPC_ANSWER_MAX {
-        return None;
-    }
-    quantity_text(body)
 }
 
 fn quantity_text(body: &[u8]) -> Option<u64> {
@@ -304,6 +322,24 @@ pub fn verify(
     directory(seed, view, times)
 }
 
+pub fn verify_ahead(
+    seed: &Seed,
+    views: [&Outcome; 2],
+    pinned: &Pinned,
+    times: &Times,
+) -> Option<Directory> {
+    let same = seed.members.len() == pinned.members.len()
+        && seed
+            .members
+            .iter()
+            .zip(pinned.members)
+            .all(|(member, pin)| member.address == pin.address);
+    if !same {
+        return None;
+    }
+    verify(seed, views, pinned, times).ok()
+}
+
 fn directory(seed: &Seed, view: &View, times: &Times) -> Result<Directory, Error> {
     let now = times.unix_s;
     if seed.timestamp > now.saturating_add(SKEW_MAX_S) {
@@ -352,6 +388,21 @@ fn directory(seed: &Seed, view: &View, times: &Times) -> Result<Directory, Error
 }
 
 impl Directory {
+    pub fn routes_as(&self, other: &Directory) -> bool {
+        self.pow_difficulty == other.pow_difficulty
+            && self.nodes.len() == other.nodes.len()
+            && self.nodes.iter().zip(&other.nodes).all(|(ours, theirs)| {
+                let (a, b) = (&ours.member, &theirs.member);
+                ours.eligible == theirs.eligible
+                    && a.address == b.address
+                    && a.sphinx_key == b.sphinx_key
+                    && a.url == b.url
+                    && a.ingress_url == b.ingress_url
+                    && a.layer == b.layer
+                    && a.tunnel == b.tunnel
+            })
+    }
+
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(STORE_MAGIC);
         let mut writer = Writer::raw(out);

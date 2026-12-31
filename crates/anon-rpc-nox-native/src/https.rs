@@ -91,7 +91,7 @@ async fn open(net: &Arc<dyn Net>, tls: &Arc<TlsConfig>, host: &str) -> Result<Tl
     Err(last)
 }
 
-async fn write_all(stream: &mut Tls, mut bytes: &[u8]) -> Result<(), HttpsError> {
+async fn write_all<S: ByteStream>(stream: &mut S, mut bytes: &[u8]) -> Result<(), HttpsError> {
     // Bound: each turn writes at least one byte or returns the error.
     while !bytes.is_empty() {
         let written = poll_fn(|cx| stream.poll_write(cx, bytes))
@@ -122,14 +122,17 @@ fn head_bytes(host: &str, request: &Request<'_>) -> Result<Vec<u8>, HttpsError> 
     Ok(out)
 }
 
-async fn read_response(stream: &mut Tls, method: Method) -> Result<(Response, bool), HttpsError> {
-    let mut input = Vec::new();
+async fn read_response<S: ByteStream>(
+    stream: &mut S,
+    method: Method,
+    input: &mut Vec<u8>,
+) -> Result<(Response, bool), HttpsError> {
     let mut buf = vec![0u8; READ_BYTES];
     let mut awaiting = AwaitingHead::for_method(method.name());
     // Bound: the head is at most `HEAD_BYTES_MAX`, and each turn reads more bytes or fails.
     let (head, mut body) = loop {
         match awaiting
-            .read(&input)
+            .read(input)
             .map_err(|_| HttpsError::Protocol("the response head is malformed"))?
         {
             HeadRead::More(next) => awaiting = next,
@@ -147,7 +150,9 @@ async fn read_response(stream: &mut Tls, method: Method) -> Result<(Response, bo
                 break (head, body);
             }
         }
-        read_more(stream, &mut buf, &mut input).await?;
+        if read_more(stream, &mut buf, input).await? == 0 {
+            return Err(HttpsError::Net(NetError::Reset));
+        }
     };
     let content_type = head
         .values("content-type")
@@ -161,7 +166,7 @@ async fn read_response(stream: &mut Tls, method: Method) -> Result<(Response, bo
             Body::More(reader) => reader,
         };
         let (next, used) = reader
-            .read(&input, &mut out)
+            .read(input, &mut out)
             .map_err(|_| HttpsError::Protocol("the response body is malformed"))?;
         input.drain(..used);
         if out.len() > RESPONSE_BYTES_MAX {
@@ -170,7 +175,7 @@ async fn read_response(stream: &mut Tls, method: Method) -> Result<(Response, bo
         body = next;
         if let Body::More(reader) = &body
             && input.is_empty()
-            && read_more(stream, &mut buf, &mut input).await? == 0
+            && read_more(stream, &mut buf, input).await? == 0
         {
             let reader = reader.clone();
             let _ended = reader
@@ -187,22 +192,92 @@ async fn read_response(stream: &mut Tls, method: Method) -> Result<(Response, bo
     Ok((response, keep_alive))
 }
 
-async fn read_more(
-    stream: &mut Tls,
+async fn read_more<S: ByteStream>(
+    stream: &mut S,
     buf: &mut [u8],
     input: &mut Vec<u8>,
 ) -> Result<usize, HttpsError> {
     let read = poll_fn(|cx| stream.poll_read(cx, buf))
         .await
         .map_err(HttpsError::Net)?;
-    if read == 0 && input.is_empty() {
-        return Ok(0);
-    }
     input.extend_from_slice(buf.get(..read).unwrap_or_default());
     if input.len() > RESPONSE_BYTES_MAX {
         return Err(HttpsError::Protocol("the response is too long"));
     }
     Ok(read)
+}
+
+async fn write_requests<S: ByteStream>(
+    stream: &mut S,
+    host: &str,
+    requests: &[Request<'_>],
+) -> Result<(), HttpsError> {
+    for request in requests {
+        write_all(stream, &head_bytes(host, request)?).await?;
+    }
+    Ok(())
+}
+
+async fn exchange<S: ByteStream>(
+    stream: &mut S,
+    host: &str,
+    requests: &[Request<'_>],
+    responses: &mut Vec<Response>,
+) -> Result<bool, HttpsError> {
+    let written = write_requests(stream, host, requests).await;
+    let mut input = Vec::new();
+    for request in requests {
+        let (response, keep_alive) = read_response(stream, request.method, &mut input).await?;
+        responses.push(response);
+        if !keep_alive {
+            return Ok(false);
+        }
+    }
+    written.map(|()| input.is_empty())
+}
+
+pub(crate) async fn send_over<S, O, F>(
+    kept: &mut Option<S>,
+    open: O,
+    net: &Arc<dyn Net>,
+    host: &str,
+    requests: &[Request<'_>],
+) -> (Vec<Response>, Option<HttpsError>)
+where
+    S: ByteStream,
+    O: Fn() -> F,
+    F: Future<Output = Result<S, HttpsError>>,
+{
+    let timeout_ms = requests.iter().map(|request| request.timeout_ms).max();
+    let deadline = net.now_ms() + timeout_ms.unwrap_or(0);
+    let mut responses = Vec::new();
+    let mut replaced = false;
+    // Bound: each turn answers at least one request, except one that replaces a lost connection.
+    while let Some(waiting) = requests.get(responses.len()..)
+        && !waiting.is_empty()
+    {
+        let mut stream = match kept.take() {
+            Some(stream) => stream,
+            None => match within(net, net.now_ms() + CONNECT_MS_MAX, open()).await {
+                Ok(stream) => stream,
+                Err(error) => return (responses, Some(error)),
+            },
+        };
+        let before = responses.len();
+        let exchanged = exchange(&mut stream, host, waiting, &mut responses);
+        match within(net, deadline, exchanged).await {
+            Ok(true) => *kept = Some(stream),
+            Ok(false) => {}
+            Err(HttpsError::Net(_) | HttpsError::Tls(_))
+                if (!replaced || responses.len() > before)
+                    && !sim_canary!("closed-gateway-connection-fails-the-packets") =>
+            {
+                replaced |= responses.len() == before;
+            }
+            Err(error) => return (responses, Some(error)),
+        }
+    }
+    (responses, None)
 }
 
 impl Conn {
@@ -213,40 +288,32 @@ impl Conn {
         }
     }
 
+    pub(crate) async fn send_all(
+        &mut self,
+        net: &Arc<dyn Net>,
+        tls: &Arc<TlsConfig>,
+        requests: &[Request<'_>],
+    ) -> (Vec<Response>, Option<HttpsError>) {
+        let host = self.host.as_str();
+        send_over(
+            &mut self.stream,
+            || open(net, tls, host),
+            net,
+            host,
+            requests,
+        )
+        .await
+    }
+
     pub(crate) async fn send(
         &mut self,
         net: &Arc<dyn Net>,
         tls: &Arc<TlsConfig>,
         request: Request<'_>,
     ) -> Result<Response, HttpsError> {
-        let deadline = net.now_ms() + request.timeout_ms;
-        let host = self.host.clone();
-        let bytes = head_bytes(&host, &request)?;
-        let method = request.method;
-        let mut last = HttpsError::Timeout;
-        // Bound: a kept connection that fails is replaced once, so at most two turns.
-        for _ in 0..2 {
-            let reused = self.stream.is_some();
-            let mut stream = match self.stream.take() {
-                Some(stream) => stream,
-                None => within(net, net.now_ms() + CONNECT_MS_MAX, open(net, tls, &host)).await?,
-            };
-            let exchanged = within(net, deadline, async {
-                write_all(&mut stream, &bytes).await?;
-                read_response(&mut stream, method).await
-            })
-            .await;
-            match exchanged {
-                Ok((response, keep_alive)) => {
-                    if keep_alive {
-                        self.stream = Some(stream);
-                    }
-                    return Ok(response);
-                }
-                Err(error @ (HttpsError::Net(_) | HttpsError::Tls(_))) if reused => last = error,
-                Err(error) => return Err(error),
-            }
-        }
-        Err(last)
+        let (mut responses, error) = self.send_all(net, tls, &[request]).await;
+        responses
+            .pop()
+            .ok_or_else(|| error.unwrap_or(HttpsError::Timeout))
     }
 }

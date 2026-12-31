@@ -21,12 +21,12 @@ pub const PROVIDER_MS_MAX: u64 = 20_000;
 pub const PACKET_MS_MAX: u64 = 20_000;
 pub const CLAIM_GRACE_MS: u64 = 10_000;
 pub const CLIENT_WAIT_MS: u64 = 30_000;
-pub const REST_MS_MAX: u64 = 60_000;
+pub const REST_MS_MAX: u64 = 50_000;
 pub const LANES_PER_ENTRY: usize = CLAIMS_MAX + 1;
 pub const JOBS_MAX: usize = 256;
 pub const STORED_BYTES_MAX: usize = 64 * 1024;
 pub const FAILED_EXITS_MAX: usize = 8;
-pub const REFRESH_S: u64 = 60;
+pub const REFRESH_S: u64 = 300;
 pub const REFRESH_RETRY_MS: u64 = 15_000;
 pub const CLOSE_MS_MAX: u64 = 3_000;
 

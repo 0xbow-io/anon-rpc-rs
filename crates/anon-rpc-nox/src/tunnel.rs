@@ -9,7 +9,7 @@ use ecc_field::dit;
 
 mod receive;
 
-pub const SURBS_MIN: u32 = 2;
+pub const SURBS_MIN: u32 = 8;
 pub const SURBS_MAX: u32 = 16;
 pub const HOLD_MS: u32 = 15_000;
 pub const GRACE_MS: u64 = 10_000;
@@ -463,7 +463,7 @@ impl Tunnel {
             Some(Fin::NeedSurbs) => {
                 self.need_more = true;
                 self.starved = self.delivered == before && data.is_empty();
-                self.surbs_next = (self.surbs_next * 2).min(SURBS_MAX);
+                self.surbs_next = SURBS_MAX;
             }
             Some(Fin::Expired) => {
                 self.need_more = true;

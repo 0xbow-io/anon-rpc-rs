@@ -1,8 +1,9 @@
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anon_rpc_nox::client::{Answer, Client, Handle, Purpose};
+use anon_rpc_nox::client::{Answer, Client, Handle, Purpose, Request};
 use anon_rpc_nox::directory::{Directory, USABLE_S};
 use anon_rpc_nox::kind::{Error, Kind};
 use anon_rpc_nox::rng::{Drbg, SEED_LEN};
@@ -35,8 +36,15 @@ pub(crate) struct Parts {
 
 struct Booted {
     result: Result<Directory, Error>,
-    from_cache: bool,
+    source: Source,
     failed_exits: Vec<[u8; 20]>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Fetched,
+    Release,
+    Stored,
 }
 
 enum Boot {
@@ -80,9 +88,15 @@ struct Waiting {
 struct Job<C> {
     isolation: u64,
     claim: bool,
-    token: u64,
+    tokens: Vec<u64>,
     host: String,
-    future: BoxFuture<(Option<C>, Delivered)>,
+    future: BoxFuture<(Option<C>, Vec<Delivered>)>,
+}
+
+struct Lane<C> {
+    isolation: u64,
+    host: String,
+    conn: C,
 }
 
 pub(crate) struct Driver<T: Transport> {
@@ -94,9 +108,11 @@ pub(crate) struct Driver<T: Transport> {
     transport: T,
     boot: Boot,
     fetch: Option<BoxFuture<Booted>>,
+    early: Option<oneshot::Receiver<Directory>>,
     directory: Option<Directory>,
     generation: u64,
     retry_at_ms: u64,
+    recovered: bool,
     refresh_failed: Option<Failure>,
     boot_waiters: Vec<oneshot::Sender<Result<(), Failure>>>,
     subscribers: Vec<mpsc::Sender<Event>>,
@@ -104,7 +120,7 @@ pub(crate) struct Driver<T: Transport> {
     slots: Vec<Slot>,
     waiting: Vec<Waiting>,
     jobs: Vec<Job<T::Conn>>,
-    pool: Vec<(String, T::Conn)>,
+    pool: Vec<Lane<T::Conn>>,
     failed_exits: Vec<[u8; 20]>,
     next_stream: u64,
     timer: Option<(u64, BoxFuture<Result<(), NetError>>)>,
@@ -138,9 +154,11 @@ impl<T: Transport> Driver<T> {
             transport,
             boot: Boot::Idle,
             fetch: None,
+            early: None,
             directory: None,
             generation: 0,
             retry_at_ms: 0,
+            recovered: false,
             refresh_failed: None,
             boot_waiters: Vec::new(),
             subscribers: Vec::new(),
@@ -331,6 +349,8 @@ impl<T: Transport> Driver<T> {
         self.failed_exits.clear();
         self.boot = Boot::Idle;
         self.fetch = None;
+        self.early = None;
+        self.recovered = true;
         self.directory = None;
         self.refresh_failed = None;
         self.retry_at_ms = 0;
@@ -352,23 +372,22 @@ impl<T: Transport> Driver<T> {
         self.emit(&Event::Progress(String::from(
             "fetching the Nox demo network directory",
         )));
-        let fetching = self.transport.directory();
         let storage = self.storage.clone();
-        let cache = self.directory.is_none();
+        let first = self.directory.is_none() && !self.recovered;
+        let cache = first && !sim_canary!("restart-waits-for-the-directory");
+        let (sender, early) = oneshot::channel();
+        let sender = first.then_some(sender);
+        self.early = first.then_some(early);
+        let fetching = self.transport.directory(sender);
         self.fetch = Some(Box::pin(async move {
             let kept = storage.kept().await;
-            let (result, from_cache) = match fetching.await {
-                Err(error) if cache && error.kind == Kind::DirectoryUnavailable => {
-                    match kept.directory {
-                        Some(cached) => (Ok(cached), true),
-                        None => (Err(error), false),
-                    }
-                }
-                result => (result, false),
+            let (result, source) = match kept.directory {
+                Some(verified) if cache => (Ok(verified), Source::Stored),
+                _ => (fetching.await, Source::Fetched),
             };
             Booted {
                 result,
-                from_cache,
+                source,
                 failed_exits: kept.failed_exits,
             }
         }));
@@ -423,33 +442,57 @@ impl<T: Transport> Driver<T> {
             return false;
         };
         let Poll::Ready(booted) = future.as_mut().poll(cx) else {
-            return false;
+            return self.poll_early(cx);
         };
         self.fetch = None;
+        self.early = None;
         for exit in booted.failed_exits {
             if !self.failed_exits.contains(&exit) && self.failed_exits.len() < FAILED_EXITS_MAX {
                 self.failed_exits.push(exit);
             }
         }
-        self.booted(booted.result, booted.from_cache);
+        self.booted(booted.result, booted.source);
         true
     }
 
-    fn booted(&mut self, result: Result<Directory, Error>, from_cache: bool) {
+    fn poll_early(&mut self, cx: &mut Context<'_>) -> bool {
+        let Some(early) = &mut self.early else {
+            return false;
+        };
+        let Poll::Ready(directory) = Pin::new(early).poll(cx) else {
+            return false;
+        };
+        self.early = None;
+        let Ok(directory) = directory else {
+            return false;
+        };
+        if matches!(self.boot, Boot::Fetching) && !sim_canary!("first-start-waits-for-the-seed") {
+            self.booted(Ok(directory), Source::Release);
+        }
+        true
+    }
+
+    fn booted(&mut self, result: Result<Directory, Error>, source: Source) {
         let refreshing = matches!(self.boot, Boot::Ready);
         match result {
             Ok(directory) => {
-                if !from_cache {
+                if source == Source::Fetched {
                     self.storage.save_directory(&directory);
                 }
                 let eligible = directory.nodes.iter().filter(|node| node.eligible).count();
                 self.emit(&Event::Directory {
                     block: directory.block,
                     eligible,
-                    from_cache,
+                    from_cache: source == Source::Stored,
                 });
+                let same = self
+                    .directory
+                    .as_ref()
+                    .is_some_and(|before| before.routes_as(&directory));
                 self.directory = Some(directory);
-                self.generation += 1;
+                if !same {
+                    self.generation += 1;
+                }
                 self.retry_at_ms = 0;
                 self.refresh_failed = None;
                 if !refreshing {
@@ -458,6 +501,9 @@ impl<T: Transport> Driver<T> {
                 self.boot = Boot::Ready;
                 for waiter in self.boot_waiters.drain(..) {
                     let _ = waiter.send(Ok(()));
+                }
+                if source == Source::Stored && !sim_canary!("stored-directory-never-refreshes") {
+                    self.freshen(true);
                 }
             }
             Err(error) => {
@@ -565,6 +611,7 @@ impl<T: Transport> Driver<T> {
         }
         self.send_requests(at, self.net.now_ms());
         self.peers.swap_remove(at);
+        self.pool.retain(|lane| lane.isolation != isolation);
     }
 
     fn is_resting(&self, isolation: u64) -> bool {
@@ -748,14 +795,11 @@ impl<T: Transport> Driver<T> {
             let job = self.jobs.swap_remove(at);
             busy = true;
             if let Some(conn) = conn {
-                let kept = self
-                    .pool
-                    .iter()
-                    .filter(|(host, _)| *host == job.host)
-                    .count();
-                if kept < LANES_PER_ENTRY {
-                    self.pool.push((job.host.clone(), conn));
-                }
+                self.keep_lane(Lane {
+                    isolation: job.isolation,
+                    host: job.host,
+                    conn,
+                });
             }
             let now = self.net.now_ms();
             if let Some(peer) = self
@@ -763,7 +807,9 @@ impl<T: Transport> Driver<T> {
                 .iter_mut()
                 .find(|peer| peer.isolation == job.isolation)
             {
-                peer.client.on_answer(job.token, &answer(&delivered), now);
+                for (token, delivered) in job.tokens.iter().zip(&delivered) {
+                    peer.client.on_answer(*token, &answer(delivered), now);
+                }
             }
         }
         if busy {
@@ -799,6 +845,7 @@ impl<T: Transport> Driver<T> {
     }
 
     fn send_requests(&mut self, at: usize, now: u64) -> bool {
+        let mut packets: Vec<Request> = Vec::new();
         let mut busy = false;
         // Bound: the client's packet queue and claim slots are bounded.
         while let Some(request) = self
@@ -807,37 +854,90 @@ impl<T: Transport> Driver<T> {
             .and_then(|peer| peer.client.poll_request(now))
         {
             busy = true;
-            let isolation = self.peers.get(at).map_or(0, |peer| peer.isolation);
-            if self.jobs.len() >= JOBS_MAX {
-                if let Some(peer) = self.peers.get_mut(at) {
-                    peer.client
-                        .on_answer(request.token, &Answer::Unreachable, now);
+            if matches!(request.purpose, Purpose::Claim) {
+                if self.closing_until.is_none() {
+                    self.start(at, vec![request], now);
                 }
                 continue;
             }
-            let conn = self
-                .pool
-                .iter()
-                .position(|(host, _)| *host == request.host)
-                .map(|found| self.pool.swap_remove(found).1);
-            let claim = matches!(request.purpose, Purpose::Claim);
-            if claim && self.closing_until.is_some() {
-                if let Some((host, conn)) = conn.map(|conn| (request.host.clone(), conn)) {
-                    self.pool.push((host, conn));
-                }
-                continue;
+            let moved = packets
+                .first()
+                .is_some_and(|first| first.host != request.host);
+            if moved {
+                self.send_packets(at, std::mem::take(&mut packets), now);
             }
-            let (token, host) = (request.token, request.host.clone());
-            let future = self.transport.send(request, conn);
-            self.jobs.push(Job {
-                isolation,
-                claim,
-                token,
-                host,
-                future,
-            });
+            packets.push(request);
         }
+        self.send_packets(at, packets, now);
         busy
+    }
+
+    fn send_packets(&mut self, at: usize, mut packets: Vec<Request>, now: u64) {
+        let Some(host) = packets.first().map(|first| first.host.clone()) else {
+            return;
+        };
+        let isolation = self.peers.get(at).map_or(0, |peer| peer.isolation);
+        let lanes = self
+            .pool
+            .iter()
+            .filter(|lane| lane.isolation == isolation && lane.host == host)
+            .count();
+        let share = if sim_canary!("each-packet-dials-the-gateway") {
+            1
+        } else {
+            packets.len().div_ceil(lanes.max(1))
+        };
+        // Bound: each turn takes at least one of the queue's bounded packets.
+        while !packets.is_empty() {
+            let rest = packets.split_off(share.min(packets.len()));
+            self.start(at, std::mem::replace(&mut packets, rest), now);
+        }
+    }
+
+    fn start(&mut self, at: usize, requests: Vec<Request>, now: u64) {
+        let Some(peer) = self.peers.get_mut(at) else {
+            return;
+        };
+        let Some(first) = requests.first() else {
+            return;
+        };
+        let (isolation, host) = (peer.isolation, first.host.clone());
+        let claim = matches!(first.purpose, Purpose::Claim);
+        let tokens: Vec<u64> = requests.iter().map(|request| request.token).collect();
+        if self.jobs.len() >= JOBS_MAX {
+            for token in tokens {
+                peer.client.on_answer(token, &Answer::Unreachable, now);
+            }
+            return;
+        }
+        let conn = self
+            .pool
+            .iter()
+            .position(|lane| lane.isolation == isolation && lane.host == host)
+            .map(|found| self.pool.swap_remove(found).conn);
+        let future = self.transport.send(requests, conn);
+        self.jobs.push(Job {
+            isolation,
+            claim,
+            tokens,
+            host,
+            future,
+        });
+    }
+
+    fn keep_lane(&mut self, lane: Lane<T::Conn>) {
+        let live = self
+            .peers
+            .iter()
+            .any(|peer| peer.isolation == lane.isolation);
+        let kept = self
+            .pool
+            .iter()
+            .filter(|kept| kept.isolation == lane.isolation && kept.host == lane.host)
+            .count();
+        if live && kept < LANES_PER_ENTRY {
+            self.pool.push(lane);
+        }
     }
 
     fn failure_unreported(&mut self, now: u64) -> bool {
@@ -861,7 +961,7 @@ impl<T: Transport> Driver<T> {
         let mut at = 0;
         // Bound: each turn serves or drops one of at most `STREAMS_MAX` streams.
         while let Some(slot) = self.slots.get_mut(at) {
-            let gone = std::pin::Pin::new(&mut slot.alive).poll(cx).is_ready();
+            let gone = Pin::new(&mut slot.alive).poll(cx).is_ready();
             let rested = rest_ends_ms(slot).is_some_and(|end| end <= now);
             if gone || rested {
                 self.end_slot(at);
@@ -899,6 +999,7 @@ fn serve(slot: &mut Slot, client: &mut Client, now: u64, cx: &mut Context<'_>) -
     if !flush_held(slot, cx) {
         return false;
     }
+    client.set_resting(slot.handle, slot.rested_ms, now);
     let Some(tunnel) = client.tunnel_mut(slot.handle, now) else {
         slot.held = Some(Chunk::End(Some(Kind::StreamTimeout)));
         slot.ended = true;

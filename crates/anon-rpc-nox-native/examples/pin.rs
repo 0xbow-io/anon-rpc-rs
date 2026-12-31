@@ -89,7 +89,7 @@ fn main() {
         members: &[],
         ..PINNED
     };
-    let directory =
-        block_on(fetch::fetch(&net, &tls, &unpinned)).expect("both providers agree with the seed");
+    let directory = block_on(fetch::fetch(&net, &tls, &unpinned, None))
+        .expect("both providers agree with the seed");
     print!("{}", source(&directory));
 }

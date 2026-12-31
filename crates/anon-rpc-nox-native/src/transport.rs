@@ -5,6 +5,7 @@ use anon_rpc_nox::client::{Purpose, Request as Outgoing};
 use anon_rpc_nox::directory::Directory;
 use anon_rpc_nox::kind::Error;
 use anon_rpc_nox::pinned::PINNED;
+use channel::oneshot;
 use poll_loop::{BoxFuture, Net};
 use tls_stream::TlsConfig;
 
@@ -29,13 +30,16 @@ pub enum Delivered {
 pub trait Transport: Send + 'static {
     type Conn: Send + 'static;
 
-    fn directory(&mut self) -> BoxFuture<Result<Directory, Error>>;
+    fn directory(
+        &mut self,
+        early: Option<oneshot::Sender<Directory>>,
+    ) -> BoxFuture<Result<Directory, Error>>;
 
     fn send(
         &mut self,
-        request: Outgoing,
+        requests: Vec<Outgoing>,
         conn: Option<Self::Conn>,
-    ) -> BoxFuture<(Option<Self::Conn>, Delivered)>;
+    ) -> BoxFuture<(Option<Self::Conn>, Vec<Delivered>)>;
 }
 
 pub struct HttpsTransport {
@@ -49,20 +53,14 @@ impl HttpsTransport {
     }
 }
 
-fn delivered(
-    purpose: Purpose,
-    status: u16,
-    content_type: Option<&str>,
-    body: Vec<u8>,
-) -> Delivered {
-    match (purpose, status) {
+fn delivered(purpose: Purpose, response: Response) -> Delivered {
+    let batch = response
+        .content_type
+        .is_some_and(|kind| kind.starts_with(BATCH_CONTENT_TYPE));
+    match (purpose, response.status) {
         (Purpose::Packet, 200..=299) => Delivered::Accepted,
         (Purpose::Claim, 204) => Delivered::Empty,
-        (Purpose::Claim, 200)
-            if content_type.is_some_and(|kind| kind.starts_with(BATCH_CONTENT_TYPE)) =>
-        {
-            Delivered::Batch(body)
-        }
+        (Purpose::Claim, 200) if batch => Delivered::Batch(response.body),
         (_, 500..=599) => Delivered::Unreachable,
         _ => Delivered::Refused,
     }
@@ -71,45 +69,52 @@ fn delivered(
 impl Transport for HttpsTransport {
     type Conn = Conn;
 
-    fn directory(&mut self) -> BoxFuture<Result<Directory, Error>> {
+    fn directory(
+        &mut self,
+        early: Option<oneshot::Sender<Directory>>,
+    ) -> BoxFuture<Result<Directory, Error>> {
         let (net, tls) = (Arc::clone(&self.net), Arc::clone(&self.tls));
-        Box::pin(async move { fetch::fetch(&net, &tls, &PINNED).await })
+        Box::pin(async move { Box::pin(fetch::fetch(&net, &tls, &PINNED, early)).await })
     }
 
     fn send(
         &mut self,
-        outgoing: Outgoing,
+        outgoing: Vec<Outgoing>,
         conn: Option<Conn>,
-    ) -> BoxFuture<(Option<Conn>, Delivered)> {
+    ) -> BoxFuture<(Option<Conn>, Vec<Delivered>)> {
         let (net, tls) = (Arc::clone(&self.net), Arc::clone(&self.tls));
         Box::pin(async move {
-            let mut conn = conn.unwrap_or_else(|| Conn::new(&outgoing.host));
-            let (path, content_type, timeout_ms) = match outgoing.purpose {
-                Purpose::Packet => (PACKETS_PATH, OCTETS, PACKET_MS_MAX),
-                Purpose::Claim => (
-                    CLAIM_PATH,
-                    JSON,
-                    u64::from(outgoing.wait_ms) + CLAIM_GRACE_MS,
-                ),
+            let Some(host) = outgoing.first().map(|first| first.host.as_str()) else {
+                return (conn, Vec::new());
             };
-            let request = Request {
-                method: Method::Post,
-                path,
-                content_type: Some(content_type),
-                body: &outgoing.body,
-                timeout_ms,
-            };
-            match conn.send(&net, &tls, request).await {
-                Ok(Response {
-                    status,
-                    content_type,
-                    body,
-                }) => {
-                    let answer = delivered(outgoing.purpose, status, content_type.as_deref(), body);
-                    (Some(conn), answer)
-                }
-                Err(_) => (None, Delivered::Unreachable),
-            }
+            let mut conn = conn.unwrap_or_else(|| Conn::new(host));
+            let requests: Vec<Request<'_>> = outgoing.iter().map(request).collect();
+            let (responses, error) = conn.send_all(&net, &tls, &requests).await;
+            let mut answers: Vec<Delivered> = responses
+                .into_iter()
+                .zip(&outgoing)
+                .map(|(response, outgoing)| delivered(outgoing.purpose, response))
+                .collect();
+            answers.resize(outgoing.len(), Delivered::Unreachable);
+            (error.is_none().then_some(conn), answers)
         })
+    }
+}
+
+fn request(outgoing: &Outgoing) -> Request<'_> {
+    let (path, content_type, timeout_ms) = match outgoing.purpose {
+        Purpose::Packet => (PACKETS_PATH, OCTETS, PACKET_MS_MAX),
+        Purpose::Claim => (
+            CLAIM_PATH,
+            JSON,
+            u64::from(outgoing.wait_ms) + CLAIM_GRACE_MS,
+        ),
+    };
+    Request {
+        method: Method::Post,
+        path,
+        content_type: Some(content_type),
+        body: &outgoing.body,
+        timeout_ms,
     }
 }

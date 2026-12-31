@@ -4,6 +4,7 @@
 )]
 
 use std::future::{Future, poll_fn};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
@@ -16,7 +17,7 @@ use anon_rpc_nox::kind::{Error, Kind};
 use anon_rpc_nox::rng::Drbg;
 use anon_rpc_nox::sim::DRIVER_CANARIES;
 use anon_rpc_nox::topology::LAYER_EXIT;
-use anon_rpc_nox_native::sim::{CANARIES, arm, polls};
+use anon_rpc_nox_native::sim::{CANARIES, PlainGateway, arm, polls};
 use anon_rpc_nox_native::{
     Config, Delivered, Dirs, Failure, Nox, REFRESH_RETRY_MS, REFRESH_S, REST_MS_MAX, Transport,
 };
@@ -25,7 +26,7 @@ use anon_rpc_nox_sim::members::{member, members, rekey};
 use anon_rpc_nox_sim::server::{client_hello, frame, frame_reply, hello_reply};
 use anon_rpc_nox_sim::world::{Faults, Reply, World as Mixnet};
 use channel::{mpsc, oneshot};
-use poll_loop::sim::World;
+use poll_loop::sim::{SimListener, World};
 use poll_loop::{BoxFuture, ByteStream, Net};
 
 const SEEDS: u64 = 6;
@@ -45,6 +46,22 @@ const USABLE_MS: u64 = 3_600_000;
 const AWAY_MS: u64 = 4 * 3_600_000;
 const NEW_MEMBER_INDEX: usize = 100;
 const KICKS_MAX: u32 = 4;
+const STEADY_CALLS: u32 = 16;
+const CALL_GAP_MS: u64 = 20;
+const GATEWAY: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 9, 0, 1)), 443);
+const POSTS: u64 = 40;
+const POSTS_TOGETHER_MAX: u64 = 9;
+const POST_BYTES: u64 = 40_000;
+const POST_MS_MAX: u64 = 20_000;
+const ANSWERS_PER_CONNECTION_MAX: u64 = 5;
+const REGISTRY_MS: u64 = 100;
+const CROWD_MS_MAX: u64 = 1_200;
+const BURST_TUNNELS: usize = 8;
+const BURST_DIALS_MAX: usize = 3;
+const SLOW_TUNNELS: u32 = 10;
+const HALF_FRAME: usize = 10;
+const PROMPT_MS: u64 = 5_000;
+const CLAIMS_STEADY_MAX: usize = 2;
 
 struct Shared {
     mixnet: Mixnet,
@@ -52,6 +69,8 @@ struct Shared {
     next: u64,
     stop: bool,
     fetches: u64,
+    registry_confirms: bool,
+    dials: usize,
     fetch_delay_ms: u64,
     directory_down: bool,
     rng: Drbg,
@@ -67,7 +86,10 @@ struct Sim {
 impl Transport for Sim {
     type Conn = ();
 
-    fn directory(&mut self) -> BoxFuture<Result<Directory, Error>> {
+    fn directory(
+        &mut self,
+        early: Option<oneshot::Sender<Directory>>,
+    ) -> BoxFuture<Result<Directory, Error>> {
         let (net, shared) = (Arc::clone(&self.net), Arc::clone(&self.shared));
         Box::pin(async move {
             let delay_ms = {
@@ -76,6 +98,16 @@ impl Transport for Sim {
                 shared.fetch_delay_ms
             };
             if delay_ms > 0 {
+                let checked = shared.lock().expect("the model").registry_confirms;
+                if let Some(early) = early
+                    && checked
+                {
+                    let members = shared.lock().expect("the model").mixnet.members.clone();
+                    let _ = net.sleep_until_ms(net.now_ms() + REGISTRY_MS).await;
+                    let now_s = net.unix_time_s().saturating_sub(VERIFY_LAG_S);
+                    let release = fetch_at(&members, DirectoryCase::Honest, now_s)?;
+                    drop(early.send(release));
+                }
                 let _ = net.sleep_until_ms(net.now_ms() + delay_ms).await;
             }
             let shared = shared.lock().expect("the model");
@@ -90,7 +122,30 @@ impl Transport for Sim {
         })
     }
 
-    fn send(&mut self, request: Request, _conn: Option<()>) -> BoxFuture<(Option<()>, Delivered)> {
+    fn send(
+        &mut self,
+        requests: Vec<Request>,
+        conn: Option<()>,
+    ) -> BoxFuture<(Option<()>, Vec<Delivered>)> {
+        if conn.is_none() {
+            self.shared.lock().expect("the model").dials += 1;
+        }
+        let posted: Vec<_> = requests
+            .into_iter()
+            .map(|request| self.post(request))
+            .collect();
+        Box::pin(async move {
+            let mut answers = Vec::new();
+            for answer in posted {
+                answers.push(answer.await);
+            }
+            (Some(()), answers)
+        })
+    }
+}
+
+impl Sim {
+    fn post(&mut self, request: Request) -> BoxFuture<Delivered> {
         let (reply, answer) = oneshot::channel();
         let now = self.net.now_ms();
         {
@@ -113,14 +168,13 @@ impl Transport for Sim {
             let _ = shared.kick.try_send(&mut Some(()));
         }
         Box::pin(async move {
-            let delivered = match answer.await {
+            match answer.await {
                 Ok(Reply::Accepted) => Delivered::Accepted,
                 Ok(Reply::Batch(body)) => Delivered::Batch(body),
                 Ok(Reply::Empty) => Delivered::Empty,
                 Ok(Reply::Refused) => Delivered::Refused,
                 Ok(Reply::Unreachable) | Err(_) => Delivered::Unreachable,
-            };
-            (None, delivered)
+            }
         })
     }
 }
@@ -247,6 +301,7 @@ struct Case {
     exits: Vec<[u8; 20]>,
     entries: Vec<usize>,
     start: Box<dyn Fn(Config) -> Nox + Send + Sync>,
+    gateway: Option<SimListener>,
 }
 
 impl Case {
@@ -429,6 +484,221 @@ async fn rests_kept_streams(case: Case) -> Result<(), String> {
     )?;
     drop((kept, other));
     Ok(())
+}
+
+async fn steady_calls(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let mut kept = exchange(&case, &nox, b"steady").await?;
+    for call in 0..STEADY_CALLS {
+        check(kept.rest(), "a quiet stream cannot rest")?;
+        case.sleep(CALL_GAP_MS).await;
+        within(&case.net, EXCHANGE_MS, frames(&mut *kept, b"call", 1))
+            .await
+            .unwrap_or(Err("a call stalls".to_owned()))?;
+        let claims = case.with(|shared| shared.waiters.len());
+        if claims > CLAIMS_STEADY_MAX {
+            return Err(format!("{claims} claims wait after call {call}"));
+        }
+    }
+    Ok(())
+}
+
+async fn answer_posts(mut stream: Box<dyn ByteStream>, answers: u64, polite: bool) {
+    let mut held = Vec::new();
+    let mut buf = vec![0_u8; 16 * 1024];
+    for at in 1..=answers {
+        // Bound: each turn reads at least one byte, and a request is at most its head and `POST_BYTES`.
+        let body = loop {
+            let split = held.windows(4).position(|end| end == b"\r\n\r\n");
+            let text = String::from_utf8_lossy(&held[..split.unwrap_or(0)]).into_owned();
+            let length = text
+                .lines()
+                .find_map(|line| line.strip_prefix("Content-Length: "))
+                .and_then(|length| length.parse::<usize>().ok());
+            if let (Some(split), Some(length)) = (split, length)
+                && held.len() >= split + 4 + length
+            {
+                break held
+                    .drain(..split + 4 + length)
+                    .skip(split + 4)
+                    .collect::<Vec<_>>();
+            }
+            match poll_fn(|cx| stream.poll_read(cx, &mut buf)).await {
+                Ok(read) if read > 0 => held.extend_from_slice(&buf[..read]),
+                _ => return,
+            }
+        };
+        let last = if at == answers && polite {
+            "close"
+        } else {
+            "keep-alive"
+        };
+        let answer =
+            format!("HTTP/1.1 202 Accepted\r\nConnection: {last}\r\nContent-Length: 8\r\n\r\n");
+        let reply = [answer.as_bytes(), &body[..8]].concat();
+        if write_all(&mut *stream, &reply).await.is_err() {
+            return;
+        }
+    }
+    let _ = poll_fn(|cx| stream.poll_close(cx)).await;
+}
+
+async fn gateway_closes(mut case: Case) -> Result<(), String> {
+    let listener = case.gateway.take().ok_or("no listener")?;
+    let mut rng = Drbg::new(&[case.net.now_ms().to_le_bytes()[0] ^ 3; 64]);
+    let server = Arc::clone(&case.net);
+    let accepting = async move {
+        // Bound: the run ends with the scenario, which drops this task.
+        while let Ok(stream) = poll_fn(|cx| listener.poll_accept(cx)).await {
+            let answers = 1 + rng.below(ANSWERS_PER_CONNECTION_MAX);
+            let polite = rng.below(2) == 0;
+            let _ = server.spawn(Box::pin(answer_posts(stream, answers, polite)));
+        }
+    };
+    case.net
+        .spawn(Box::pin(accepting))
+        .map_err(|error| format!("{error}"))?;
+    let mut gateway = PlainGateway::new(Arc::clone(&case.net), GATEWAY);
+    let mut next = 0;
+    while next < POSTS {
+        let together = 1 + next % POSTS_TOGETHER_MAX;
+        let bodies: Vec<Vec<u8>> = (next..next + together)
+            .map(|id| {
+                let mut body = vec![0; usize::try_from(POST_BYTES).unwrap_or(0)];
+                body[..8].copy_from_slice(&id.to_be_bytes());
+                body
+            })
+            .collect();
+        let answers = gateway.post(&bodies, POST_MS_MAX).await;
+        let ids: Vec<Vec<u8>> = bodies.iter().map(|body| body[..8].to_vec()).collect();
+        if answers != ids {
+            return Err(format!(
+                "{} of {together} packets got an answer",
+                answers.len()
+            ));
+        }
+        next += together;
+        case.sleep(CALL_GAP_MS).await;
+    }
+    Ok(())
+}
+
+async fn crowded_claims(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let mut open = Vec::new();
+    for at in 0..TUNNELS_MAX {
+        open.push(exchange(&case, &nox, &at.to_be_bytes()).await?);
+    }
+    let started = case.net.now_ms();
+    for stream in &mut open {
+        write_all(&mut **stream, &frame(1_000, b"crowd")).await?;
+    }
+    for stream in &mut open {
+        let reply = frame_reply(&frame(1_000, b"crowd"));
+        within(&case.net, EXCHANGE_MS, read_exact(&mut **stream, &reply))
+            .await
+            .unwrap_or(Err("a call never got its answer".to_owned()))?;
+    }
+    let took = case.net.now_ms() - started;
+    if took > CROWD_MS_MAX {
+        return Err(format!("{TUNNELS_MAX} calls at once took {took} ms"));
+    }
+    Ok(())
+}
+
+async fn bursts_share_lanes(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let _kept = exchange(&case, &nox, b"before").await?;
+    let before = case.with(|shared| shared.dials);
+    let opens: Vec<_> = (0..BURST_TUNNELS)
+        .map(|_| spawned(&case.net, nox.connect(TARGET, 443)))
+        .collect();
+    let mut open = Vec::new();
+    for connect in opens {
+        let opened = connect.await.map_err(|_| "an open was dropped")?;
+        open.push(opened.map_err(|failure| format!("{failure}"))?);
+    }
+    for (at, stream) in open.iter_mut().enumerate() {
+        write_all(stream, &client_hello(TARGET, &[at.to_le_bytes()[0]])).await?;
+    }
+    case.sleep(EXCHANGE_MS / 10).await;
+    let dials = case.with(|shared| shared.dials) - before;
+    if dials > BURST_DIALS_MAX {
+        return Err(format!(
+            "{BURST_TUNNELS} tunnels dialed {dials} connections"
+        ));
+    }
+    Ok(())
+}
+
+async fn prompt_beside_slow_calls(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let mut quick = exchange(&case, &nox, b"quick").await?;
+    let mut slow = Vec::new();
+    for at in 0..SLOW_TUNNELS {
+        slow.push(exchange(&case, &nox, &at.to_be_bytes()).await?);
+    }
+    for stream in &mut slow {
+        write_all(&mut **stream, &frame(1_000, b"half")[..HALF_FRAME]).await?;
+        case.sleep(CALL_GAP_MS).await;
+    }
+    let started = case.net.now_ms();
+    within(&case.net, EXCHANGE_MS, frames(&mut *quick, b"quick", 1))
+        .await
+        .unwrap_or(Err("the quick call stalls".to_owned()))?;
+    let took = case.net.now_ms() - started;
+    if took > PROMPT_MS {
+        return Err(format!(
+            "a call took {took} ms beside {SLOW_TUNNELS} slow ones"
+        ));
+    }
+    Ok(())
+}
+
+async fn starts_from_release(case: Case) -> Result<(), String> {
+    case.with(|shared| {
+        shared.fetch_delay_ms = SLOW_FETCH_MS;
+        shared.registry_confirms = true;
+    });
+    let nox = (case.start)(Config::default());
+    match within(
+        &case.net,
+        SLOW_FETCH_MS / 2,
+        exchange(&case, &nox, b"first"),
+    )
+    .await
+    {
+        Some(stream) => drop(stream?),
+        None => return Err("the first start waits for the seed list".to_owned()),
+    }
+    case.with(|shared| shared.directory_down = true);
+    case.sleep(SLOW_FETCH_MS).await;
+    exchange(&case, &nox, b"after a failed seed")
+        .await
+        .map(drop)?;
+    check(case.fetches() >= 1, "the seed list was never fetched")
+}
+
+async fn restarts_from_stored(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    exchange(&case, &nox, b"first run").await.map(drop)?;
+    nox.close().await;
+    case.sleep((REFRESH_S + 60) * 1_000).await;
+    let fetches = case.with(|shared| {
+        shared.fetch_delay_ms = SLOW_FETCH_MS;
+        shared.fetches
+    });
+    let nox = (case.start)(Config::default());
+    match within(&case.net, SLOW_FETCH_MS / 2, nox.connect(TARGET, 443)).await {
+        Some(Ok(stream)) => drop(stream),
+        Some(Err(failure)) => return Err(format!("the restart failed: {failure}")),
+        None => return Err("the restart waits for the directory".to_owned()),
+    }
+    case.sleep(SLOW_FETCH_MS).await;
+    check(
+        case.with(|shared| shared.fetches) == fetches + 1,
+        "a directory past its refresh age is not fetched again",
+    )
 }
 
 async fn finish(stream: &mut dyn ByteStream) -> Result<(), String> {
@@ -682,6 +952,13 @@ const SCENARIOS: &[Scenario] = &[
     scenario!("client limit", client_limit),
     scenario!("tunnel limit", waits_for_a_tunnel),
     scenario!("kept streams", rests_kept_streams),
+    scenario!("steady calls", steady_calls),
+    scenario!("gateway closes", gateway_closes),
+    scenario!("crowded claims", crowded_claims),
+    scenario!("bursts", bursts_share_lanes),
+    scenario!("beside slow calls", prompt_beside_slow_calls),
+    scenario!("first start", starts_from_release),
+    scenario!("restart", restarts_from_stored),
     scenario!("quiet tunnels", quiet_tunnels),
     scenario!("recover during boot", recover_during_boot),
     scenario!("stuck directory", stuck_directory),
@@ -696,10 +973,20 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("closed-client-lingers", "serves then closes"),
     ("avoided-exits-lost", "avoided exits"),
     ("busy-client-evicted", "client limit"),
-    ("every-claim-waits-long", "tunnel limit"),
+    ("every-claim-waits-long", "beside slow calls"),
     ("full-client-refuses-opens", "tunnel limit"),
     ("resting-stream-stays-busy", "kept streams"),
     ("resting-stream-lives-on", "kept streams"),
+    ("claims-leave-out-the-newest", "crowded claims"),
+    ("claims-pile-up", "steady calls"),
+    ("each-packet-dials-the-gateway", "bursts"),
+    (
+        "closed-gateway-connection-fails-the-packets",
+        "gateway closes",
+    ),
+    ("restart-waits-for-the-directory", "restart"),
+    ("first-start-waits-for-the-seed", "first start"),
+    ("stored-directory-never-refreshes", "restart"),
     ("unreachable-reads-as-limit", "entries down"),
     ("tunnel-wakes-when-quiet", "quiet tunnels"),
     ("tunnel-counts-asks-as-losses", "quiet tunnels"),
@@ -742,6 +1029,8 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
         next: 0,
         stop: false,
         fetches: 0,
+        registry_confirms: false,
+        dials: 0,
         fetch_delay_ms: 0,
         directory_down: false,
         rng,
@@ -758,6 +1047,7 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
     let start_net = Arc::clone(&net);
     let case = Case {
         net: Arc::clone(&net),
+        gateway: world.listen(GATEWAY).ok(),
         shared: Arc::clone(&shared),
         exits,
         entries,

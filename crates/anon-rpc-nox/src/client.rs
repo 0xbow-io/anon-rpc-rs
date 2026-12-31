@@ -7,8 +7,8 @@ use crate::directory::{Directory, Node};
 use crate::exit_rules::check_target;
 use crate::kind::{Error, Kind};
 use crate::payload::{
-    self, FORWARD_FRAGMENT_OVERHEAD, TUNNEL_ID_LEN, TunnelRequest, decode_service_response,
-    decode_tunnel_reply,
+    self, FORWARD_FRAGMENT_OVERHEAD, PART_DATA_MAX, TUNNEL_ID_LEN, TunnelReply, TunnelRequest,
+    decode_service_response, decode_tunnel_reply,
 };
 use crate::rng::{Drbg, SEED_LEN};
 use crate::route::{self, Avoid, Route};
@@ -27,6 +27,10 @@ pub const PENDING_TTL_MS: u64 = 90_000;
 pub const CLAIMS_LONG_MAX: usize = CLAIMS_MAX - 2;
 pub const CLAIM_WAIT_MS: u32 = WAIT_MS_MAX;
 pub const CLAIM_SHORT_WAIT_MS: u32 = 1_000;
+pub const RECLAIM_MS: u64 = 10;
+pub const RESTED_CLAIM_MS: u64 = 500;
+pub const SUPERSEDED_MS: u64 = 2_000;
+pub const RESTED_IDS_MAX: usize = 2;
 pub const ROUTE_FAILURES_MAX: u32 = 4;
 pub const FRAGMENT_DATA: usize = PAYLOAD_MAX - FORWARD_FRAGMENT_OVERHEAD;
 pub const FRAGMENTS_MAX: usize = 8;
@@ -71,12 +75,32 @@ struct Slot {
     exit: usize,
     released: bool,
     noticed: bool,
+    rested_ms: Option<u64>,
+    seq: u32,
+    asked: bool,
+    reclaim_ms: u64,
+}
+
+impl Slot {
+    fn claims_at(&self, seq: u32) -> Option<u64> {
+        if sim_canary!("claims-pile-up") {
+            return Some(0);
+        }
+        if self.released || seq != self.seq {
+            return None;
+        }
+        Some(match self.rested_ms {
+            Some(rested) => rested + RESTED_CLAIM_MS,
+            None => self.reclaim_ms,
+        })
+    }
 }
 
 struct Pending {
     id: Id,
     slot: usize,
     generation: u64,
+    seq: u32,
     entry: usize,
     born_ms: u64,
     claimed: bool,
@@ -108,6 +132,7 @@ pub struct Client {
     next_generation: u64,
     route_failures: u32,
     last_active_ms: u64,
+    polled_ms: u64,
 }
 
 impl Client {
@@ -139,6 +164,7 @@ impl Client {
             next_generation: 1,
             route_failures: 0,
             last_active_ms: now_ms,
+            polled_ms: now_ms,
         })
     }
 
@@ -184,6 +210,10 @@ impl Client {
                 exit: self.route.exit,
                 released: false,
                 noticed: false,
+                rested_ms: None,
+                seq: 0,
+                asked: false,
+                reclaim_ms: 0,
             });
         }
         self.last_active_ms = now_ms;
@@ -219,6 +249,17 @@ impl Client {
         self.last_active_ms = now_ms;
         let slot = self.slots.get_mut(handle.slot)?.as_mut()?;
         (slot.generation == handle.generation).then_some(&mut slot.tunnel)
+    }
+
+    pub fn set_resting(&mut self, handle: Handle, rested_ms: Option<u64>, now_ms: u64) {
+        if let Some(Some(slot)) = self.slots.get_mut(handle.slot)
+            && slot.generation == handle.generation
+        {
+            if slot.rested_ms.is_some() && rested_ms.is_none() {
+                slot.reclaim_ms = now_ms + RECLAIM_MS;
+            }
+            slot.rested_ms = rested_ms;
+        }
     }
 
     pub fn release(&mut self, handle: Handle, now_ms: u64) {
@@ -258,11 +299,17 @@ impl Client {
     fn surbs(
         &mut self,
         count: u32,
-        slot: usize,
-        generation: u64,
+        (slot, generation, seq): (usize, u64, u32),
         now_ms: u64,
     ) -> Result<Vec<Surb>, Error> {
         self.expire(now_ms);
+        if self.pending.len() + count as usize > PENDING_MAX {
+            let slots = &self.slots;
+            self.pending.retain(|pending| {
+                let place = slots.get(pending.slot).and_then(Option::as_ref);
+                place.is_some_and(|slot| slot.seq == pending.seq)
+            });
+        }
         let mut blocks = Vec::new();
         for _ in 0..count {
             let back = self.route.back(&self.nodes).ok_or(Error::new(
@@ -283,6 +330,7 @@ impl Client {
                 id: recovery.delivery_id,
                 slot,
                 generation,
+                seq,
                 entry: self.route.entry,
                 born_ms: now_ms,
                 claimed: false,
@@ -294,8 +342,13 @@ impl Client {
     }
 
     fn expire(&mut self, now_ms: u64) {
-        self.pending
-            .retain(|pending| now_ms.saturating_sub(pending.born_ms) <= PENDING_TTL_MS);
+        let slots = &self.slots;
+        self.pending.retain(|pending| {
+            let place = slots.get(pending.slot).and_then(Option::as_ref);
+            let live = place.is_some_and(|slot| slot.seq == pending.seq);
+            let ttl_ms = if live { PENDING_TTL_MS } else { SUPERSEDED_MS };
+            now_ms.saturating_sub(pending.born_ms) <= ttl_ms
+        });
     }
 
     fn send(
@@ -305,11 +358,16 @@ impl Client {
         exchange: &Exchange,
         now_ms: u64,
     ) -> Result<(), Error> {
-        let generation = match self.slots.get(slot) {
-            Some(Some(place)) => place.generation,
+        let generation = match self.slots.get_mut(slot) {
+            Some(Some(place)) => {
+                place.reclaim_ms = now_ms;
+                place.asked = true;
+                place.seq = exchange.seq;
+                place.generation
+            }
             _ => return Ok(()),
         };
-        let blocks = self.surbs(exchange.surbs, slot, generation, now_ms)?;
+        let blocks = self.surbs(exchange.surbs, (slot, generation, exchange.seq), now_ms)?;
         let tunnel_id = match self.slots.get(slot) {
             Some(Some(place)) => place.tunnel.id,
             _ => return Ok(()),
@@ -403,6 +461,7 @@ impl Client {
 impl Client {
     pub fn poll_request(&mut self, now_ms: u64) -> Option<Request> {
         let _dit = dit::Guard::set();
+        self.polled_ms = now_ms;
         self.drive_tunnels(now_ms);
         if let Some((mut request, slot, entry)) = self.queue.pop_front() {
             request.token = self.token();
@@ -417,7 +476,7 @@ impl Client {
             let Some(Some(place)) = self.slots.get_mut(slot) else {
                 continue;
             };
-            if place.released {
+            if place.released || place.rested_ms.is_some() {
                 continue;
             }
             let exit = place.exit;
@@ -494,13 +553,43 @@ impl Client {
         self.slots.iter().flatten().map(|slot| &slot.tunnel.id)
     }
 
-    fn poll_claim(&mut self, now_ms: u64) -> Option<Request> {
-        if self.claims.len() >= CLAIMS_MAX {
-            return None;
+    fn entry_to_claim(&self, now_ms: u64) -> Option<(usize, bool)> {
+        let mut expected = None;
+        let mut rested = None;
+        for pending in self.pending.iter().filter(|pending| !pending.claimed) {
+            let Some(Some(slot)) = self.slots.get(pending.slot) else {
+                continue;
+            };
+            if slot.asked {
+                return Some((pending.entry, true));
+            }
+            if slot.claims_at(pending.seq).is_none_or(|at| now_ms < at) {
+                continue;
+            }
+            if slot.rested_ms.is_none() {
+                let patient = now_ms >= slot.reclaim_ms + u64::from(CLAIM_SHORT_WAIT_MS);
+                expected = match expected {
+                    Some((entry, before)) => Some((entry, before && patient)),
+                    None => Some((pending.entry, patient)),
+                };
+            } else {
+                rested = rested.or(Some((pending.entry, true)));
+            }
         }
-        self.expire(now_ms);
-        let entry = self.pending.iter().find(|pending| !pending.claimed)?.entry;
+        expected.or(rested.filter(|_| self.claims.is_empty() || sim_canary!("claims-pile-up")))
+    }
+
+    fn claim_ids(&mut self, entry: usize) -> Vec<Id> {
         let mut ids = Vec::new();
+        let slots = &self.slots;
+        let live = |pending: &Pending| {
+            let place = slots.get(pending.slot).and_then(Option::as_ref);
+            !pending.claimed && place.is_some_and(|slot| slot.seq == pending.seq)
+        };
+        if !sim_canary!("claims-leave-out-the-newest") {
+            self.pending.sort_by_key(|pending| !live(pending));
+        }
+        let mut rested = [0_usize; TUNNELS_MAX];
         for pending in self
             .pending
             .iter_mut()
@@ -509,9 +598,33 @@ impl Client {
             if ids.len() >= IDS_MAX {
                 break;
             }
+            let resting = self
+                .slots
+                .get(pending.slot)
+                .and_then(Option::as_ref)
+                .is_some_and(|slot| slot.rested_ms.is_some());
+            if resting && let Some(listed) = rested.get_mut(pending.slot) {
+                if *listed >= RESTED_IDS_MAX {
+                    continue;
+                }
+                *listed += 1;
+            }
             pending.claimed = true;
             ids.push(pending.id);
+            if let Some(Some(slot)) = self.slots.get_mut(pending.slot) {
+                slot.asked = false;
+            }
         }
+        ids
+    }
+
+    fn poll_claim(&mut self, now_ms: u64) -> Option<Request> {
+        if self.claims.len() >= CLAIMS_MAX {
+            return None;
+        }
+        self.expire(now_ms);
+        let (entry, patient) = self.entry_to_claim(now_ms)?;
+        let ids = self.claim_ids(entry);
         let mut acks = Vec::new();
         self.acks.retain(|(at, id)| {
             if *at == entry && acks.len() < ACKS_MAX {
@@ -528,8 +641,8 @@ impl Client {
             .ingress_host()
             .map(String::from)?;
         let token = self.token();
-        let long = self.claims.iter().filter(|claim| claim.long).count() < CLAIMS_LONG_MAX
-            || sim_canary!("every-claim-waits-long");
+        let held = self.claims.iter().filter(|claim| claim.long).count();
+        let long = (patient && held < CLAIMS_LONG_MAX) || sim_canary!("every-claim-waits-long");
         let wait_ms = if long {
             CLAIM_WAIT_MS
         } else {
@@ -555,8 +668,21 @@ impl Client {
         self.slots
             .iter()
             .flatten()
-            .filter(|slot| !slot.released)
+            .filter(|slot| !slot.released && slot.rested_ms.is_none())
             .filter_map(|slot| slot.tunnel.deadline())
+            .chain(self.reclaim_at())
+            .min()
+    }
+
+    fn reclaim_at(&self) -> Option<u64> {
+        self.pending
+            .iter()
+            .filter(|pending| !pending.claimed)
+            .filter_map(|pending| {
+                let slot = self.slots.get(pending.slot)?.as_ref()?;
+                slot.claims_at(pending.seq)
+            })
+            .filter(|at| *at > self.polled_ms)
             .min()
     }
 
@@ -591,9 +717,11 @@ impl Client {
                 self.pending.retain(|pending| pending.entry != claim.entry);
             }
         }
+        let claims = &self.claims;
         for pending in &mut self.pending {
             if claim.ids.contains(&pending.id) {
-                pending.claimed = false;
+                pending.claimed = !sim_canary!("claims-pile-up")
+                    && claims.iter().any(|open| open.ids.contains(&pending.id));
             }
         }
     }
@@ -615,7 +743,7 @@ impl Client {
             else {
                 continue;
             };
-            let pending = self.pending.swap_remove(at);
+            let pending = self.pending.remove(at);
             self.on_reply(&pending, item.data, now_ms);
         }
         self.route_failures = 0;
@@ -645,6 +773,9 @@ impl Client {
             return;
         }
         let exit = slot.exit;
+        if matches!(&reply, TunnelReply::Data { data, .. } if data.len() < PART_DATA_MAX) {
+            slot.reclaim_ms = now_ms + RECLAIM_MS;
+        }
         match slot.tunnel.on_reply(&reply, now_ms) {
             Heard::Nothing => {}
             Heard::Reopen => self.reopen(pending.slot, now_ms),

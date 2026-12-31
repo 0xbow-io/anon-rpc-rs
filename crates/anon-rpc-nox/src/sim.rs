@@ -57,6 +57,14 @@ pub const CANARIES: &[Canary] = &[
 
 pub const DRIVER_CANARIES: &[Canary] = &[
     Canary {
+        name: "claims-leave-out-the-newest",
+        sentence: "A claim lists the oldest reply blocks first, so past its most ids the newest wait unclaimed.",
+    },
+    Canary {
+        name: "claims-pile-up",
+        sentence: "Claims wait for reply blocks that a newer exchange replaced, until every claim slot waits.",
+    },
+    Canary {
         name: "every-claim-waits-long",
         sentence: "Every claim slot waits for one tunnel's replies, so another tunnel's replies wait behind them.",
     },

@@ -4,10 +4,36 @@
 )]
 
 use std::cell::Cell;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use poll_loop::{ByteStream, Net};
+
+use crate::https::{HttpsError, Method, Request, send_over};
 
 pub use anon_rpc_nox::sim::Canary;
 
 pub const CANARIES: &[Canary] = &[
+    Canary {
+        name: "each-packet-dials-the-gateway",
+        sentence: "Packets that leave together open one gateway connection each.",
+    },
+    Canary {
+        name: "closed-gateway-connection-fails-the-packets",
+        sentence: "A gateway that closes a kept connection fails the packets it did not answer.",
+    },
+    Canary {
+        name: "restart-waits-for-the-directory",
+        sentence: "A new client fetches the directory before it opens a tunnel, though a verified one is stored.",
+    },
+    Canary {
+        name: "first-start-waits-for-the-seed",
+        sentence: "A first start waits for the seed list though the registry has confirmed every key in the release's list.",
+    },
+    Canary {
+        name: "stored-directory-never-refreshes",
+        sentence: "A client that starts from a stored directory keeps it past its refresh age.",
+    },
     Canary {
         name: "closed-client-lingers",
         sentence: "A closed client leaves its tunnels open at the exit.",
@@ -98,4 +124,42 @@ pub fn armed(name: &str) -> bool {
         && CANARIES
             .get(index - 1)
             .is_some_and(|canary| canary.name == name)
+}
+
+pub struct PlainGateway {
+    net: Arc<dyn Net>,
+    address: SocketAddr,
+    kept: Option<Box<dyn ByteStream>>,
+}
+
+impl PlainGateway {
+    #[must_use]
+    pub fn new(net: Arc<dyn Net>, address: SocketAddr) -> PlainGateway {
+        PlainGateway {
+            net,
+            address,
+            kept: None,
+        }
+    }
+
+    pub async fn post(&mut self, bodies: &[Vec<u8>], timeout_ms: u64) -> Vec<Vec<u8>> {
+        let requests: Vec<Request<'_>> = bodies
+            .iter()
+            .map(|body| Request {
+                method: Method::Post,
+                path: "/packets",
+                content_type: None,
+                body,
+                timeout_ms,
+            })
+            .collect();
+        let (net, address) = (&self.net, self.address);
+        let dial = || async move { net.connect(address).await.map_err(HttpsError::Net) };
+        let (responses, _) =
+            send_over(&mut self.kept, dial, net, "gateway.sim.test", &requests).await;
+        responses
+            .into_iter()
+            .map(|response| response.body)
+            .collect()
+    }
 }

@@ -4,10 +4,12 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use anon_rpc_nox::directory::{
-    self, Answer, Directory, Outcome, Pinned, Times, batch_body, seed_from_pinned,
+    self, Answer, Directory, Outcome, Pinned, Times, batch_body, batch_body_ahead, head_of,
+    seed_from_pinned, verify_ahead,
 };
 use anon_rpc_nox::kind::{Error, Kind};
 use anon_rpc_nox::topology::{Seed, parse_seed};
+use channel::oneshot;
 use poll_loop::Net;
 use tls_stream::TlsConfig;
 
@@ -18,10 +20,9 @@ pub const SEED_HOST: &str = "api.hisoka.io";
 pub const SEED_PATH: &str = "/seed/topology";
 pub const PROVIDERS: [(&str, &str); 2] = [
     ("sepolia-rollup.arbitrum.io", "/rpc"),
-    ("arbitrum-sepolia-testnet.api.pocket.network", "/"),
+    ("arbitrum-sepolia.gateway.tenderly.co", "/"),
 ];
 const JSON: &str = "application/json";
-const HEAD_BODY: &[u8] = br#"[{"jsonrpc":"2.0","id":0,"method":"eth_blockNumber","params":[]}]"#;
 
 async fn both<A, B>(first: impl Future<Output = A>, second: impl Future<Output = B>) -> (A, B) {
     let mut first = pin!(first);
@@ -100,58 +101,58 @@ async fn provider(
 async fn views(
     net: &Arc<dyn Net>,
     tls: &Arc<TlsConfig>,
-    pinned: &Pinned,
-    seed: &Seed,
+    body: &[u8],
+    members: usize,
 ) -> [Outcome; 2] {
-    let body = batch_body(&pinned.registry, seed);
-    let members = seed.members.len();
     let (first, second) = both(
-        provider(net, tls, 0, &body, members),
-        provider(net, tls, 1, &body, members),
+        provider(net, tls, 0, body, members),
+        provider(net, tls, 1, body, members),
     )
     .await;
     [first, second]
 }
 
-async fn head(net: &Arc<dyn Net>, tls: &Arc<TlsConfig>, at: usize) -> Option<u64> {
-    let (host, path) = PROVIDERS.get(at).copied()?;
-    let request = Request {
-        method: Method::Post,
-        path,
-        content_type: Some(JSON),
-        body: HEAD_BODY,
-        timeout_ms: PROVIDER_MS_MAX,
-    };
-    let response = Conn::new(host).send(net, tls, request).await.ok()?;
-    (response.status == 200)
-        .then(|| directory::parse_head(&response.body))
-        .flatten()
-}
-
-async fn heads(net: &Arc<dyn Net>, tls: &Arc<TlsConfig>) -> Option<u64> {
-    let (first, second) = both(head(net, tls, 0), head(net, tls, 1)).await;
-    first.into_iter().chain(second).min()
+fn from_release(views: &[Outcome; 2], pinned: &Pinned, times: &Times) -> Option<Directory> {
+    let head = views.iter().filter_map(head_of).min()?;
+    let seed = seed_from_pinned(pinned, head, times.unix_s);
+    verify_ahead(&seed, views.each_ref(), pinned, times)
 }
 
 pub async fn fetch(
     net: &Arc<dyn Net>,
     tls: &Arc<TlsConfig>,
     pinned: &Pinned,
+    early: Option<oneshot::Sender<Directory>>,
 ) -> Result<Directory, Error> {
     let times = Times {
         unix_s: net.unix_time_s(),
     };
-    let seed = match seed(net, tls).await {
+    let ahead = batch_body_ahead(pinned);
+    let ahead = async {
+        let views = views(net, tls, &ahead, pinned.members.len()).await;
+        if let Some(early) = early
+            && let Some(directory) = from_release(&views, pinned, &times)
+        {
+            drop(early.send(directory));
+        }
+        views
+    };
+    let (seed, ahead) = both(Box::pin(seed(net, tls)), Box::pin(ahead)).await;
+    let seed = match seed {
         Ok(seed) => seed,
         Err(error)
             if error.kind == Kind::DirectoryUntrusted
                 || error.kind == Kind::DirectoryUnavailable =>
         {
-            let head = heads(net, tls).await.ok_or(error)?;
+            let head = ahead.iter().filter_map(head_of).min().ok_or(error)?;
             seed_from_pinned(pinned, head, times.unix_s)
         }
         Err(error) => return Err(error),
     };
-    let [first, second] = views(net, tls, pinned, &seed).await;
+    if let Some(directory) = verify_ahead(&seed, ahead.each_ref(), pinned, &times) {
+        return Ok(directory);
+    }
+    let body = batch_body(&pinned.registry, &seed);
+    let [first, second] = views(net, tls, &body, seed.members.len()).await;
     directory::verify(&seed, [&first, &second], pinned, &times)
 }

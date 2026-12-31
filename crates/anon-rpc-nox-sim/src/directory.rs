@@ -22,10 +22,11 @@ pub enum Case {
     FutureSeed,
     CountOff,
     HardWork,
+    MemberReplaced,
 }
 
 impl Case {
-    pub const ALL: [Case; 10] = [
+    pub const ALL: [Case; 11] = [
         Case::Honest,
         Case::DishonestSeed,
         Case::Disagree,
@@ -36,11 +37,12 @@ impl Case {
         Case::FutureSeed,
         Case::CountOff,
         Case::HardWork,
+        Case::MemberReplaced,
     ];
 
     pub fn expected(self) -> Option<Kind> {
         match self {
-            Case::Honest | Case::OneDownSame => None,
+            Case::Honest | Case::OneDownSame | Case::MemberReplaced => None,
             Case::DishonestSeed | Case::Disagree | Case::CountOff | Case::HardWork => {
                 Some(Kind::DirectoryUntrusted)
             }
@@ -84,19 +86,30 @@ pub fn fetch_at(members: &[Member], case: Case, now_s: u64) -> Result<Directory,
             lies[1].count_off = true;
         }
         Case::HardWork => seed_lies.pow_difficulty = Some(DIFFICULTY_MAX + 1),
+        Case::MemberReplaced => {
+            if let Some(member) = snapshot.get_mut(4) {
+                member.address[19] ^= 0x01;
+            }
+        }
     }
     let body = seed_json(members, BLOCK, now_s, seed_lies);
     let seed = parse_seed(&body)?;
-    let batch = directory::batch_body(&REGISTRY, &seed);
-    let views: Vec<Outcome> = lies
-        .iter()
-        .map(|lie| {
-            provider_answer(members, BLOCK + 40, &batch, *lie)
-                .ok_or(directory::Answer::Unavailable)
-                .and_then(|answer| directory::parse_view(&answer, seed.members.len()))
-        })
-        .collect();
+    let asked = |batch: &[u8], members_asked: usize| -> Vec<Outcome> {
+        lies.iter()
+            .map(|lie| {
+                provider_answer(members, BLOCK + 40, batch, *lie)
+                    .ok_or(directory::Answer::Unavailable)
+                    .and_then(|answer| directory::parse_view(&answer, members_asked))
+            })
+            .collect()
+    };
     let pin = pinned(&snapshot, BLOCK - 1_000);
     let times = Times { unix_s: now_s + 20 };
+    let ahead = asked(&directory::batch_body_ahead(&pin), pin.members.len());
+    let settled = directory::verify_ahead(&seed, [&ahead[0], &ahead[1]], &pin, &times);
+    if let Some(directory) = settled {
+        return Ok(directory);
+    }
+    let views = asked(&directory::batch_body(&REGISTRY, &seed), seed.members.len());
     directory::verify(&seed, [&views[0], &views[1]], &pin, &times)
 }
