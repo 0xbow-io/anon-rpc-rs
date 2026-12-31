@@ -489,6 +489,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "websocket-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-base64",
+ "http1",
+ "sha1-digest",
+]
+
+[[package]]
 name = "x509-verify"
 version = "0.1.0-alpha.0"
 dependencies = [

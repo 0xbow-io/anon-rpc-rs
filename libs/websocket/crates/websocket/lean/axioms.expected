@@ -1,0 +1,5 @@
+axiom-audit: 481 declarations, none beyond propext, Classical.choice, Quot.sound
+'websocket.header.encode_header_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'websocket.header.decode_header_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'websocket.header.decode_partial' depends on axioms: [propext, Classical.choice, Quot.sound]
+'websocket.header.decode_encode' depends on axioms: [propext, Classical.choice, Quot.sound]

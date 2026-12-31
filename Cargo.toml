@@ -24,6 +24,7 @@ members = [
     "libs/platform-dirs/crates/platform-dirs",
     "libs/poll-loop/crates/poll-loop",
     "libs/tls-stream/crates/tls-stream",
+    "libs/websocket/crates/websocket",
     "bench",
     "xtask",
 ]
@@ -43,6 +44,7 @@ stubbing = true
 [profile.dev.package]
 blake2-hash = { opt-level = 1 }
 blake3-hash = { opt-level = 1 }
+websocket-client = { opt-level = 1 }
 aead-ciphers = { opt-level = 1 }
 anon-rpc-tor = { opt-level = 1 }
 anon-rpc-tor-sim = { opt-level = 1 }
@@ -79,6 +81,7 @@ opt-level = "z"
 [profile.release.package]
 blake2-hash = { opt-level = 3 }
 blake3-hash = { opt-level = 3 }
+websocket-client = { opt-level = 3 }
 aead-ciphers = { opt-level = 3 }
 anon-rpc = { opt-level = 3 }
 # The final crates set the level of the LTO pass. cargo builds every other

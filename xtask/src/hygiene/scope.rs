@@ -49,6 +49,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/tls-stream/crates/tls-stream",
     "libs/tls/crates/tls-client",
     "libs/tls/crates/tls-client-floor",
+    "libs/websocket/crates/websocket",
     "libs/x509/crates/x509-verify",
     "libs/xwing-mlkem/crates/ml-kem",
     "libs/zstd-decoder",
