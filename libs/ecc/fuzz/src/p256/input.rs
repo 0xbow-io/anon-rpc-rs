@@ -1,4 +1,4 @@
-use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
 
 use crate::common::{corrupt, hex, offset};
 
@@ -118,11 +118,11 @@ fn encode(
         7 => vec![0x00],
         _ => {
             let point = multiple_of_g(k2);
-            let uncompressed = point.to_encoded_point(false);
+            let uncompressed = point.to_sec1_point(false);
             let (x, y) = (uncompressed.x(), uncompressed.y());
             match (form % 8, x, y) {
                 (3, _, _) => uncompressed.as_bytes().to_vec(),
-                (4, _, _) => point.to_encoded_point(true).as_bytes().to_vec(),
+                (4, _, _) => point.to_sec1_point(true).as_bytes().to_vec(),
                 (5, Some(x), _) => [&[0x05][..], x].concat(),
                 (6, Some(x), Some(y)) => [&[0x06 | (y[VALUE_BYTES - 1] & 1)][..], x, y].concat(),
                 _ => vec![0x00],
@@ -136,7 +136,7 @@ pub fn multiple_of_g(k2: &[u8; VALUE_BYTES]) -> p256::AffinePoint {
 }
 
 pub fn reduced(value: &[u8; VALUE_BYTES]) -> p256::Scalar {
-    <p256::Scalar as p256::elliptic_curve::ops::Reduce<p256::U256>>::reduce_bytes(&(*value).into())
+    <p256::Scalar as p256::elliptic_curve::ops::Reduce<p256::FieldBytes>>::reduce(&(*value).into())
 }
 
 fn valid_der(k: &[u8; VALUE_BYTES], digest: &[u8; VALUE_BYTES]) -> Vec<u8> {

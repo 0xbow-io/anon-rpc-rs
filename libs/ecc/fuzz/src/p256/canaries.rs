@@ -1,7 +1,7 @@
 use ecc_p256::ecdsa::{self, Signature};
 use ecc_p256::hybrid::NSCALAR;
 use ecc_p256::{FieldElement, PublicKey, SecretKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
 
 use super::CANARIES;
 use super::checks::{draft_random_scalar, fiat_base, incumbent_scalar, incumbent_sign, ours_bytes};
@@ -68,7 +68,7 @@ fn compressed_parity_flipped(input: &Input, counts: &mut Counts) {
         COMPRESSED_PARITY_FLIPPED,
         true,
         &outcome(planted),
-        &outcome(Some(theirs.to_encoded_point(false).as_bytes())),
+        &outcome(Some(theirs.to_sec1_point(false).as_bytes())),
     );
 }
 
@@ -99,11 +99,11 @@ fn ecdh_returns_y(input: &Input, counts: &mut Counts) {
     };
     let peer = theirs.public_key();
     let shared = (peer.to_projective() * *theirs.to_nonzero_scalar()).to_affine();
-    let shared = shared.to_encoded_point(false);
+    let shared = shared.to_sec1_point(false);
     let (Some(x), Some(y)) = (shared.x(), shared.y()) else {
         return;
     };
-    let ours_peer = PublicKey::from_sec1(peer.to_encoded_point(false).as_bytes())
+    let ours_peer = PublicKey::from_sec1(peer.to_sec1_point(false).as_bytes())
         .expect("the incumbent's key decodes");
     let planted = ours.diffie_hellman(&ours_peer).ok().map(|_| y[..].to_vec());
     counts.canary(
@@ -144,6 +144,6 @@ fn accepts_off_curve(input: &Input, counts: &mut Counts) {
         ACCEPTS_OFF_CURVE,
         theirs.is_none(),
         &outcome(Some(encoding)),
-        &outcome(theirs.map(|key| key.to_encoded_point(false).as_bytes().to_vec())),
+        &outcome(theirs.map(|key| key.to_sec1_point(false).as_bytes().to_vec())),
     );
 }

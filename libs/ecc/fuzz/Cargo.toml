@@ -32,8 +32,8 @@ curve25519-dalek = { version = "5.1.0", default-features = false }
 ed25519-dalek = { version = "3.0.0", default-features = false }
 fiat-crypto = { version = "0.3.0", default-features = false }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
-p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
-p384 = { version = "0.13.1", default-features = false, features = ["ecdh", "ecdsa", "expose-field"] }
+p256 = { version = "0.14.0", default-features = false, features = ["ecdh", "ecdsa"] }
+p384 = { version = "0.14.0", default-features = false, features = ["ecdh", "ecdsa"] }
 # The reference SHA-512 for the Ed25519 oracles, independent of sha2-hmac.
 sha2 = { version = "0.11.0", default-features = false }
 x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets"] }

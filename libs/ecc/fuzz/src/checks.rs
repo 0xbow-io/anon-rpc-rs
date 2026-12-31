@@ -3,7 +3,7 @@ use ecc_p384::{Point, hybrid};
 use fiat_crypto::p384_64 as fiat_base;
 use fiat_crypto::p384_scalar_64 as fiat_scalar;
 use p384::elliptic_curve::group::Group as _;
-use p384::elliptic_curve::sec1::{FromEncodedPoint as _, ToEncodedPoint as _};
+use p384::elliptic_curve::sec1::{FromSec1Point as _, ToSec1Point as _};
 
 use crate::harness::{
     CHECK_ORDER, Counts, ECDH, ELEMENT_TO_SHARED_SECRET, EXP, EXP_BATCH, EXP_GENERATOR, FIELD_ADD,
@@ -13,6 +13,8 @@ use crate::harness::{
 use crate::input::{Input, VALUE_BYTES};
 
 pub type Bytes = [u8; VALUE_BYTES];
+pub type P384Field =
+    <p384::NistP384 as p384::elliptic_curve::hazmat::FieldArithmetic>::FieldElement;
 const LIMBS: usize = VALUE_BYTES / 8;
 const OPS: usize = 7;
 const FIAT_OPS: usize = OPS - 1;
@@ -145,8 +147,8 @@ pub fn fields(input: &Input, counts: &mut Counts) {
     let (a, b) = (&input.a, &input.b);
     let (ours, ours_decoded) = decode_pair::<ecc_p384::BaseField>(a, b);
     let theirs = (
-        Option::<p384::FieldElement>::from(p384::FieldElement::from_bytes(&field_bytes(a))),
-        Option::<p384::FieldElement>::from(p384::FieldElement::from_bytes(&field_bytes(b))),
+        Option::<P384Field>::from(P384Field::from_bytes(&field_bytes(a))),
+        Option::<P384Field>::from(P384Field::from_bytes(&field_bytes(b))),
     );
     compare_decodings(
         counts,
@@ -160,7 +162,7 @@ pub fn fields(input: &Input, counts: &mut Counts) {
             counts,
             FIELD_ADD,
             &ours_results(&oa, &ob),
-            &incumbent_results!(p384::FieldElement, ta, tb),
+            &incumbent_results!(P384Field, ta, tb),
             &fiat,
         );
     }
@@ -255,14 +257,14 @@ pub fn keys(input: &Input, counts: &mut Counts) {
             PUBLIC_KEY,
             "p384",
             &ours.public_key().point().to_uncompressed(),
-            theirs.public_key().to_encoded_point(false).as_bytes(),
+            theirs.public_key().to_sec1_point(false).as_bytes(),
         );
     }
 }
 
 pub fn incumbent_point(encoding: &[u8]) -> Option<p384::AffinePoint> {
-    let encoded = p384::EncodedPoint::from_bytes(encoding).ok()?;
-    p384::AffinePoint::from_encoded_point(&encoded).into()
+    let encoded = p384::Sec1Point::from_bytes(encoding).ok()?;
+    p384::AffinePoint::from_sec1_point(&encoded).into()
 }
 
 pub fn ours_point(encoding: &[u8]) -> Option<Vec<u8>> {
@@ -291,7 +293,7 @@ fn compare_decoding(
 pub fn encodings(input: &Input, counts: &mut Counts) {
     let encoding = &input.encoding;
     let theirs = incumbent_point(encoding);
-    let uncompressed = theirs.map(|point| point.to_encoded_point(false).as_bytes().to_vec());
+    let uncompressed = theirs.map(|point| point.to_sec1_point(false).as_bytes().to_vec());
     compare_decoding(
         counts,
         SEC1_DECODE,
@@ -301,7 +303,7 @@ pub fn encodings(input: &Input, counts: &mut Counts) {
     );
     if let (Ok(Point::Affine(ours)), Some(theirs)) = (Point::from_sec1(encoding), theirs) {
         counts.evaluate(SEC1_ENCODE);
-        let compressed = theirs.to_encoded_point(true);
+        let compressed = theirs.to_sec1_point(true);
         agree(
             counts,
             SEC1_ENCODE,
@@ -309,7 +311,7 @@ pub fn encodings(input: &Input, counts: &mut Counts) {
             &ours.to_compressed(),
             compressed.as_bytes(),
         );
-        let uncompressed = theirs.to_encoded_point(false);
+        let uncompressed = theirs.to_sec1_point(false);
         agree(
             counts,
             SEC1_ENCODE,
@@ -325,7 +327,7 @@ pub fn encodings(input: &Input, counts: &mut Counts) {
         PUBLIC_KEY_DECODE,
         encoding,
         ours.map(|key| key.point().to_uncompressed().to_vec()),
-        theirs.map(|key| key.to_encoded_point(false).as_bytes().to_vec()),
+        theirs.map(|key| key.to_sec1_point(false).as_bytes().to_vec()),
     );
     counts.evaluate(PUBLIC_KEY_COORDINATES);
     agree(
@@ -344,9 +346,9 @@ pub fn public_key_from_coordinates(input: &Input) -> Option<Vec<u8>> {
 
 pub fn incumbent_from_coordinates(input: &Input) -> Option<Vec<u8>> {
     let (x, y) = (field_bytes(&input.a), field_bytes(&input.b));
-    let encoded = p384::EncodedPoint::from_affine_coordinates(&x, &y, false);
-    let key: Option<p384::PublicKey> = p384::PublicKey::from_encoded_point(&encoded).into();
-    Some(key?.to_encoded_point(false).as_bytes().to_vec())
+    let encoded = p384::Sec1Point::from_affine_coordinates(&x, &y, false);
+    let key: Option<p384::PublicKey> = p384::PublicKey::from_sec1_point(&encoded).into();
+    Some(key?.to_sec1_point(false).as_bytes().to_vec())
 }
 
 pub fn ecdh(input: &Input, counts: &mut Counts) {
@@ -394,7 +396,7 @@ pub fn key_pairs(input: &Input) -> Option<KeyPairs> {
 
 pub fn incumbent_exp(point: &p384::AffinePoint, x: &p384::Scalar) -> Option<Vec<u8>> {
     let product = (p384::ProjectivePoint::from(*point) * x).to_affine();
-    let encoded = product.to_encoded_point(false);
+    let encoded = product.to_sec1_point(false);
     (encoded.len() == hybrid::NELEM).then(|| encoded.as_bytes().to_vec())
 }
 
@@ -454,8 +456,8 @@ pub fn hybrid(input: &Input, counts: &mut Counts) {
         }
     }
     counts.evaluate(ELEMENT_TO_SHARED_SECRET);
-    let theirs = incumbent_element(encoding)
-        .map(|point| point.to_encoded_point(false).x().map(|x| array(x)));
+    let theirs =
+        incumbent_element(encoding).map(|point| point.to_sec1_point(false).x().map(|x| array(x)));
     agree(
         counts,
         ELEMENT_TO_SHARED_SECRET,

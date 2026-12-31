@@ -9,7 +9,9 @@ use ecc_p384::{FieldElement, PublicKey, Scalar, SecretKey, hybrid};
 use fiat_crypto::p384_64::{
     fiat_p384_montgomery_domain_field_element as FiatElement, fiat_p384_mul, fiat_p384_square,
 };
-use p384::elliptic_curve::sec1::{FromEncodedPoint as _, ToEncodedPoint as _};
+use p384::elliptic_curve::sec1::{FromSec1Point as _, ToSec1Point as _};
+
+type P384Field = <p384::NistP384 as p384::elliptic_curve::hazmat::FieldArithmetic>::FieldElement;
 
 const POOL: usize = 8;
 const FIELD_OPS: [&str; 3] = ["field-mul", "field-square", "field-invert"];
@@ -61,7 +63,7 @@ fn p384_field(op: &str, iterations: u64) -> Option<()> {
     let pool = values();
     let element = |value: &[u8; 48]| {
         let bytes: p384::FieldBytes = value.iter().copied().collect();
-        p384::FieldElement::from_bytes(&bytes).unwrap()
+        P384Field::from_bytes(&bytes).unwrap()
     };
     let (mut x, y) = (element(&pool[0]), black_box(element(&pool[1])));
     for _ in 0..iterations {
@@ -147,7 +149,7 @@ fn p384_group(op: &str, iterations: u64) -> Option<()> {
         keys.iter().rev().map(p384::SecretKey::public_key).collect();
     let elements: Vec<Vec<u8>> = publics
         .iter()
-        .map(|key| key.to_encoded_point(false).as_bytes().to_vec())
+        .map(|key| key.to_sec1_point(false).as_bytes().to_vec())
         .collect();
     let scalars: Vec<p384::Scalar> = keys.iter().map(|key| *key.to_nonzero_scalar()).collect();
     for iteration in 0..iterations {
@@ -168,7 +170,7 @@ fn p384_group(op: &str, iterations: u64) -> Option<()> {
             }
             "exp-generator" => {
                 let product = (p384::ProjectivePoint::GENERATOR * scalars[i]).to_affine();
-                black_box(product.to_encoded_point(false));
+                black_box(product.to_sec1_point(false));
             }
             "exp-batch-1" => p384_batch::<1>(&elements, &scalars[i], iteration),
             "exp-batch-16" => p384_batch::<16>(&elements, &scalars[i], iteration),
@@ -188,12 +190,12 @@ fn p384_batch<const B: usize>(elements: &[Vec<u8>], scalar: &p384::Scalar, start
     }
 }
 
-fn p384_exp(element: &[u8], scalar: &p384::Scalar) -> p384::EncodedPoint {
-    let encoded = p384::EncodedPoint::from_bytes(element).unwrap();
-    let point = p384::AffinePoint::from_encoded_point(&encoded).unwrap();
+fn p384_exp(element: &[u8], scalar: &p384::Scalar) -> p384::Sec1Point {
+    let encoded = p384::Sec1Point::from_bytes(element).unwrap();
+    let point = p384::AffinePoint::from_sec1_point(&encoded).unwrap();
     (p384::ProjectivePoint::from(point) * scalar)
         .to_affine()
-        .to_encoded_point(false)
+        .to_sec1_point(false)
 }
 
 fn main() -> std::process::ExitCode {

@@ -1,8 +1,7 @@
 use std::hint::black_box;
 
 use k256::ecdsa::signature::hazmat::{PrehashSigner as _, PrehashVerifier as _};
-use p256::ecdsa::signature::hazmat::{PrehashSigner as _, PrehashVerifier as _};
-use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
 
 use crate::{POOL, values};
 
@@ -184,7 +183,7 @@ fn theirs_p256(op: &str, count: u64) -> Option<()> {
     let publics: Vec<p256::PublicKey> = keys.iter().map(p256::SecretKey::public_key).collect();
     let encoded: Vec<Vec<u8>> = publics
         .iter()
-        .map(|key| key.to_encoded_point(false).as_bytes().to_vec())
+        .map(|key| key.to_sec1_point(false).as_bytes().to_vec())
         .collect();
     let scalars: Vec<p256::Scalar> = keys.iter().map(|key| *key.to_nonzero_scalar()).collect();
     let signatures: Vec<Signature> = signers
@@ -379,7 +378,7 @@ fn ours_p384(op: &str, count: u64) -> Option<()> {
     let cases: Vec<(PublicKey, [u8; 48], Signature)> = p384_signatures()
         .iter()
         .map(|(key, digest, signature)| {
-            let key = key.to_encoded_point(false);
+            let key = key.to_sec1_point(false);
             let raw: [u8; 96] = signature.to_bytes()[..].try_into().unwrap();
             (
                 PublicKey::from_sec1(key.as_bytes()).unwrap(),

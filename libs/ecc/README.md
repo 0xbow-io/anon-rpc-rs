@@ -115,13 +115,11 @@ For comparison, verification retires 427,881 instructions on secp256k1, by the v
 
 ## Differences from the incumbent
 
-The differential fuzz targets in `fuzz/` compare every operation with the crate it replaces, and the field arithmetic with fiat-crypto's as well: `differential` compares `ecc-p384` with `p384` 0.13.1, and `k256` compares `ecc-k256` and `ecc-ecdsa` with `k256` 0.14.0, through key generation, SEC 1, scalar multiplication, RFC 6979 signing, low-s verification, recovery and DER. `p384-ecdsa` compares the ECDSA verification of `ecc-p384` with that of `p384`, through fixed-length and DER decoding, DER encoding, and hashes of 32, 48 and 64 octets. `p256` compares `ecc-p256` with `p256` 0.13.2 through the same operations except recovery, and through ECDH and the nominal group. `c25519` compares `ecc-25519` with `curve25519-dalek` 5.1.0, `x25519-dalek` 3.0.0 and `ed25519-dalek` 3.0.0 through the field, scalar reduction, X25519, point decoding, the small-order test, scalar multiplication, the map to Montgomery coordinates, and Ed25519 key generation, signing and both verifications. RFC 8032's cofactored verification has no incumbent, so its oracle is RFC 8032 §5.1.7 written over the strict decoding and group law of `curve25519-dalek`. `x25519-batch` compares the three batch X25519 functions with one `x25519-dalek` call per point, on up to 40 points.
+The differential fuzz targets in `fuzz/` compare every operation with the crate it replaces, and the field arithmetic with fiat-crypto's as well: `differential` compares `ecc-p384` with `p384` 0.14.0, and `k256` compares `ecc-k256` and `ecc-ecdsa` with `k256` 0.14.0, through key generation, SEC 1, scalar multiplication, RFC 6979 signing, low-s verification, recovery and DER. `p384-ecdsa` compares the ECDSA verification of `ecc-p384` with that of `p384`, through fixed-length and DER decoding, DER encoding, and hashes of 32, 48 and 64 octets. `p256` compares `ecc-p256` with `p256` 0.14.0 through the same operations except recovery, and through ECDH and the nominal group. `c25519` compares `ecc-25519` with `curve25519-dalek` 5.1.0, `x25519-dalek` 3.0.0 and `ed25519-dalek` 3.0.0 through the field, scalar reduction, X25519, point decoding, the small-order test, scalar multiplication, the map to Montgomery coordinates, and Ed25519 key generation, signing and both verifications. RFC 8032's cofactored verification has no incumbent, so its oracle is RFC 8032 §5.1.7 written over the strict decoding and group law of `curve25519-dalek`. `x25519-batch` compares the three batch X25519 functions with one `x25519-dalek` call per point, on up to 40 points.
 
 `ecc-25519`, `x25519` and `ed25519` agree with their oracles on every input. `ecc-p384`, `ecc-p256` and `ecc-k256` refuse every input their incumbents refuse, and one input class that the incumbents accept:
 
 - The encoding with first octet `05` and the x-coordinate alone, the "compact" form, which `p384`, `p256` and `k256` decode as a point. SEC 1 v2.0 §2.3.4 defines no such form, so `ecc-p384`, `ecc-p256` and `ecc-k256` return `Error::InvalidEncoding`.
-
-`p256` 0.13.2 also signs differently from RFC 6979 for a digest at or above the group order `n`, about one SHA-256 digest in 2^32. Its `ecdsa` 0.16.9 seeds the nonce generator with the digest as it is, where RFC 6979 §3.2 step d reduces it modulo `n` first. `ecc-p256` follows the RFC, and its RFC 6979 and CAVP vectors check that. The `p256` target hands `p256` the reduced digest, which gives the same `e` and the RFC's nonce, and compares the signatures.
 
 The replay runs each target on 2,000 inputs generated from each of two seeds, twice per seed. It requires the two runs to agree on every count, every planted bug to be caught, every refused class to be reached, and each seed's digest of the outputs to equal the one in the following table. `fuzz/examples/replay.rs` runs the `differential` target and `fuzz/examples/curves.rs` the others. Each runs natively and again on wasm32 under Node, where the field keeps its multiplication loops and multiplies by 32-bit halves, and the oracles use 32-bit limbs. The `c25519` and `x25519-batch` targets also run on a wasm32 build with `simd128`, where the batch X25519 runs four ladders at once and SHA-512 computes its schedule in vectors. Every build gives the same digests.
 
@@ -129,8 +127,8 @@ The replay runs each target on 2,000 inputs generated from each of two seeds, tw
 |---|---|---|
 | `differential` | `03a21531bcd48007` | `5ff937a9fa53123d` |
 | `k256` | `3e53998af5b9fe8b` | `9596ca323ef40ca8` |
-| `p256` | `f766bc694927da3c` | `556597de5228c29d` |
-| `p384-ecdsa` | `f7ea23f43c4899f2` | `5db87e4035df5cf5` |
+| `p256` | `c93e84a2a636501a` | `7980992e13dbcda2` |
+| `p384-ecdsa` | `b88134149fd34aab` | `a2ee211ab54e7b6d` |
 | `c25519` | `2d9d03890000ccca` | `f025f425494e674d` |
 | `x25519-batch` | `d7498b7273033bac` | `57cd638cc0ec6cb1` |
 
@@ -140,12 +138,12 @@ From `libs/ecc`, these commands replay seed 1 of `differential` and `p256` nativ
 cargo run --release --locked --manifest-path fuzz/Cargo.toml --example replay -- \
   --seed 1 --inputs 2000 --digest 03a21531bcd48007
 cargo run --release --locked --manifest-path fuzz/Cargo.toml --example curves -- \
-  --curve p256 --seed 1 --inputs 2000 --digest f766bc694927da3c
+  --curve p256 --seed 1 --inputs 2000 --digest c93e84a2a636501a
 cargo run --release --locked --manifest-path fuzz/Cargo.toml --features sim --example faults
 cargo build --release --locked --manifest-path fuzz/Cargo.toml \
   --example replay --example curves --target wasm32-wasip1
 node scripts/wasi.mjs fuzz/target/wasm32-wasip1/release/examples/curves.wasm \
-  --curve p256 --seed 1 --inputs 2000 --digest f766bc694927da3c
+  --curve p256 --seed 1 --inputs 2000 --digest c93e84a2a636501a
 RUSTFLAGS=-Ctarget-feature=+simd128 cargo build --release --locked \
   --manifest-path fuzz/Cargo.toml --example curves --target wasm32-wasip1 \
   --target-dir fuzz/target/simd128
