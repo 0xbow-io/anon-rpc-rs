@@ -141,7 +141,7 @@ Both constructors take the following options:
 | Option | Taken by | Description |
 | --- | --- | --- |
 | `start` | Both | How every worker starts: `{ tor: torConfig }` or `{ direct: true }`. On web, `{ tor }` or `{ specifier: workerInit }`. |
-| `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. |
+| `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. `pool.group(key, { callTimeoutMs })` sets it for one group, for example one that downloads large files. |
 | `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. A Tor worker whose bootstrap waits to retry at that point fails with `timeout` and a message that gives the bootstrap's last failure. The error carries that failure's `torKind`, such as `ClockSkew`, unless the kind is one of an exit failure. |
 | `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
 | `spare` | `WorkerPool` | How many started workers to keep for groups that have none. Default: `0`. |

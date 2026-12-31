@@ -408,12 +408,20 @@
       "error": "unsupported"
     }
   ],
-  "group_idle_close": [
+  "group_options": [
     {
       "name": "a negative group idle close",
       "group": {
         "key": "a",
         "idle_close_ms": -1
+      },
+      "error": "unsupported"
+    },
+    {
+      "name": "a negative group call timeout",
+      "group": {
+        "key": "a",
+        "call_timeout_ms": -1
       },
       "error": "unsupported"
     }

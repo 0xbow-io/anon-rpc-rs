@@ -281,7 +281,7 @@ void main() {
     expect(await text(pool.group('a'), server.url()), 'ok');
     // Another worker for the key serves the same group; with a budget of
     // one, another group's worker would wait.
-    final again = pool.group('a', idleClose: const Duration(minutes: 1));
+    final again = pool.group('a', idleClose: const Duration(minutes: 1), callTimeout: const Duration(minutes: 1));
     expect(await text(again, server.url()), 'ok');
     pool.close();
     await expectLater(text(again, server.url()), throwsCode(ErrorCode.closed));

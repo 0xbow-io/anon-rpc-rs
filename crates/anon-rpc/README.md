@@ -159,6 +159,8 @@ async fn workers() -> Result<(), anon_rpc::Error> {
 
 `AnonRpcWorker::tor` and `TlsRoots::mozilla` borrow the Mozilla roots from a table built into the binary, so a worker parses no root. `tor_with_roots` gives each worker a share of one `TlsRoots`, such as roots of your own.
 
+`pool.group_with(key, options)` takes a `GroupOptions` whose `idle_close` and `call_timeout` replace the pool's for that group. Give a group that downloads large files a longer `call_timeout` there.
+
 Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. When the budget is spent, a group that needs a worker waits, first come, first served. The least recently used group gives up its worker to it after that worker's calls and response bodies finish, or `call_timeout` after the group gave up its place. That group's later calls then wait for a place in turn. Which traffic shares a group is yours to decide.
 
 Closing a group's handle closes the group, also when the handle is dropped at once. A handle keeps the group it is bound to beside it, and only the pool's actor reads or writes that binding, so a handle's drop sends nothing and the pool keeps no table of handles. Handles cost the pool nothing after they are freed, however many a host frees at once. A close that reaches the actor before the handle is bound closes the group that its key names then.

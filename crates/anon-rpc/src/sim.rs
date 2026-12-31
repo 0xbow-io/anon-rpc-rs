@@ -188,6 +188,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A worker that is not ready in time hides the Tor kind its bootstrap waits on, such as ClockSkew.",
     },
     Canary {
+        name: "pool-group-keeps-the-pools-timeout",
+        sentence: "A group's own call timeout is ignored and the pool's ends its calls.",
+    },
+    Canary {
         name: "pool-drain-never-times-out",
         sentence: "A drained worker with a body still held stays open past call_timeout.",
     },

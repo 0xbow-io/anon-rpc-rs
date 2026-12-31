@@ -106,11 +106,15 @@ class AnonRpcWorker {
     _start(() async => _create(init(await start._rooted()).toJson(), anon_rpc_worker_replacing));
   }
 
-  AnonRpcWorker._group(WorkerPool pool, String key, Duration? idleClose) {
+  AnonRpcWorker._group(WorkerPool pool, String key, Duration? idleClose, Duration? callTimeout) {
     _groupPools[this] = pool;
     _start(() async {
       final handle = await pool._handle;
-      final group = PoolGroup(key: key, idleCloseMs: _milliseconds(idleClose));
+      final group = PoolGroup(
+        key: key,
+        idleCloseMs: _milliseconds(idleClose),
+        callTimeoutMs: _milliseconds(callTimeout),
+      );
       final out = calloc<Uint64>();
       try {
         withBytes(renderWire(group.toJson()), (pointer, length) {

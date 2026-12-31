@@ -22,4 +22,4 @@ export { RpcError };
 export type { ReplaceableWorker, ReplacingWorkerOptions } from "./replacing/types.js";
 export { routeHealth } from "./replacing/route-health.js";
 export { ReplacingWorker } from "./replacing/replacing-worker.js";
-export { WorkerPool, type WorkerGroup, type WorkerPoolOptions } from "./replacing/worker-pool.js";
+export { WorkerPool, type WorkerGroup, type WorkerGroupOptions, type WorkerPoolOptions } from "./replacing/worker-pool.js";

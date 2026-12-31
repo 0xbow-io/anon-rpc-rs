@@ -18,8 +18,8 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, ErrorCode, HostLoop, ReplacingOptions, Request, Stream as _, WorkerPool,
-    WorkerPoolOptions,
+    AnonRpcWorker, ErrorCode, GroupOptions, HostLoop, ReplacingOptions, Request, Stream as _,
+    WorkerPool, WorkerPoolOptions,
     vectors::{Clients, Events, NoEvents, SharedClients, Tor, TorError},
 };
 use anon_rpc_catalog::{
@@ -2001,6 +2001,45 @@ async fn idling(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
     Ok(())
 }
 
+async fn group_timeouts(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let mut options = WorkerPoolOptions::new(1);
+    options.call_timeout = Some(Duration::from_millis(CALL_TIMEOUT_MS));
+    let pool = WorkerPool::for_tests(started.start(&net, Vec::new()), options, &net)
+        .map_err(|error| error.to_string())?;
+    let mut patient = GroupOptions::default();
+    patient.call_timeout = Some(Duration::from_millis(4 * CALL_TIMEOUT_MS));
+    let download = pool
+        .group_with("download", patient)
+        .map_err(|error| error.to_string())?;
+    let read = pool.group("read").map_err(|error| error.to_string())?;
+    let (mut sender, mut waited) = mpsc::channel(1);
+    let task_net = net.clone();
+    let waiting = async move {
+        sleep(&task_net, WITHIN_MS).await;
+        sender.send(who(&read, live(0)).await).await.ok();
+        sender
+            .send(who(&read, live(2 * CALL_TIMEOUT_MS)).await)
+            .await
+            .ok();
+    };
+    net.spawn(Box::pin(waiting)).expect("a waiting call");
+    expect(
+        who(&download, live(2 * CALL_TIMEOUT_MS)).await,
+        Ok(0),
+        "a drained group with its own call timeout",
+    )?;
+    let after = waited.recv().await.unwrap_or(Err(ErrorCode::Closed));
+    expect(after, Ok(1), "the group that waited for the download")?;
+    let slow = waited.recv().await.unwrap_or(Err(ErrorCode::Closed));
+    expect(
+        slow,
+        Err(ErrorCode::Timeout),
+        "a group with the pool's call timeout",
+    )?;
+    pool.close();
+    Ok(())
+}
+
 async fn turnover(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
     let pool = WorkerPool::for_tests(
         started.start(&net, Vec::new()),
@@ -3341,6 +3380,18 @@ fn an_idle_group_frees_its_worker() {
         "idling",
         |canary| quietly(canary, idling),
         &[("pool-idle-never-closes", "past idle_close")],
+    );
+}
+
+#[test]
+fn a_groups_call_timeout_replaces_the_pools() {
+    quiet_check(
+        "group timeouts",
+        |canary| quietly(canary, group_timeouts),
+        &[(
+            "pool-group-keeps-the-pools-timeout",
+            "with its own call timeout",
+        )],
     );
 }
 

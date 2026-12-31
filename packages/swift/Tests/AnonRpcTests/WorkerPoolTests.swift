@@ -38,7 +38,7 @@ import Testing
         // A second worker for the key serves the same group, which releasing
         // the first leaves open; with a budget of one, another group's worker
         // would wait.
-        let again = try pool.group("a", idleClose: 60)
+        let again = try pool.group("a", idleClose: 60, callTimeout: 60)
         first = nil
         #expect(try await Self.text(again, server.url()) == "ok")
 

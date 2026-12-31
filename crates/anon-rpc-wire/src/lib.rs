@@ -23,8 +23,8 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, Body, ErrorCode, Headers, Method, Parts, ReplacingOptions, Request,
-    RequestFields, WorkerPoolOptions, paths,
+    AnonRpcWorker, Body, ErrorCode, GroupOptions, Headers, Method, Parts, ReplacingOptions,
+    Request, RequestFields, WorkerPoolOptions, paths,
 };
 use ct_base64::Alphabet;
 pub use json::Value;
@@ -324,11 +324,15 @@ impl PoolInit {
 pub struct PoolGroup {
     pub key: String,
     pub idle_close_ms: Option<f64>,
+    pub call_timeout_ms: Option<f64>,
 }
 
 impl PoolGroup {
-    pub fn idle_close(&self) -> Result<Option<Duration>, WireError> {
-        deadline("idle_close_ms", self.idle_close_ms)
+    pub fn options(&self) -> Result<GroupOptions, WireError> {
+        let mut options = GroupOptions::default();
+        options.idle_close = deadline("idle_close_ms", self.idle_close_ms)?;
+        options.call_timeout = deadline("call_timeout_ms", self.call_timeout_ms)?;
+        Ok(options)
     }
 }
 

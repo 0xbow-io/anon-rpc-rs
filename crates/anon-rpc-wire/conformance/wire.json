@@ -181,7 +181,7 @@
     "PoolGroup": {
       "valid": [
         { "name": "key only", "json": {"key": "account:0"} },
-        { "name": "every field", "json": {"key": "withdrawal:1", "idle_close_ms": 0} }
+        { "name": "every field", "json": {"key": "withdrawal:1", "idle_close_ms": 0, "call_timeout_ms": 600000} }
       ],
       "invalid": [
         { "name": "no key", "json": {"idle_close_ms": 1000} },

@@ -5,11 +5,13 @@ import native from "./NativeAnonRpc";
 import { created, fetchThrough, nextNativeId, rpcError } from "./AnonRpcWorker";
 import type { AnonFetch } from "./plain-values";
 import {
+  poolGroup,
   poolInit,
   replacingInit,
   wireStart,
   type ReplacingWorkerOptions,
   type WorkerGroup,
+  type WorkerGroupOptions,
   type WorkerPoolOptions,
 } from "./start";
 import { encodePoolGroup, encodePoolInit, encodeReplacingInit } from "./wire.g";
@@ -62,13 +64,14 @@ export class WorkerPool {
 
   /**
    * The group named `key`, made on first use; the same object until it is
-   * closed. `idleCloseMs` replaces the pool's for a group this call makes.
+   * closed. `idleCloseMs` and `callTimeoutMs` replace the pool's for a group
+   * this call makes.
    */
-  group(key: string, options: { idleCloseMs?: number } = {}): WorkerGroup {
+  group(key: string, options: WorkerGroupOptions = {}): WorkerGroup {
     const existing = this.#groups.get(key);
     if (existing) return existing;
     const id = nextNativeId();
-    const request = JSON.stringify(encodePoolGroup({ key, idle_close_ms: options.idleCloseMs }));
+    const request = JSON.stringify(encodePoolGroup(poolGroup(key, options)));
     created(native.poolGroup(this.#id, id, request));
     const groups = this.#groups;
     const group: WorkerGroup = {

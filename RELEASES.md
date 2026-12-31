@@ -45,6 +45,13 @@ keep their own changelogs, and specification changes are in the
   error's name, or `RemoteStreamClosed` when the stream closed without an
   error. An HTTP/2 call that never left a lost connection carries it too.
   The browser Tor worker does the same.
+- **Added: a call timeout for one pool group.** `WorkerPool::group_with`
+  takes a key and `GroupOptions`, whose `idle_close` and `call_timeout`
+  replace the pool's for that group. It replaces `group_with_idle_close`.
+  Node, React Native, Swift, Kotlin and Flutter take the same option in
+  `group`. Before, a pool's call timeout applied to all its groups, so a
+  pool that ended a short call after 90 seconds also ended a large
+  download then.
 - **Changed: a Tor worker that isn't ready in time gives the reason's
   `torKind`.** The `timeout` error carries the kind of the bootstrap's last
   failure, such as `ClockSkew`, unless it's the kind of an exit failure.

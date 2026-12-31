@@ -128,7 +128,7 @@ A notify that finds the result or the bytes in hand posts its token before it re
 ## Pools
 
 - `anon_rpc_pool_new` creates a worker pool (§5.2): replacing workers for isolation groups under one budget of live workers. Its JSON is `{"start", "max_workers", "spare", "idle_close_ms", "call_timeout_ms", "ready_timeout_ms"}`, where `start` and `max_workers` are required. `start` is as for `anon_rpc_worker_replacing`. It fails with `unsupported` when `max_workers` is 0 or `spare` exceeds it.
-- `anon_rpc_pool_group` returns the pool's isolation group for `{"key", "idle_close_ms"}` as a worker handle, which the caller frees with `anon_rpc_worker_free`. `idle_close_ms` replaces the pool's for a group this call makes. Every handle for one key refers to one group until the group closes. Each call returns a handle of its own. `anon_rpc_worker_close` closes the group and frees its place, and freeing a handle leaves it open. After the pool closes, the call fails with `closed`.
+- `anon_rpc_pool_group` returns the pool's isolation group for `{"key", "idle_close_ms", "call_timeout_ms"}` as a worker handle, which the caller frees with `anon_rpc_worker_free`. `idle_close_ms` and `call_timeout_ms` replace the pool's for a group this call makes. Every handle for one key refers to one group until the group closes. Each call returns a handle of its own. `anon_rpc_worker_close` closes the group and frees its place, and freeing a handle leaves it open. After the pool closes, the call fails with `closed`.
 - `anon_rpc_pool_close` closes every group and spare of the pool. Calls waiting for a place and later calls on its groups fail with `closed`. Closing twice has no further effect.
 - `anon_rpc_pool_free` frees the pool handle, which closes the pool.
 

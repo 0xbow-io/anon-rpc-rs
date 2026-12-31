@@ -10,8 +10,8 @@ use channel::{mpsc, oneshot};
 use poll_loop::Net;
 
 use super::{
-    Channels, Closed, Command, Lines, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter, RELEASES_MAX,
-    Release, WorkerPoolOptions,
+    Channels, Closed, Command, GroupOptions, Lines, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter,
+    RELEASES_MAX, Release, WorkerPoolOptions,
     flags::{Binding, Dirty, Ended, Flags, Tally},
 };
 use crate::{
@@ -29,6 +29,7 @@ struct GroupState {
     current: Option<u64>,
     generation: u64,
     idle_close: Option<Duration>,
+    call_timeout: Option<Duration>,
 }
 
 struct Use {
@@ -168,20 +169,20 @@ impl Pool {
             Command::Touch {
                 key,
                 binding,
-                idle_close,
+                options,
             } => {
                 if !self.closed {
-                    self.bind(Some(&key), &binding, idle_close);
+                    self.bind(Some(&key), &binding, options);
                     self.refill();
                 }
             }
             Command::Begin {
                 key,
                 binding,
-                idle_close,
+                options,
                 reply,
             } => {
-                let begun = self.begin(key.as_deref(), &binding, idle_close);
+                let begun = self.begin(key.as_deref(), &binding, options);
                 let _ = reply.send(begun);
             }
             Command::Start { use_id, reply } => self.start_for(use_id, reply),
@@ -208,7 +209,7 @@ impl Pool {
         }
     }
 
-    fn keyed(&mut self, key: &str, idle_close: Option<Duration>) -> u64 {
+    fn keyed(&mut self, key: &str, options: GroupOptions) -> u64 {
         if let Some(group) = self.keys.get(key) {
             return *group;
         }
@@ -220,13 +221,18 @@ impl Pool {
                 key: key.to_owned(),
                 current: None,
                 generation: 0,
-                idle_close: idle_close.or(self.options.idle_close),
+                idle_close: options.idle_close.or(self.options.idle_close),
+                call_timeout: if sim_canary!("pool-group-keeps-the-pools-timeout") {
+                    self.options.call_timeout
+                } else {
+                    options.call_timeout.or(self.options.call_timeout)
+                },
             },
         );
         group
     }
 
-    fn bind(&mut self, key: Option<&str>, binding: &Binding, idle_close: Option<Duration>) -> u64 {
+    fn bind(&mut self, key: Option<&str>, binding: &Binding, options: GroupOptions) -> u64 {
         if let Some(group) = binding.group() {
             return group;
         }
@@ -235,7 +241,7 @@ impl Pool {
             binding.bind(gone);
             return gone;
         };
-        let group = self.keyed(key, idle_close);
+        let group = self.keyed(key, options);
         if sim_canary!("pool-binds-handles-in-a-table") {
             if self.canary_bound >= CANARY_TABLE_MAX {
                 return group;
@@ -270,13 +276,13 @@ impl Pool {
         &mut self,
         key: Option<&str>,
         binding: &Binding,
-        idle_close: Option<Duration>,
+        options: GroupOptions,
     ) -> Result<(Replacing, Arc<Tally>), Error> {
         if self.closed {
             return Err(Error::closed());
         }
         let known = binding.group().is_some();
-        let group = self.bind(key, binding, idle_close);
+        let group = self.bind(key, binding, options);
         if known && !self.groups.contains_key(&group) {
             return Err(Error::closed());
         }
@@ -305,6 +311,10 @@ impl Pool {
         Ok((used.replacing.clone(), used.tally.clone()))
     }
 
+    fn call_timeout(&self, group: u64) -> Option<Duration> {
+        self.groups.get(&group).and_then(|state| state.call_timeout)
+    }
+
     fn new_use(&mut self, group: u64) -> u64 {
         let use_id = self.id();
         let starter = PoolStarter {
@@ -312,7 +322,7 @@ impl Pool {
             use_id,
         };
         let options = ReplacingOptions {
-            call_timeout: self.options.call_timeout,
+            call_timeout: self.call_timeout(group),
             ready_timeout: self.options.ready_timeout,
         };
         let replacing = Replacing::new(Arc::new(starter), options, self.net.clone());
@@ -652,7 +662,7 @@ impl Pool {
         }
         if idle {
             self.close_use(use_id);
-        } else if let Some(call_timeout) = self.options.call_timeout {
+        } else if let Some(call_timeout) = self.call_timeout(group) {
             self.after(call_timeout, Command::DeadlineFire(use_id));
         }
     }

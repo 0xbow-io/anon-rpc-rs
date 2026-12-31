@@ -617,16 +617,22 @@ data class PoolGroup(
      * is.
      */
     val idleCloseMs: Double? = null,
+    /**
+     * The pool's `call_timeout_ms` in its place, for a group this call makes; checked as the pool's
+     * is.
+     */
+    val callTimeoutMs: Double? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun PoolGroup.Companion.fromJson(json: Any?): PoolGroup {
-    val o = Wire.obj(json, "PoolGroup", setOf("key", "idle_close_ms"))
+    val o = Wire.obj(json, "PoolGroup", setOf("key", "idle_close_ms", "call_timeout_ms"))
     return PoolGroup(
         key = Wire.string(Wire.required(o, "key", "PoolGroup"), "PoolGroup"),
         idleCloseMs = Wire.present(o, "idle_close_ms")?.let { Wire.number(it, "PoolGroup") },
+        callTimeoutMs = Wire.present(o, "call_timeout_ms")?.let { Wire.number(it, "PoolGroup") },
     )
 }
 
@@ -634,6 +640,7 @@ fun PoolGroup.Companion.fromJson(json: Any?): PoolGroup {
 fun PoolGroup.toJson(): JSONObject = JSONObject().also { o ->
     o.put("key", key)
     idleCloseMs?.let { o.put("idle_close_ms", Wire.finite(it)) }
+    callTimeoutMs?.let { o.put("call_timeout_ms", Wire.finite(it)) }
 }
 
 @AnonRpcWireApi

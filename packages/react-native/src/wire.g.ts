@@ -488,14 +488,20 @@ export type PoolGroup = {
    * The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
    */
   idle_close_ms?: number;
+  /**
+   * The pool's `call_timeout_ms` in its place, for a group this call makes; checked as the pool's
+   * is.
+   */
+  call_timeout_ms?: number;
 };
 
 export function decodePoolGroup(json: unknown): PoolGroup {
-  const o = object(json, "PoolGroup", ["key", "idle_close_ms"]);
+  const o = object(json, "PoolGroup", ["key", "idle_close_ms", "call_timeout_ms"]);
   const value: PoolGroup = {
     key: string(required(o, "key", "PoolGroup"), "PoolGroup"),
   };
   if (o.idle_close_ms != null) value.idle_close_ms = finite(o.idle_close_ms, "PoolGroup");
+  if (o.call_timeout_ms != null) value.call_timeout_ms = finite(o.call_timeout_ms, "PoolGroup");
   return value;
 }
 
@@ -503,6 +509,7 @@ export function encodePoolGroup(value: PoolGroup): unknown {
   const o: Record<string, unknown> = {};
   o.key = string(value.key, "PoolGroup");
   if (value.idle_close_ms !== undefined) o.idle_close_ms = finite(value.idle_close_ms, "PoolGroup");
+  if (value.call_timeout_ms !== undefined) o.call_timeout_ms = finite(value.call_timeout_ms, "PoolGroup");
   return o;
 }
 

@@ -25,6 +25,14 @@ export type WorkerPoolOptions<W extends ReplaceableWorker> = ReplacingWorkerOpti
   idleCloseMs?: number;
 };
 
+/** What a group can set in place of its pool's options. */
+export type WorkerGroupOptions = {
+  /** How long the group's worker may go with no call pending before it closes. */
+  idleCloseMs?: number;
+  /** How long a call of the group may take once its worker is ready, to the end of its response body. */
+  callTimeoutMs?: number;
+};
+
 /** One isolation group of a WorkerPool: a `fetch` over a worker of its own. */
 export type WorkerGroup = {
   /** A standard `fetch`, bound so that it works as a free function. */
@@ -99,15 +107,21 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
 
   /**
    * The group named `key`, made on first use; the same object until it is
-   * closed. `idleCloseMs` overrides the pool's for a group this call makes.
+   * closed. `idleCloseMs` and `callTimeoutMs` override the pool's for a group
+   * this call makes.
    */
-  group(key: string, options: { idleCloseMs?: number } = {}): WorkerGroup {
+  group(key: string, options: WorkerGroupOptions = {}): WorkerGroup {
     if (this.#closed) throw closedError();
     if (this.#refused) throw this.#refused;
     let group = this.#groups.get(key);
     if (!group) {
       checkDeadline("idleCloseMs", options.idleCloseMs);
-      group = this.#makeGroup(key, options.idleCloseMs ?? this.#options.idleCloseMs);
+      checkDeadline("callTimeoutMs", options.callTimeoutMs);
+      group = this.#makeGroup(
+        key,
+        options.idleCloseMs ?? this.#options.idleCloseMs,
+        options.callTimeoutMs ?? this.#options.callTimeoutMs,
+      );
       this.#groups.set(key, group);
       this.#refill();
     }
@@ -132,8 +146,8 @@ export class WorkerPool<W extends ReplaceableWorker = ReplaceableWorker> {
     for (const spare of this.#spares.splice(0)) closeSpare(spare, () => this.#release(false));
   }
 
-  #makeGroup(key: string, idleCloseMs: number | undefined): WorkerGroup {
-    const { callTimeoutMs, readyTimeoutMs } = this.#options;
+  #makeGroup(key: string, idleCloseMs: number | undefined, callTimeoutMs: number | undefined): WorkerGroup {
+    const { readyTimeoutMs } = this.#options;
     let use: Use<W> | undefined;
     let closed = false;
     let idle: ReturnType<typeof setTimeout> | undefined;
