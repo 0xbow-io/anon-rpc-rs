@@ -41,6 +41,7 @@ tls-stream = { path = "../../libs/tls-stream/crates/tls-stream", version = "0.1.
 
 [dev-dependencies]
 anon-rpc-nym-sim = { path = "../anon-rpc-nym-sim" }
+http1 = { path = "../../libs/http1/crates/http1", features = ["sim"] }
 tcpip-client = { path = "../../libs/tcpip/crates/tcpip", features = ["sim"] }
 
 [[test]]

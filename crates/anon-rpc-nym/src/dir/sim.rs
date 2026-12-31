@@ -46,6 +46,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A node without a key for the current rotation stays in the directory.",
     },
     Canary {
+        name: "dir-counts-absent-pages",
+        sentence: "An empty page past the directory's end counts towards its pages, so the set never completes.",
+    },
+    Canary {
         name: "dir-skew-reads-expired",
         sentence: "A clock behind the signed epoch reads as an expired directory, not clock skew.",
     },

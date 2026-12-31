@@ -1,3 +1,8 @@
+use http_url::Url;
+use poll_loop::ByteStream;
+
+use crate::signed::{Connection, exchange};
+
 pub struct Canary {
     pub name: &'static str,
     pub sentence: &'static str,
@@ -23,6 +28,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "dead-exit-waits-for-boot",
         sentence: "An exit that forwards nothing is kept until the whole boot times out.",
+    },
+    Canary {
+        name: "directory-page-stays-compressed",
+        sentence: "A compressed directory page reaches the parser as it came.",
+    },
+    Canary {
+        name: "directory-page-unbounded",
+        sentence: "A small compressed page decodes to any number of bytes.",
     },
     Canary {
         name: "failed-gateway-kept",
@@ -66,4 +79,14 @@ pub(crate) use anon_rpc_nym::sim::armed;
 
 pub fn arm(name: Option<&'static str>) {
     anon_rpc_nym::sim::arm(name);
+}
+
+pub async fn directory_page(stream: Box<dyn ByteStream>) -> Option<Vec<u8>> {
+    let url = Url::parse("https://signer.sim.test/page").ok()?;
+    let connection = Connection {
+        host: url.host_str().to_owned(),
+        stream,
+    };
+    let (status, body, _) = exchange(connection, &url).await?;
+    (status == 200).then_some(body)
 }

@@ -15,6 +15,9 @@ use super::snapshot::Snapshot;
 pub const PENDING_MAX: usize = 128;
 
 pub const PROOF_TRIES_MAX: u8 = 3;
+pub const PAGES_AHEAD: u64 = 11;
+
+const _: () = assert!(PAGES_AHEAD >= 1 && PAGES_AHEAD <= records::PAGES_MAX);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -326,8 +329,15 @@ impl Fetch {
         self.outbox.send(Purpose::Proof(key, tries), url)
     }
 
+    fn request_pages_ahead(&mut self) -> Result<(), DirError> {
+        for page in 0..PAGES_AHEAD {
+            self.request_page(page)?;
+        }
+        Ok(())
+    }
+
     fn start(&mut self) -> Result<(), DirError> {
-        self.request_page(0)?;
+        self.request_pages_ahead()?;
         self.request_identities()?;
         self.request_score_page(0)?;
         for key in [
@@ -378,7 +388,7 @@ impl Fetch {
                 self.outbox
                     .cancel(|p| !matches!(p, Purpose::RecordsPage(_)));
                 self.records = RecordSet::new(self.snapshot.height);
-                self.request_page(0)
+                self.request_pages_ahead()
             }
             Purpose::Identities => self.request_identities(),
             _ => {
@@ -394,7 +404,10 @@ impl Fetch {
         let first = self.records.total().is_none();
         self.records.feed_page(page, body)?;
         if first {
-            for later in 1..self.records.pages().unwrap_or(1) {
+            let pages = self.records.pages().unwrap_or(1);
+            self.outbox
+                .cancel(|p| !matches!(p, Purpose::RecordsPage(at) if *at >= pages));
+            for later in PAGES_AHEAD..pages {
                 self.request_page(later)?;
             }
         }

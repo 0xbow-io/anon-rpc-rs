@@ -26,9 +26,9 @@ use crate::nodes;
 
 const CACHE_KEY: &str = "nym-directory";
 
-struct Connection {
-    host: String,
-    stream: Box<dyn ByteStream>,
+pub(crate) struct Connection {
+    pub(crate) host: String,
+    pub(crate) stream: Box<dyn ByteStream>,
 }
 
 struct Answer {
@@ -287,7 +287,7 @@ async fn answer(
     }
 }
 
-type Got = (u16, Vec<u8>, Option<Connection>);
+pub(crate) type Got = (u16, Vec<u8>, Option<Connection>);
 
 async fn ask(
     net: &Arc<dyn Net>,
@@ -304,13 +304,14 @@ async fn ask(
     exchange(open(net, tls, &url).await?, &url).await
 }
 
-async fn exchange(mut connection: Connection, url: &Url) -> Option<Got> {
+pub(crate) async fn exchange(mut connection: Connection, url: &Url) -> Option<Got> {
     let request = http::Request {
         method: "GET",
         path: url.path_and_query(),
         headers: &[
             ("host", url.authority().as_bytes()),
             ("accept", b"application/json"),
+            ("accept-encoding", http1::GZIP),
         ],
         body: &[],
     };

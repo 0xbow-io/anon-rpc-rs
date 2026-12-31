@@ -361,7 +361,10 @@ impl RecordSet {
         }
         let head = head.ok_or(DirError::Malformed(part))?;
         self.check_page(page, &head)?;
-        self.pages_seen |= 1 << page;
+        if self.pages().is_some_and(|pages| page < pages) || dir_canary!("dir-counts-absent-pages")
+        {
+            self.pages_seen |= 1 << page;
+        }
         Ok(())
     }
 

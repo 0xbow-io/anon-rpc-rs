@@ -6,7 +6,7 @@
 mod host;
 
 use std::future::poll_fn;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
@@ -16,18 +16,21 @@ use anon_rpc_nym::mix::Cover;
 use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::route::Topology;
 use anon_rpc_nym_native::STREAMS_MAX;
-use anon_rpc_nym_native::sim::{CANARIES, arm};
+use anon_rpc_nym_native::sim::{CANARIES, arm, directory_page};
 use anon_rpc_nym_native::{Config, Directory, Dirs, Failure, Fetched, Nym};
 use anon_rpc_nym_sim::exit::Manner;
 use anon_rpc_nym_sim::mixnet::{EXITS, Faults, Mixnet};
 use anon_rpc_nym_sim::names::{MISSING, ONLY_V6, SILENT};
-use poll_loop::sim::World;
+use http1::sim::{GzipShape, gzip_peer};
+use poll_loop::sim::{SimListener, World};
 use poll_loop::{BoxFuture, ByteStream, Net};
 use tcpip::sim::peer::{content, serve_request};
 
 use crate::host::Host;
 
 const SERVER: &str = "1.1.1.1";
+const PAGES: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 9, 0, 1)), 443);
+const PAGE_SEEDS: u64 = 12;
 const NAMED: &str = "rpc.test";
 const SEEDS: u64 = 4;
 
@@ -62,6 +65,7 @@ struct Case {
     nym: Nym,
     start: Arc<dyn Fn() -> Nym + Send + Sync>,
     host: Arc<Mutex<Host>>,
+    pages: Arc<SimListener>,
 }
 
 struct Scenario {
@@ -338,6 +342,65 @@ fn keeps_the_exit(case: Case) -> BoxFuture<Result<(), String>> {
     })
 }
 
+async fn send_page(stream: &mut dyn ByteStream, wire: &[u8]) -> Result<(), String> {
+    let mut asked = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !asked.ends_with(b"\r\n\r\n") {
+        let read = poll_fn(|cx| stream.poll_read(cx, &mut buf)).await;
+        let read = read.map_err(wrong)?;
+        check(read > 0, "the client hung up before its request ended")?;
+        asked.extend_from_slice(&buf[..read]);
+    }
+    let asked = String::from_utf8_lossy(&asked).to_ascii_lowercase();
+    check(
+        asked.contains("accept-encoding: gzip"),
+        "pages travel uncompressed",
+    )?;
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n",
+        wire.len()
+    );
+    let bytes = [head.as_bytes(), wire, b"\r\n0\r\n\r\n"].concat();
+    let mut rest = &bytes[..];
+    while !rest.is_empty() {
+        let wrote = poll_fn(|cx| stream.poll_write(cx, rest)).await;
+        rest = &rest[wrote.map_err(wrong)?..];
+    }
+    Ok(())
+}
+
+fn reads_compressed_pages(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        let shapes = [
+            GzipShape::Whole,
+            GzipShape::Members,
+            GzipShape::Truncated,
+            GzipShape::Corrupt,
+            GzipShape::Bomb,
+        ];
+        for seed in 0..PAGE_SEEDS {
+            for shape in shapes {
+                let peer = gzip_peer(shape, seed);
+                let (pages, wire) = (Arc::clone(&case.pages), peer.wire);
+                let serving = async move {
+                    let accepted = poll_fn(|cx| pages.poll_accept(cx)).await;
+                    if let Ok(mut stream) = accepted {
+                        let _ = send_page(&mut *stream, &wire).await;
+                        let _ = poll_fn(|cx| stream.poll_read(cx, &mut [0; 1])).await;
+                    }
+                };
+                case.net.spawn(Box::pin(serving)).map_err(wrong)?;
+                let stream = case.net.connect(PAGES).await.map_err(wrong)?;
+                let page = directory_page(stream).await;
+                let good = matches!(shape, GzipShape::Whole | GzipShape::Members);
+                let expected = good.then_some(peer.payload);
+                check(page == expected, format!("a {shape:?} page was misread"))?;
+            }
+        }
+        Ok(())
+    })
+}
+
 fn no_gateway(case: Case) -> BoxFuture<Result<(), String>> {
     Box::pin(async move {
         let failed = case.nym.connect(SERVER, 443).await.map(|_| ());
@@ -500,6 +563,14 @@ const SCENARIOS: &[Scenario] = &[
         run: no_gateway,
     },
     Scenario {
+        name: "compressed directory pages",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Full,
+        run: reads_compressed_pages,
+    },
+    Scenario {
         name: "untrusted directory",
         exits: HONEST,
         down: &[],
@@ -515,6 +586,11 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("choices-forgotten", "restarts"),
     ("closed-client-lingers", "closed during a lookup"),
     ("dead-exit-waits-for-boot", "dead exits"),
+    (
+        "directory-page-stays-compressed",
+        "compressed directory pages",
+    ),
+    ("directory-page-unbounded", "compressed directory pages"),
     ("failed-gateway-kept", "two gateways down"),
     ("finished-pings-kept", "busy and quiet"),
     ("idle-client-kept", "idle"),
@@ -531,6 +607,7 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
     let world = World::new(seed);
     let direct = SocketAddr::new(SERVER.parse().expect("an address"), 443);
     let trap = world.listen(direct).expect("a free address");
+    let pages = Arc::new(world.listen(PAGES).expect("a free address"));
     let mut key = [3u8; 32];
     key[..8].copy_from_slice(&seed.to_le_bytes());
     let mut rng = Drbg::new(&key);
@@ -562,6 +639,7 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
         nym: start(),
         start: Arc::new(start),
         host,
+        pages,
     };
     let ran = world.block_on((scenario.run)(case));
     let ran = ran.map_err(wrong).and_then(|ran| ran);

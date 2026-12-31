@@ -169,6 +169,7 @@ pub enum Case {
     RecordReplayed,
     IdentityChanged,
     KeyWithdrawn,
+    FewerPages,
     ScoreChanged,
     RolesOtherHeight,
     ProofHeightLabel,
@@ -177,7 +178,9 @@ pub enum Case {
     Expired,
 }
 
-pub const CASES: [Case; 20] = [
+const FEWER_ROWS: usize = 4_200;
+
+pub const CASES: [Case; 21] = [
     Case::Honest,
     Case::OneSignerLies,
     Case::LiarAndSilent,
@@ -192,6 +195,7 @@ pub const CASES: [Case; 20] = [
     Case::RecordReplayed,
     Case::IdentityChanged,
     Case::KeyWithdrawn,
+    Case::FewerPages,
     Case::ScoreChanged,
     Case::RolesOtherHeight,
     Case::ProofHeightLabel,
@@ -208,7 +212,8 @@ pub fn expected(case: Case, role: u8) -> Result<(), DirError> {
         | Case::OneSignerLies
         | Case::HeightsSpread
         | Case::RecordDroppedOneSource
-        | Case::KeyWithdrawn => Ok(()),
+        | Case::KeyWithdrawn
+        | Case::FewerPages => Ok(()),
         Case::LiarAndSilent | Case::SignersSplit => Err(DirError::SignersDisagree),
         Case::TwoSilent => Err(DirError::SignersSilent),
         Case::TwoLieTogether | Case::RecordDropped | Case::RecordChanged | Case::RecordReplayed => {
@@ -427,6 +432,16 @@ fn mutate_rows(
             });
             return Some(node);
         }
+        Case::FewerPages => {
+            let mut spare = rows.len().saturating_sub(FEWER_ROWS);
+            rows.retain(|row| {
+                let id = row["node"]["node_id"].as_u64();
+                let kept = id.is_none_or(|id| active.iter().any(|node| u64::from(*node) == id));
+                let drop = !kept && spare > 0;
+                spare -= usize::from(drop);
+                !drop
+            });
+        }
         _ => {}
     }
     None
@@ -501,10 +516,11 @@ impl World {
             Case::RecordDropped
             | Case::RecordChanged
             | Case::RecordReplayed
-            | Case::KeyWithdrawn => paginate(directory.height, &rows, total),
+            | Case::KeyWithdrawn
+            | Case::FewerPages => paginate(directory.height, &rows, total),
             _ => honest_pages,
         };
-        if case == Case::KeyWithdrawn {
+        if matches!(case, Case::KeyWithdrawn | Case::FewerPages) {
             directory.accumulator = oracle_lthash(rows.iter().map(oracle_leaf));
         }
         let mut identities = capture.get("node-identities").to_vec();
@@ -583,7 +599,10 @@ impl World {
         }
         let page = query_value(url, "page").and_then(|p| p.parse::<usize>().ok());
         if path.starts_with(&format!("/v1/directory/entries/{height}/records")) {
-            let body = self.pages.get(page?)?.clone();
+            let page = page?;
+            let Some(body) = self.pages.get(page).cloned() else {
+                return Some(self.empty_page(page));
+            };
             let drop = self.case == Case::RecordDroppedOneSource && signer == 0;
             return Some(if drop { dropped_row(&body) } else { body });
         }
@@ -597,6 +616,16 @@ impl World {
             return self.scores.get(page?).cloned();
         }
         None
+    }
+
+    fn empty_page(&self, page: usize) -> Vec<u8> {
+        let first: serde_json::Value = serde_json::from_slice(&self.pages[0]).expect("page json");
+        let total = &first["entries"]["pagination"]["total"];
+        let body = serde_json::json!({
+            "height": self.directory.height.to_string(),
+            "entries": {"pagination": {"total": total, "page": page, "size": 0}, "data": []},
+        });
+        serde_json::to_vec(&body).expect("json")
     }
 
     fn serve_rpc(&self, url: &str) -> Option<Vec<u8>> {
@@ -667,7 +696,12 @@ fn pump<S>(
 ) -> Result<(), DirError> {
     let mut queue: std::collections::VecDeque<Request> = first.into();
     let mut served = 0usize;
-    while let Some(request) = queue.pop_front() {
+    let newest_first = world.seed % 2 == 0;
+    while let Some(request) = if newest_first {
+        queue.pop_back()
+    } else {
+        queue.pop_front()
+    } {
         served += 1;
         assert!(served < ROUNDS_MAX * 64, "the refresh never settles");
         let (status, body) = world.serve(&request);

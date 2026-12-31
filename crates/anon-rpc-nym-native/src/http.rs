@@ -1,7 +1,7 @@
 use std::fmt;
 use std::future::poll_fn;
 
-use http1::{AwaitingHead, Body, HeadRead};
+use http1::{AwaitingHead, Body, DECODED_PER_WIRE_MAX, Gunzip, HeadRead};
 use poll_loop::{ByteStream, NetError};
 
 use crate::bounds::HTTP_READ_BYTES;
@@ -49,8 +49,36 @@ pub(crate) async fn exchange(
     bytes.extend_from_slice(request.body);
     write_all(stream, &bytes).await?;
     let mut held = Vec::new();
-    let (status, body) = read_head(stream, request.method, &mut held).await?;
-    read_body(stream, status, body, held, body_max).await
+    let (status, gzip, body) = read_head(stream, request.method, &mut held).await?;
+    let mut answered = read_body(stream, status, body, held, body_max).await?;
+    if gzip && !sim_canary!("directory-page-stays-compressed") {
+        answered.body = gunzip(&answered.body, body_max)?;
+    }
+    Ok(answered)
+}
+
+fn gunzip(mut encoded: &[u8], body_max: usize) -> Result<Vec<u8>, Broken> {
+    let unbounded = sim_canary!("directory-page-unbounded");
+    let mut gunzip = Gunzip::new(if unbounded {
+        u64::MAX
+    } else {
+        DECODED_PER_WIRE_MAX
+    });
+    let mut out = Vec::new();
+    // Bound: each turn takes input or writes output, up to `body_max` of it.
+    loop {
+        let before = (encoded.len(), out.len());
+        let decoded = gunzip.decode(&mut encoded, &mut out);
+        decoded.map_err(|_| Broken::Malformed)?;
+        if out.len() > body_max && !unbounded {
+            return Err(Broken::TooLong);
+        }
+        if before == (encoded.len(), out.len()) {
+            break;
+        }
+    }
+    gunzip.finish().map_err(|_| Broken::Malformed)?;
+    Ok(out)
 }
 
 async fn write_all(stream: &mut dyn ByteStream, mut bytes: &[u8]) -> Result<(), Broken> {
@@ -70,7 +98,7 @@ async fn read_head(
     stream: &mut dyn ByteStream,
     method: &str,
     bytes: &mut Vec<u8>,
-) -> Result<(u16, Body), Broken> {
+) -> Result<(u16, bool, Body), Broken> {
     let mut parser = AwaitingHead::for_method(method);
     // Bound: each turn reads at least one byte or uses a bytes head, and the parser bounds the head.
     loop {
@@ -89,7 +117,11 @@ async fn read_head(
                 used_bytes,
             } => {
                 bytes.drain(..used_bytes);
-                return Ok((head.status, body));
+                let codings = head.headers();
+                let codings =
+                    codings.filter(|(name, _)| name.eq_ignore_ascii_case("content-encoding"));
+                let gzip = http1::is_gzip(codings.map(|(_, value)| value));
+                return Ok((head.status, gzip, body));
             }
         }
     }

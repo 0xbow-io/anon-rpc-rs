@@ -38,8 +38,8 @@ pub const NAMES_CACHED_MAX: usize = 64;
 pub const TTL_SECONDS_MIN: u32 = 30;
 pub const TTL_SECONDS_MAX: u32 = 3_600;
 pub const HTTP_READ_BYTES: usize = 16 * 1_024;
-pub const DIRECTORY_REQUESTS_MAX: usize = 8;
-pub const DIRECTORY_CONNECTIONS_KEPT_MAX: usize = 8;
+pub const DIRECTORY_REQUESTS_MAX: usize = 16;
+pub const DIRECTORY_CONNECTIONS_KEPT_MAX: usize = 16;
 pub const DIRECTORY_REQUEST_MS_MAX: u64 = 15_000;
 pub const DIRECTORY_FETCH_MS_MAX: u64 = 45_000;
 
