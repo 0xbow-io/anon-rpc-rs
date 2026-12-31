@@ -4,7 +4,7 @@
 
 ### Removed
 
-- The `xwing-mlkem` crate, with its X-Wing and MLKEM1024-P384 hybrid KEMs, their tests, vectors, Lean proofs and specifications, fuzz targets, benchmarks and dudect tests, is gone from this copy, because anon-rpc-rs uses only ML-KEM. `crates/ml-kem` keeps its tests, proofs, vectors and benchmarks. The fuzz workspace moves to `fuzz/` with ml-kem's targets and replay, the ML-KEM dudect tests and the noble vector generator move to `crates/ml-kem/examples`, and the ML-KEM half of `convert.py` moves to `crates/ml-kem/tests/data`. The X25519 tests go with the crate too, and `libs/ecc` keeps its own; `crates/xwing-mlkem-bench` still measures the first-party X25519 against x25519-dalek.
+- The `xwing-mlkem` crate, with its X-Wing and MLKEM1024-P384 hybrid KEMs, their tests, vectors, Lean proofs and specifications, fuzz targets, benchmarks and dudect tests, is gone from this copy, because anon-rpc-rs uses only ML-KEM. `crates/ml-kem` keeps its tests, proofs, vectors and benchmarks. The fuzz workspace moves to `fuzz/` with ml-kem's targets and replay, the ML-KEM dudect tests and the noble vector generator move to `crates/ml-kem/examples`, and the ML-KEM half of `convert.py` moves to `crates/ml-kem/tests/data`. The X25519 tests go with the crate too, and `libs/ecc` keeps its own; `bench/` still measures the first-party X25519 against x25519-dalek.
 
 xwing-mlkem holds `ml-kem`, the first-party ML-KEM-768 and ML-KEM-1024 of the Privacy Pools v2 Rust SDK. It has no release, and its API might change before 0.1.0.
 

@@ -71,7 +71,7 @@ The release crates are the crates in the release dependency trees, listed in `SH
 - An item under the `fuzz`, `sim` or `test-route` feature.
 - An item under a `cfg` that is always false, such as `cfg(any())`.
 
-A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is in neither `SHIPPED_CRATES` nor `TOOL_CRATES` and isn't exempt. A crate in a directory named `bench`, `compare` or `fuzz` is exempt. So are the other benchmarks, vector generators, the simulator, test support and the oracles the fuzz targets compare against, which `TOOLING` in `xtask/src/hygiene/coverage.rs` lists with their reasons. The step also fails on an entry of either list that holds no crate, and on a directory that is in both. A `scan-coverage` failure exits with 2.
+A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is in neither `SHIPPED_CRATES` nor `TOOL_CRATES` and isn't exempt. A crate in a directory named `bench`, `compare` or `fuzz` is exempt. So are the other benchmarks, vector generators, the simulator, test support and the oracles the fuzz targets compare against, which `TOOLING` in `xtask/src/hygiene/coverage.rs` lists with their reasons. The step also fails on an entry of either list that holds no crate, on a directory that is in both, and on a crate in a library's `crates/` directory that isn't in `SHIPPED_CRATES`, because benchmarks go in the library's `bench/` and oracles in its `oracles/`. A `scan-coverage` failure exits with 2.
 
 Before it reads the tree, every check runs on a fixed negative case and compares what it finds with the expected lines. A check that misses a case it must catch, or flags one it must pass, stops the command with an error, so a broken scan can't report a clean tree.
 

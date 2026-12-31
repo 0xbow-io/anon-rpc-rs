@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [[bin]]
 name = "keccak-measure"
-path = "../crates/keccak-kmac-bench/src/bin/measure.rs"
+path = "../bench/src/bin/measure.rs"
 
 [dependencies]
 keccak-kmac = { path = "../crates/keccak-kmac", default-features = false, features = ["std"] }

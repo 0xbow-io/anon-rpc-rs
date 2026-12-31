@@ -32,4 +32,4 @@ must_use_candidate = "allow"
 # The same algorithm statics rustls's aws-lc-rs provider verifies certificates with.
 rustls-pki-types = { version = "1.16.0", default-features = false }
 rustls-webpki = { version = "0.103.17", default-features = false, features = ["aws-lc-rs"] }
-x509-verify = { path = "../x509-verify", version = "0.1.0-alpha.0" }
+x509-verify = { path = "../../crates/x509-verify", version = "0.1.0-alpha.0" }

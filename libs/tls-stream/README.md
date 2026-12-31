@@ -1,6 +1,6 @@
 # tls-stream
 
-The HTTPS client side of anon-rpc's direct path. It runs the TLS client from `libs/tls` over a `poll-loop` `ByteStream`, in place of `rustls`, `tokio-rustls` and `webpki-roots`. The crate depends only on libraries in this repository: `poll-loop`, `sha2-hmac`, `tls-client`, `tls-client-floor` and `x509-verify`.
+The HTTPS client side of anon-rpc's direct path. It runs the TLS client from `libs/tls` over a `poll-loop` `ByteStream`, in place of `rustls`, `tokio-rustls` and `webpki-roots`. The crate depends only on libraries in this repository: `poll-loop`, `ecc-field`, `tls-client`, `tls-client-floor` and `x509-verify`.
 
 ```rust,no_run
 use std::future::poll_fn;

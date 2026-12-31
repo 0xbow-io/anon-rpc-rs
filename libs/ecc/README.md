@@ -250,10 +250,10 @@ On wasm32 it counts wasmtime fuel, one unit an executed wasm operator, under a h
 
 ```sh
 cargo build --release --manifest-path libs/ecc/bench/Cargo.toml --bin ops --target wasm32-wasip1
-cargo build --release --manifest-path libs/xwing-mlkem/crates/xwing-mlkem-bench/wasm-fuel/Cargo.toml
+cargo build --release --manifest-path libs/xwing-mlkem/bench/wasm-fuel/Cargo.toml
 libs/ecc/bench/target/release/measure --iters 128 \
   --wasm libs/ecc/bench/target/wasm32-wasip1/release/ops.wasm \
-  --fuel-host libs/xwing-mlkem/crates/xwing-mlkem-bench/wasm-fuel/target/release/wasm-fuel
+  --fuel-host libs/xwing-mlkem/bench/wasm-fuel/target/release/wasm-fuel
 ```
 
 ## License

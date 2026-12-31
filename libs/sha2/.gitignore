@@ -1,3 +1,3 @@
 /target
-/crates/sha2-hmac-bench/target
+/bench/target
 /fuzz/target
