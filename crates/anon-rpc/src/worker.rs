@@ -197,7 +197,6 @@ impl AnonRpcWorker {
     ) -> AnonRpcWorker {
         let config = poll_loop::RuntimeConfig {
             name: "anon-rpc-test-worker".to_owned(),
-            storage_dir: None,
         };
         let mut home = Home::Joined;
         let net: Arc<dyn Net> = if let Some(net) = net {
@@ -268,7 +267,6 @@ impl AnonRpcWorker {
     ) -> AnonRpcWorker {
         let config = poll_loop::RuntimeConfig {
             name: name.to_owned(),
-            storage_dir: None,
         };
         match poll_loop::Runtime::start(config) {
             Ok(runtime) => {

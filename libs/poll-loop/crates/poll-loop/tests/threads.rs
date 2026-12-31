@@ -33,7 +33,6 @@ fn a_dropped_runtime_ends_its_idle_loop_thread() {
     for index in 0..RUNTIMES {
         let runtime = Runtime::start(RuntimeConfig {
             name: format!("linger-{index}"),
-            storage_dir: None,
         })
         .expect("the loop starts");
         std::thread::sleep(SETTLE);

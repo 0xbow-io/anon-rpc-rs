@@ -74,7 +74,6 @@ impl Client for Ours {
 pub(crate) fn run(scenario: Scenario, port: u16, root: &[u8], timed: bool) -> String {
     let config = poll_loop::RuntimeConfig {
         name: "anon-rpc-bench".to_owned(),
-        storage_dir: None,
     };
     let runtime = poll_loop::Runtime::start(config).expect("the loop");
     let driver = (std::env::var("BENCH_DRIVER").as_deref() != Ok("0"))

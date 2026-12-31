@@ -183,7 +183,6 @@ fn connect(net: &Runtime, connections: u32, address: SocketAddr) -> Vec<Box<dyn 
 pub(crate) fn run(scenario: Scenario, caller: bool, address: SocketAddr) -> String {
     let net = Runtime::start(RuntimeConfig {
         name: String::from("bench"),
-        storage_dir: None,
     })
     .expect("the loop starts");
     match scenario {

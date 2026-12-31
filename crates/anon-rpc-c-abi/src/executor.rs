@@ -12,7 +12,6 @@ pub(crate) const LOOP_NAME: &str = "anon-rpc-c-abi";
 static LOOP: LazyLock<Option<Runtime>> = LazyLock::new(|| {
     Runtime::start(RuntimeConfig {
         name: LOOP_NAME.to_owned(),
-        storage_dir: None,
     })
     .ok()
 });

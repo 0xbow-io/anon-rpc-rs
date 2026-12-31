@@ -177,7 +177,6 @@ impl WorkerPool {
         options.check()?;
         let config = poll_loop::RuntimeConfig {
             name: "anon-rpc-pool".to_owned(),
-            storage_dir: None,
         };
         let runtime = poll_loop::Runtime::start(config).map_err(|_| {
             Error::new(

@@ -274,7 +274,6 @@ pub(crate) fn client(
 pub fn same_tor_client(first: TorConfig, second: TorConfig) -> Result<bool, Error> {
     let config = poll_loop::RuntimeConfig {
         name: "anon-rpc-client-vectors".to_owned(),
-        storage_dir: None,
     };
     let runtime = poll_loop::Runtime::start(config)
         .map_err(|_| Error::new(ErrorCode::InternalError, "cannot start a network thread"))?;

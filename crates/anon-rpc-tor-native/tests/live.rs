@@ -161,7 +161,6 @@ fn answered(label: &str, answer: Result<&'static str, String>) -> &'static str {
 fn live_gate() {
     let runtime = Runtime::start(RuntimeConfig {
         name: "anon-rpc-tor-native-live".to_owned(),
-        storage_dir: None,
     })
     .expect("the loop starts");
     let net: Arc<dyn Net> = Arc::new(runtime.clone());

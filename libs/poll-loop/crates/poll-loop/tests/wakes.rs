@@ -42,7 +42,6 @@ fn loop_switches() -> u64 {
 fn a_dropped_sleep_never_wakes_the_loop() {
     let runtime = Runtime::start(RuntimeConfig {
         name: LOOP_NAME.to_owned(),
-        storage_dir: None,
     })
     .expect("the loop starts");
     let net = runtime.clone();

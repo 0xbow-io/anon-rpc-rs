@@ -27,7 +27,7 @@ mod turn;
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll, Waker};
 
@@ -50,7 +50,6 @@ use timers::{TimerKey, Timers};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeConfig {
     pub name: String,
-    pub storage_dir: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -73,7 +72,6 @@ pub(crate) struct Shared {
     spawns: mpsc::Sender<Spawned>,
     helper_waiters: mpsc::Sender<Waker>,
     helper_rounds: Rounds,
-    storage_dir: Option<PathBuf>,
     name: String,
 }
 
@@ -193,7 +191,6 @@ impl Runtime {
             spawns,
             helper_waiters,
             helper_rounds: Rounds::new(),
-            storage_dir: config.storage_dir,
             name: config.name,
         });
         Ok(Self(Arc::new(Handle { shared, mailbox })))
@@ -273,13 +270,15 @@ impl Net for Runtime {
         Box::pin(stream::connect(Arc::clone(&self.0), address))
     }
 
-    fn load(&self, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
-        Box::pin(storage::load(Arc::clone(&self.0.shared), key.to_owned()))
+    fn load(&self, dir: &Path, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
+        let shared = Arc::clone(&self.0.shared);
+        Box::pin(storage::load(shared, dir.to_path_buf(), key.to_owned()))
     }
 
-    fn store(&self, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
+    fn store(&self, dir: &Path, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
         Box::pin(storage::store(
             Arc::clone(&self.0.shared),
+            dir.to_path_buf(),
             key.to_owned(),
             bytes,
         ))

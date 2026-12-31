@@ -11,16 +11,18 @@ use crate::seam::{Bound, NetError};
 
 const SUFFIX_BYTES: usize = 8;
 
-pub(super) async fn load(shared: Arc<Shared>, key: String) -> Result<Option<Vec<u8>>, NetError> {
+pub(super) async fn load(
+    shared: Arc<Shared>,
+    dir: PathBuf,
+    key: String,
+) -> Result<Option<Vec<u8>>, NetError> {
     key::check(&key)?;
-    let Some(dir) = shared.storage_dir.clone() else {
-        return Ok(None);
-    };
     helpers::run(&shared, move || read(&dir.join(key))).await
 }
 
 pub(super) async fn store(
     shared: Arc<Shared>,
+    dir: PathBuf,
     key: String,
     bytes: Vec<u8>,
 ) -> Result<(), NetError> {
@@ -28,9 +30,6 @@ pub(super) async fn store(
     if u64::try_from(bytes.len()).map_or(true, |length| length > STORED_BYTES_MAX) {
         return Err(NetError::Full(Bound::StoredBytes));
     }
-    let Some(dir) = shared.storage_dir.clone() else {
-        return Ok(());
-    };
     helpers::run(&shared, move || write(&dir, &key, &bytes)).await
 }
 

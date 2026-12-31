@@ -228,14 +228,17 @@ async fn panicker(net: Arc<dyn Net>) {
 }
 
 async fn storage(net: &dyn Net) -> Result<(), String> {
+    let dir = std::path::Path::new("state");
     let bytes = vec![7_u8; 3];
-    net.store("guards", bytes.clone())
+    net.store(dir, "guards", bytes.clone())
         .await
         .map_err(|error| error.to_string())?;
-    if net.load("guards").await != Ok(Some(bytes)) || net.load("absent").await != Ok(None) {
+    if net.load(dir, "guards").await != Ok(Some(bytes)) || net.load(dir, "absent").await != Ok(None)
+    {
         return Err(String::from("storage lost a value"));
     }
-    if net.load("../guards").await != Err(NetError::Storage(std::io::ErrorKind::InvalidInput)) {
+    if net.load(dir, "../guards").await != Err(NetError::Storage(std::io::ErrorKind::InvalidInput))
+    {
         return Err(String::from("storage took a path"));
     }
     Ok(())

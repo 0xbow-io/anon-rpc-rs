@@ -41,7 +41,6 @@ pub const PROMPTLY: Duration = Duration::from_secs(5);
 pub fn network() -> Arc<dyn Net> {
     let config = poll_loop::RuntimeConfig {
         name: "anon-rpc-test-net".to_owned(),
-        storage_dir: None,
     };
     Arc::new(poll_loop::Runtime::start(config).unwrap())
 }

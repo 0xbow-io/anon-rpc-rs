@@ -64,7 +64,6 @@ impl<F: Fn(&Arc<dyn Net>) -> AnonRpcWorker + Send + Sync + 'static> Starter for 
 fn replacing_loop(name: &str) -> Option<Arc<dyn Net>> {
     let config = poll_loop::RuntimeConfig {
         name: name.to_owned(),
-        storage_dir: None,
     };
     let runtime = poll_loop::Runtime::start(config).ok()?;
     Some(Arc::new(runtime))

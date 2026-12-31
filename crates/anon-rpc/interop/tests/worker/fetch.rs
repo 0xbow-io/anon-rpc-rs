@@ -500,7 +500,6 @@ async fn callers_with_and_without_a_driver_each_reuse_their_connection() {
     let server = ok_server().await;
     let config = poll_loop::RuntimeConfig {
         name: "anon-rpc-test-driven".to_owned(),
-        storage_dir: None,
     };
     let runtime = poll_loop::Runtime::start(config).unwrap();
     let fake = Fake::ready_on(Arc::new(runtime.clone()));

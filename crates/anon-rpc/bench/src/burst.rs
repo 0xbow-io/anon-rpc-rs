@@ -828,7 +828,6 @@ fn child(client: &str, scenario: &str, ports: Vec<u16>, timed: bool) -> String {
     if client.starts_with("anon-rpc") {
         let config = poll_loop::RuntimeConfig {
             name: "anon-rpc-burst".to_owned(),
-            storage_dir: None,
         };
         let loop_runtime = poll_loop::Runtime::start(config).expect("the loop");
         let driver = (std::env::var("BENCH_DRIVER").as_deref() != Ok("0"))

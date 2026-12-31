@@ -131,7 +131,6 @@ impl Client for Direct {
 pub(crate) fn run(scenario: Scenario, address: SocketAddr, root: &[u8]) -> String {
     let runtime = Runtime::start(RuntimeConfig {
         name: String::from("bench"),
-        storage_dir: None,
     })
     .expect("the loop starts");
     let net: Arc<dyn Net> = Arc::new(runtime.clone());
