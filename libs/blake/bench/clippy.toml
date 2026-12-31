@@ -1,0 +1,3 @@
+# At most 70 lines per function. The bench reads the clock and counts heap bytes in a static, which
+# the library rules in ../clippy.toml forbid.
+too-many-lines-threshold = 70

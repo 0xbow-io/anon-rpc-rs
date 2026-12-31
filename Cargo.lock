@@ -164,6 +164,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2-hash"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
+name = "blake3-hash"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+]
+
+[[package]]
 name = "channel"
 version = "0.1.0-alpha.0"
 dependencies = [
