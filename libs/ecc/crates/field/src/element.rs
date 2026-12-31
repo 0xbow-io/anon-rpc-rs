@@ -2,8 +2,9 @@ use core::marker::PhantomData;
 
 use crate::be_bytes::{limbs_from_be_bytes, limbs_to_be_bytes};
 use crate::limbs::{eq_mask, is_zero_mask, lt_mask, select};
-use crate::modulus::{Modulus, low_four};
-use crate::{mont, safegcd};
+use crate::modulus::{Modulus, low_words};
+use crate::mont;
+use crate::safegcd::{ModulusSixWords, invert_four_words, invert_six_words, modulus_six_words};
 use ct_choice::Choice;
 
 pub trait FieldParams<const N: usize>: 'static {
@@ -32,6 +33,7 @@ impl<const N: usize, F> core::fmt::Debug for Fe<N, F> {
 impl<const N: usize, F: FieldParams<N>> Fe<N, F> {
     pub const ZERO: Self = Self::from_montgomery([0; N]);
     pub const ONE: Self = Self::from_montgomery(F::MODULUS.one);
+    const SAFEGCD_SIX_WORDS: ModulusSixWords = modulus_six_words(&low_words(&F::MODULUS.p));
 
     const fn from_montgomery(value: [u64; N]) -> Self {
         Self {
@@ -126,23 +128,20 @@ impl<const N: usize, F: FieldParams<N>> Fe<N, F> {
     }
 
     #[must_use]
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "Lean: `fe_invert_spec` proves every index in range"
-    )]
     pub fn invert(&self) -> Self {
-        if N > 4 {
+        if N > 6 {
             return self.pow_vartime(&F::MODULUS.p_minus_2);
         }
-        let inverse = safegcd::invert(&low_four(&self.to_canonical()), &F::MODULUS.safegcd);
-        let mut value = [0u64; N];
-        let mut i = 0;
-        // Bound: `i` rises by one each pass and stops at `N`.
-        while i < N {
-            value[i] = inverse[i];
-            i += 1;
-        }
-        Self::from_canonical(&value).0
+        let value = self.to_canonical();
+        let inverse = if N > 4 {
+            low_words(&invert_six_words(
+                &low_words(&value),
+                &Self::SAFEGCD_SIX_WORDS,
+            ))
+        } else {
+            low_words(&invert_four_words(&low_words(&value), &F::MODULUS.safegcd))
+        };
+        Self::from_canonical(&inverse).0
     }
 
     #[must_use]

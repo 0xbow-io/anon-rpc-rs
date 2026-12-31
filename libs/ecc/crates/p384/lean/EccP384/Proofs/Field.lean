@@ -511,6 +511,15 @@ theorem invert_spec (x : _root_.ecc_field.element.Fe field.BaseField 6#usize) (a
     _root_.ecc_field.fp_inv_val EccP384.Primes.p_prime (by decide)]
   congr 1
 
+/-- `Fe::invert`, by safegcd, is the specification's inverse in the base field too: the affine
+conversions use it, and `invert`, the addition chain, runs only for the compile-time table. -/
+theorem fe_invert_spec (x : _root_.ecc_field.element.Fe field.BaseField 6#usize) (a : P384.Fp)
+    (hx : ReprB x a) :
+    ecc_field.element.Fe.invert field.BaseField.Insts.Ecc_fieldElementFieldParams6 x
+      ⦃ z => ReprB z (Fp.inv a) ⦄ := by
+  obtain ⟨m, hm, hv, hp⟩ := base_modulus
+  exact invert_q _ m hm hv hp EccP384.Primes.p_prime (by decide) x a hx
+
 /-- `sqrt a` is `a^((p + 1)/4)` and whether its square is `a`: the specification's candidate
 root and its check (`Fp.sqrt?`). -/
 theorem sqrt_spec (x : _root_.ecc_field.element.Fe field.BaseField 6#usize) (a : P384.Fp)

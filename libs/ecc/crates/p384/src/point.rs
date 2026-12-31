@@ -1,6 +1,6 @@
 use ecc_field::Choice;
 
-use crate::field::{FieldElement, invert, mul, square};
+use crate::field::{FieldElement, mul, square};
 
 const B: FieldElement = FieldElement::from_canonical_const(&[
     0x2a85_c8ed_d3ec_2aef,
@@ -215,7 +215,7 @@ impl ProjectivePoint {
     }
 
     pub(crate) fn to_affine(self) -> (FieldElement, FieldElement, Choice) {
-        let z_inv = invert(&self.z);
+        let z_inv = self.z.invert();
         (
             mul(&self.x, &z_inv),
             mul(&self.y, &z_inv),
@@ -249,7 +249,7 @@ pub(crate) fn batch_to_affine<const M: usize>(
         prefix[i] = mul(&prefix[i - 1], &z[i]);
         i += 1;
     }
-    let mut remaining = invert(&prefix[M - 1]);
+    let mut remaining = prefix[M - 1].invert();
     let mut i = M - 1;
     // Bound: `i` falls by one each pass and stops at 0.
     while i > 0 {

@@ -771,14 +771,13 @@ theorem new_public_spec {N : Std.Usize} (p : Array Std.U64 N) (hN : 0 < N.val)
         have hc : (val p % 2^64 * inv.val + 1) % 2^64 = (val p * inv.val + 1) % 2^64 :=
           ((Nat.mod_modEq _ _).mul_right _).add_right 1
         rw [← hc, hlow, ← hi0]; exact hinv
-      step with low_four_spec p as ⟨lo, hlo⟩
-      step with modulus256_new_spec lo (by rw [hlo 0 (by norm_num), ← hi0]; exact hiodd)
+      step with low_words_spec 4#usize p as ⟨lo, hlo⟩
+      step with modulus_four_words_spec lo (by rw [hlo 0 (by simp), ← hi0]; exact hiodd)
         as ⟨sg, hsv, hsinv, hscan⟩
-      have hsg : N.val ≤ 4 → SafegcdFor sg (val p) := fun hN4 => by
-        refine ⟨hsv.trans (by rw [low_four_val p lo hlo hN4]), ?_, hscan⟩
-        rw [hlo 0 (by norm_num), ← hi0, hi0, ← hlow] at hsinv
-        rw [← hsinv, Nat.mul_mod, Nat.mul_mod (val p % 2^64),
-          Nat.mod_mod_of_dvd _ (by norm_num : 2^62 ∣ 2^64)]
+      have hsg : N.val ≤ 4 → SafegcdFor sg (val p) := fun hN4 =>
+        safegcdFor_low p hN (by simp) lo hlo
+          ((val_lt p).trans_le (Nat.pow_le_pow_right (by norm_num) (by simp; omega))) sg
+          ⟨hsv, hsinv, hscan⟩
       step as ⟨i3, hi3⟩
       step as ⟨i4, hi4⟩
       step as ⟨i5, hi5⟩

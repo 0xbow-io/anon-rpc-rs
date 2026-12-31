@@ -1,5 +1,5 @@
 use crate::limbs::{add, mask_of_bit, select, sub};
-use crate::safegcd::Modulus256;
+use crate::safegcd::{ModulusFourWords, invert_four_words, modulus_four_words};
 
 pub const MAX_LIMBS: usize = 64;
 
@@ -12,7 +12,7 @@ pub struct Modulus<const N: usize> {
     pub(crate) one: [u64; N],
     pub(crate) r2: [u64; N],
     pub(crate) p_minus_2: [u64; N],
-    pub(crate) safegcd: Modulus256,
+    pub(crate) safegcd: ModulusFourWords,
 }
 
 impl<const N: usize> Modulus<N> {
@@ -41,7 +41,7 @@ impl<const N: usize> Modulus<N> {
             one: power_of_two(&p, 64 * N),
             r2: power_of_two(&p, 128 * N),
             p_minus_2,
-            safegcd: Modulus256::new(&low_four(&p)),
+            safegcd: modulus_four_words(&low_words(&p)),
         }
     }
 
@@ -54,19 +54,19 @@ impl<const N: usize> Modulus<N> {
 impl Modulus<4> {
     #[must_use]
     pub fn invert(&self, value: &[u64; 4]) -> [u64; 4] {
-        crate::safegcd::invert(value, &self.safegcd)
+        invert_four_words(value, &self.safegcd)
     }
 }
 
 #[expect(
     clippy::indexing_slicing,
-    reason = "Lean: `low_four_spec` proves every index in range"
+    reason = "Lean: `low_words_spec` proves every index in range"
 )]
-pub(crate) const fn low_four<const N: usize>(value: &[u64; N]) -> [u64; 4] {
-    let mut out = [0u64; 4];
+pub(crate) const fn low_words<const N: usize, const W: usize>(value: &[u64; N]) -> [u64; W] {
+    let mut out = [0u64; W];
     let mut i = 0;
     // Bound: `i` rises by one each pass and stops at `N`.
-    while i < N && i < 4 {
+    while i < N && i < W {
         out[i] = value[i];
         i += 1;
     }

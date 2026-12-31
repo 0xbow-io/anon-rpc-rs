@@ -9,19 +9,24 @@ open Aeneas Aeneas.Std Result
 
 namespace ecc_field
 
-/-- A five-limb signed 62-bit value. -/
-def sval (l : Array Std.I64 5#usize) : Int :=
-  (l.val.getD 0 0#i64).val + 2^62 * (l.val.getD 1 0#i64).val + 2^124 * (l.val.getD 2 0#i64).val
-    + 2^186 * (l.val.getD 3 0#i64).val + 2^248 * (l.val.getD 4 0#i64).val
+/-- The value of the first `n` signed 62-bit limbs. -/
+def sv (l : List Std.I64) (n : Nat) : Int :=
+  ∑ j ∈ Finset.range n, (l.getD j 0#i64).val * 2^(62 * j)
 
-/-- Four non-negative 62-bit limbs and a top limb below `2^8`: a value below `2^256`. -/
-def Canonical62 (a : Array Std.I64 5#usize) : Prop :=
-  (∀ k < 4, 0 ≤ (a.val.getD k 0#i64).val ∧ (a.val.getD k 0#i64).val < 2^62) ∧
-    0 ≤ (a.val.getD 4 0#i64).val ∧ (a.val.getD 4 0#i64).val < 2^8
+/-- An `L`-limb signed 62-bit value: five limbs for the four-word safegcd, seven for the
+six-word one. -/
+def sval {L : Std.Usize} (l : Array Std.I64 L) : Int := sv l.val L.val
+
+/-- Non-negative 62-bit limbs and a top limb below `2^(2 (L - 1))`: a value below
+`2^(64 (L - 1))`, so below `2^256` in five limbs and `2^384` in seven. -/
+def Canonical62 {L : Std.Usize} (a : Array Std.I64 L) : Prop :=
+  (∀ k < L.val - 1, 0 ≤ (a.val.getD k 0#i64).val ∧ (a.val.getD k 0#i64).val < 2^62) ∧
+    0 ≤ (a.val.getD (L.val - 1) 0#i64).val ∧
+    (a.val.getD (L.val - 1) 0#i64).val < 2^(2 * (L.val - 1))
 
 /-- safegcd's constants for the odd modulus `P`: `P` in canonical signed 62-bit limbs and
 `P^-1 mod 2^62`. -/
-def SafegcdFor (sg : safegcd.Modulus256) (P : Nat) : Prop :=
+def SafegcdFor {L : Std.Usize} (sg : safegcd.SignedModulus L) (P : Nat) : Prop :=
   sval sg.limbs = P ∧ P * sg.inv62.val % 2^62 = 1 ∧ Canonical62 sg.limbs
 
 /-- A modulus with correct Montgomery constants: what every field operation's proof assumes of
@@ -128,28 +133,25 @@ theorem word_zero : ((2 : ZMod (2^64)))^(3 * 2^5) = 0 := by
   rw [hinv, zmod_word_cast, zmod_word_sub _ (u64_lt x)]
   linear_combination (-1 : ZMod (2^64)) * ht
 
-/-! ## safegcd's constants: `p0^-1 mod 2^62` and the low four limbs -/
+/-! ## safegcd's constants: `p0^-1 mod 2^62` and the limb conversions -/
 
 /-- safegcd's own Newton loop, with a signed step counter: the same error squaring. -/
-theorem inverse_word_loop_spec (p : Array Std.U64 4#usize) (x : Std.U64) (step : Std.I32)
+theorem inverse_word_loop_spec (p0 x : Std.U64) (step : Std.I32)
     (hs0 : 0 ≤ step.val) (hs : step.val ≤ 5)
-    (hx : ∃ t : ZMod (2^64), ((p.val.getD 0 0#u64).val : ZMod (2^64)) * (x.val : ZMod (2^64))
+    (hx : ∃ t : ZMod (2^64), (p0.val : ZMod (2^64)) * (x.val : ZMod (2^64))
       = 1 + 2^(3 * 2^step.val.toNat) * t) :
-    safegcd.Modulus256.new_loop p x step ⦃ r => ∃ t : ZMod (2^64),
-      ((p.val.getD 0 0#u64).val : ZMod (2^64)) * (r.val : ZMod (2^64)) = 1 + 2^(3 * 2^5) * t ⦄ := by
-  unfold safegcd.Modulus256.new_loop
+    safegcd.inverse_mod_2_62_loop p0 x step ⦃ r => ∃ t : ZMod (2^64),
+      (p0.val : ZMod (2^64)) * (r.val : ZMod (2^64)) = 1 + 2^(3 * 2^5) * t ⦄ := by
+  unfold safegcd.inverse_mod_2_62_loop
   apply loop.spec_decr_nat (fun (y : Std.U64 × Std.I32) => (5 - y.2.val).toNat)
     (fun y => 0 ≤ y.2.val ∧ y.2.val ≤ 5 ∧ ∃ t : ZMod (2^64),
-      ((p.val.getD 0 0#u64).val : ZMod (2^64)) * (y.1.val : ZMod (2^64))
+      (p0.val : ZMod (2^64)) * (y.1.val : ZMod (2^64))
         = 1 + 2^(3 * 2^y.2.val.toNat) * t)
   · rintro ⟨x, step⟩ ⟨hs0, hs, t, ht⟩
     simp only at hs0 hs ht ⊢
-    unfold safegcd.Modulus256.new_loop.body
+    unfold safegcd.inverse_mod_2_62_loop.body
     split
     · rename_i hlt
-      step as ⟨p0, hp0⟩
-      have hp0' : p0.val = (p.val.getD 0 0#u64).val := by
-        rw [hp0, getElem_eq_getD _ _ (by simp)]
       step as ⟨i, hi⟩
       step as ⟨i1, hi1⟩
       step as ⟨x1, hx1⟩
@@ -168,12 +170,12 @@ theorem inverse_word_loop_spec (p : Array Std.U64 4#usize) (x : Std.U64) (step :
           = ((2 : ZMod (2^64))^(3 * 2^step.val.toNat))^2 := by
         rw [← pow_mul, hstep1, show (step.val + 1).toNat = step.val.toNat + 1 by omega]
         congr 1; ring
-      rw [hx1', hi1', hi', hexp, hp0']
-      have e : ((p.val.getD 0 0#u64).val : ZMod (2^64)) * (x.val : ZMod (2^64)) - 1
+      rw [hx1', hi1', hi', hexp]
+      have e : (p0.val : ZMod (2^64)) * (x.val : ZMod (2^64)) - 1
           = 2^(3 * 2^step.val.toNat) * t := by
         rw [ht]; ring
       linear_combination (-1 : ZMod (2^64)) *
-        (((p.val.getD 0 0#u64).val : ZMod (2^64)) * (x.val : ZMod (2^64)) - 1 +
+        ((p0.val : ZMod (2^64)) * (x.val : ZMod (2^64)) - 1 +
           2^(3 * 2^step.val.toNat) * t) * e
     · have : step.val.toNat = 5 := by scalar_tac
       rw [WP.spec_ok, ← this]
@@ -192,7 +194,7 @@ theorem hcast_small (x : Std.U64) (hx : x.val < 2^63) :
 
 /-- Bits `r` and up of `lo` joined below `hi` shifted up by `s = 64 - r`, masked to 62 bits. -/
 theorem join_limb (lo hi r s : Nat) (hlo : lo < 2^64) (hrs : r + s = 64)
-    (hs : s = 2 ∨ s = 4 ∨ s = 6) :
+    (hs : s = 2 ∨ s = 4 ∨ s = 6 ∨ s = 8 ∨ s = 10) :
     ((lo >>> r) ||| (hi <<< s % 2^64)) &&& (2^62 - 1) = (lo / 2^r + 2^s * hi) % 2^62 := by
   have ha : hi <<< s % 2^64 = 2^s * (hi % 2^r) := by
     rw [Nat.shiftLeft_eq, mul_comm, ← hrs, pow_add, mul_comm (2^r), Nat.mul_mod_mul_left]
@@ -202,12 +204,26 @@ theorem join_limb (lo hi r s : Nat) (hlo : lo < 2^64) (hrs : r + s = 64)
   rw [ha, Nat.or_comm, ← Nat.two_pow_add_eq_or_of_lt hb, Nat.and_two_pow_sub_one_eq_mod,
     Nat.shiftRight_eq_div_pow]
   obtain rfl : r = 64 - s := by omega
-  rcases hs with rfl | rfl | rfl <;> norm_num <;> omega
+  rcases hs with rfl | rfl | rfl | rfl | rfl <;> norm_num <;> omega
 
-/-- `to_signed62`: the same value, in four 62-bit limbs and a top limb. -/
-@[step] theorem to_signed62_spec (a : Array Std.U64 4#usize) :
-    safegcd.to_signed62 a ⦃ r => sval r = val a ∧ Canonical62 r ⦄ := by
-  unfold safegcd.to_signed62
+theorem sval_five (a : Array Std.I64 5#usize) :
+    sval a = (a.val.getD 0 0#i64).val + 2^62 * (a.val.getD 1 0#i64).val
+      + 2^124 * (a.val.getD 2 0#i64).val + 2^186 * (a.val.getD 3 0#i64).val
+      + 2^248 * (a.val.getD 4 0#i64).val := by
+  simp [sval, sv, Finset.sum_range_succ]; ring
+
+set_option exponentiation.threshold 400 in
+theorem sval_seven (a : Array Std.I64 7#usize) :
+    sval a = (a.val.getD 0 0#i64).val + 2^62 * (a.val.getD 1 0#i64).val
+      + 2^124 * (a.val.getD 2 0#i64).val + 2^186 * (a.val.getD 3 0#i64).val
+      + 2^248 * (a.val.getD 4 0#i64).val + 2^310 * (a.val.getD 5 0#i64).val
+      + 2^372 * (a.val.getD 6 0#i64).val := by
+  simp [sval, sv, Finset.sum_range_succ]; ring
+
+/-- `four_to_signed62`: the same value, in four 62-bit limbs and a top limb. -/
+@[step] theorem four_to_signed62_spec (a : Array Std.U64 4#usize) :
+    safegcd.four_to_signed62 a ⦃ r => sval r = val a ∧ Canonical62 r ⦄ := by
+  unfold safegcd.four_to_signed62
   rw [m62_eq]
   step*
   have m : (UScalar.ofNat 4611686018427387903 (by decide) : Std.U64).val = 2^62 - 1 := rfl
@@ -240,17 +256,107 @@ theorem join_limb (lo hi r s : Nat) (hlo : lo < 2^64) (hrs : r + s = 64)
   have h0 := u64_lt i; have h1 := u64_lt i5; have h2 := u64_lt i11; have h3 := u64_lt i17
   refine ⟨?_, ⟨fun k hk => ?_, ?_, ?_⟩⟩
   rotate_left
-  · interval_cases k
+  · simp only [show (5#usize).val - 1 = 4 from rfl] at hk
+    interval_cases k
     · show 0 ≤ i3.val ∧ i3.val < 2^62; rw [v0, l0]; omega
     · show 0 ≤ i9.val ∧ i9.val < 2^62; rw [v1, l1]; omega
     · show 0 ≤ i15.val ∧ i15.val < 2^62; rw [v2, l2]; omega
     · show 0 ≤ i21.val ∧ i21.val < 2^62; rw [v3, l3]; omega
   · show 0 ≤ i23.val; rw [v4]; omega
   · show i23.val < 2^8; rw [v4, l4]; omega
+  rw [sval_five]
   show (i3.val + 2^62 * i9.val + 2^124 * i15.val + 2^186 * i21.val + 2^248 * i23.val : Int) = _
   rw [v0, v1, v2, v3, v4, l0, l1, l2, l3, l4, val_four a, ← e0, ← e1, ← e2, ← e3]
   push_cast
   omega
+
+set_option exponentiation.threshold 400 in
+set_option maxHeartbeats 1000000 in
+/-- `six_to_signed62`: the same value, in six 62-bit limbs and a top limb. -/
+@[step] theorem six_to_signed62_spec (a : Array Std.U64 6#usize) :
+    safegcd.six_to_signed62 a ⦃ r => sval r = val a ∧ Canonical62 r ⦄ := by
+  unfold safegcd.six_to_signed62
+  rw [m62_eq]
+  step*
+  have m : (UScalar.ofNat 4611686018427387903 (by decide) : Std.U64).val = 2^62 - 1 := rfl
+  have e0 : i.val = (a.val.getD 0 0#u64).val := by rw [i_post, getElem_eq_getD _ _ (by simp)]
+  have e1 : i5.val = (a.val.getD 1 0#u64).val := by rw [i5_post, getElem_eq_getD _ _ (by simp)]
+  have e2 : i11.val = (a.val.getD 2 0#u64).val := by rw [i11_post, getElem_eq_getD _ _ (by simp)]
+  have e3 : i17.val = (a.val.getD 3 0#u64).val := by rw [i17_post, getElem_eq_getD _ _ (by simp)]
+  have e4 : i23.val = (a.val.getD 4 0#u64).val := by rw [i23_post, getElem_eq_getD _ _ (by simp)]
+  have e5 : i29.val = (a.val.getD 5 0#u64).val := by rw [i29_post, getElem_eq_getD _ _ (by simp)]
+  have l0 : i2.val = i.val % 2^62 := by
+    rw [i2_post, UScalar.val_and, m, Nat.and_two_pow_sub_one_eq_mod]
+  have l1 : i8.val = (i.val / 2^62 + 2^2 * i5.val) % 2^62 := by
+    rw [i8_post, UScalar.val_and, m, i7_post, UScalar.val_or, i4_post, i6_post, u64_size_eq]
+    exact join_limb _ _ 62 2 (u64_lt i) rfl (by simp)
+  have l2 : i14.val = (i5.val / 2^60 + 2^4 * i11.val) % 2^62 := by
+    rw [i14_post, UScalar.val_and, m, i13_post, UScalar.val_or, i10_post, i12_post, u64_size_eq]
+    exact join_limb _ _ 60 4 (u64_lt i5) rfl (by simp)
+  have l3 : i20.val = (i11.val / 2^58 + 2^6 * i17.val) % 2^62 := by
+    rw [i20_post, UScalar.val_and, m, i19_post, UScalar.val_or, i16_post, i18_post, u64_size_eq]
+    exact join_limb _ _ 58 6 (u64_lt i11) rfl (by simp)
+  have l4 : i26.val = (i17.val / 2^56 + 2^8 * i23.val) % 2^62 := by
+    rw [i26_post, UScalar.val_and, m, i25_post, UScalar.val_or, i22_post, i24_post, u64_size_eq]
+    exact join_limb _ _ 56 8 (u64_lt i17) rfl (by simp)
+  have l5 : i32.val = (i23.val / 2^54 + 2^10 * i29.val) % 2^62 := by
+    rw [i32_post, UScalar.val_and, m, i31_post, UScalar.val_or, i28_post, i30_post, u64_size_eq]
+    exact join_limb _ _ 54 10 (u64_lt i23) rfl (by simp)
+  have l6 : i34.val = i29.val / 2^52 := by rw [i34_post, Nat.shiftRight_eq_div_pow]
+  have v0 : i3.val = (i2.val : Int) := by
+    rw [i3_post]; exact hcast_small _ (by rw [l0]; omega)
+  have v1 : i9.val = (i8.val : Int) := by
+    rw [i9_post]; exact hcast_small _ (by rw [l1]; omega)
+  have v2 : i15.val = (i14.val : Int) := by
+    rw [i15_post]; exact hcast_small _ (by rw [l2]; omega)
+  have v3 : i21.val = (i20.val : Int) := by
+    rw [i21_post]; exact hcast_small _ (by rw [l3]; omega)
+  have v4 : i27.val = (i26.val : Int) := by
+    rw [i27_post]; exact hcast_small _ (by rw [l4]; omega)
+  have v5 : i33.val = (i32.val : Int) := by
+    rw [i33_post]; exact hcast_small _ (by rw [l5]; omega)
+  have v6 : i35.val = (i34.val : Int) := by
+    rw [i35_post]; exact hcast_small _ (by rw [l6]; have := u64_lt i29; omega)
+  have h0 := u64_lt i; have h1 := u64_lt i5; have h2 := u64_lt i11
+  have h3 := u64_lt i17; have h4 := u64_lt i23; have h5 := u64_lt i29
+  refine ⟨?_, ⟨fun k hk => ?_, ?_, ?_⟩⟩
+  rotate_left
+  · simp only [show (7#usize).val - 1 = 6 from rfl] at hk
+    interval_cases k
+    · show 0 ≤ i3.val ∧ i3.val < 2^62; rw [v0, l0]; omega
+    · show 0 ≤ i9.val ∧ i9.val < 2^62; rw [v1, l1]; omega
+    · show 0 ≤ i15.val ∧ i15.val < 2^62; rw [v2, l2]; omega
+    · show 0 ≤ i21.val ∧ i21.val < 2^62; rw [v3, l3]; omega
+    · show 0 ≤ i27.val ∧ i27.val < 2^62; rw [v4, l4]; omega
+    · show 0 ≤ i33.val ∧ i33.val < 2^62; rw [v5, l5]; omega
+  · show 0 ≤ i35.val; rw [v6]; omega
+  · show i35.val < 2^12; rw [v6, l6]; omega
+  rw [sval_seven]
+  show (i3.val + 2^62 * i9.val + 2^124 * i15.val + 2^186 * i21.val + 2^248 * i27.val
+    + 2^310 * i33.val + 2^372 * i35.val : Int) = _
+  rw [v0, v1, v2, v3, v4, v5, v6, l0, l1, l2, l3, l4, l5, l6, val_six a, ← e0, ← e1, ← e2, ← e3,
+    ← e4, ← e5]
+  have d1 : (i.val / 2^62 + 2^2 * i5.val) % 2^62 = i.val / 2^62 + 2^2 * (i5.val % 2^60) := by omega
+  have d2 : (i5.val / 2^60 + 2^4 * i11.val) % 2^62 = i5.val / 2^60 + 2^4 * (i11.val % 2^58) := by omega
+  have d3 : (i11.val / 2^58 + 2^6 * i17.val) % 2^62 = i11.val / 2^58 + 2^6 * (i17.val % 2^56) := by omega
+  have d4 : (i17.val / 2^56 + 2^8 * i23.val) % 2^62 = i17.val / 2^56 + 2^8 * (i23.val % 2^54) := by omega
+  have d5 : (i23.val / 2^54 + 2^10 * i29.val) % 2^62 = i23.val / 2^54 + 2^10 * (i29.val % 2^52) := by omega
+  rw [d1, d2, d3, d4, d5]
+  have s0 := Nat.div_add_mod i.val (2^62)
+  have s1 := Nat.div_add_mod i5.val (2^60)
+  have s2 := Nat.div_add_mod i11.val (2^58)
+  have s3 := Nat.div_add_mod i17.val (2^56)
+  have s4 := Nat.div_add_mod i23.val (2^54)
+  have s5 := Nat.div_add_mod i29.val (2^52)
+  generalize i.val / 2^62 = a0, i.val % 2^62 = b0 at s0 ⊢
+  generalize i5.val / 2^60 = a1, i5.val % 2^60 = b1 at s1 ⊢
+  generalize i11.val / 2^58 = a2, i11.val % 2^58 = b2 at s2 ⊢
+  generalize i17.val / 2^56 = a3, i17.val % 2^56 = b3 at s3 ⊢
+  generalize i23.val / 2^54 = a4, i23.val % 2^54 = b4 at s4 ⊢
+  generalize i29.val / 2^52 = a5, i29.val % 2^52 = b5 at s5 ⊢
+  rw [← s0, ← s1, ← s2, ← s3, ← s4, ← s5]
+  push_cast
+  ring
 
 theorem getD_repeat_zero {N : Std.Usize} (k : Nat) :
     (Array.repeat N 0#u64).val.getD k 0#u64 = 0#u64 := by
@@ -262,16 +368,17 @@ theorem getD_past {N : Std.Usize} (a : Array Std.U64 N) (k : Nat) (hk : N.val �
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by simp; omega)]
   rfl
 
-/-- `low_four`: the low four limbs, zero past the value's own. -/
-@[step] theorem low_four_spec {N : Std.Usize} (value : Array Std.U64 N) :
-    modulus.low_four value ⦃ out => ∀ k < 4, out.val.getD k 0#u64 = value.val.getD k 0#u64 ⦄ := by
-  unfold modulus.low_four modulus.low_four_loop
-  apply loop.spec_decr_nat (fun (y : Array Std.U64 4#usize × Std.Usize) => 4 - y.2.val)
-    (fun y => y.2.val ≤ 4 ∧ y.2.val ≤ N.val ∧ ∀ k < 4,
+/-- `low_words`: the low `W` limbs, zero past the value's own. -/
+@[step] theorem low_words_spec {N : Std.Usize} (W : Std.Usize) (value : Array Std.U64 N) :
+    modulus.low_words W value ⦃ out =>
+      ∀ k < W.val, out.val.getD k 0#u64 = value.val.getD k 0#u64 ⦄ := by
+  unfold modulus.low_words modulus.low_words_loop
+  apply loop.spec_decr_nat (fun (y : Array Std.U64 W × Std.Usize) => W.val - y.2.val)
+    (fun y => y.2.val ≤ W.val ∧ y.2.val ≤ N.val ∧ ∀ k < W.val,
       y.1.val.getD k 0#u64 = if k < y.2.val then value.val.getD k 0#u64 else 0#u64)
-  · rintro ⟨out, i⟩ ⟨hi4, hiN, hout⟩
-    simp only at hi4 hiN hout ⊢
-    unfold modulus.low_four_loop.body
+  · rintro ⟨out, i⟩ ⟨hiW, hiN, hout⟩
+    simp only at hiW hiN hout ⊢
+    unfold modulus.low_words_loop.body
     split
     · split
       · step as ⟨v, hv⟩
@@ -283,7 +390,6 @@ theorem getD_past {N : Std.Usize} (a : Array Std.U64 N) (k : Nat) (hk : N.val �
         by_cases hki : k = i.val
         · subst hki
           have hlen := out.property
-          simp only [show (4#usize).val = 4 from rfl] at hlen
           rw [ite_eq_left rfl, ite_eq_left (by omega), Option.getD_some, ite_eq_left (by omega), hv,
             getElem_eq_getD _ _ (by simp; scalar_tac)]
         · rw [ite_eq_right (Ne.symm hki), ← List.getD_eq_getElem?_getD, hout k hk]
@@ -308,15 +414,27 @@ theorem limbSum_past {N : Std.Usize} (a : Array Std.U64 N) (j : Nat) :
   | zero => rfl
   | succ j ih => rw [← add_assoc, limbSum_succ, ih, getD_past a _ (by omega)]; simp
 
-/-- At four limbs or fewer, `low_four` keeps the value. -/
-theorem low_four_val {N : Std.Usize} (value : Array Std.U64 N) (lo : Array Std.U64 4#usize)
-    (h : ∀ k < 4, lo.val.getD k 0#u64 = value.val.getD k 0#u64) (hN : N.val ≤ 4) :
-    val lo = val value := by
-  rw [← limbSum_past value (4 - N.val), show N.val + (4 - N.val) = 4 by omega]
-  unfold val
-  simp only [show (4#usize).val = 4 from rfl, limbSum_succ, limbSum_zero, h 0 (by norm_num),
-    h 1 (by norm_num), h 2 (by norm_num), h 3 (by norm_num)]
+/-- The first `n` limbs are the value modulo `2^(64 n)`. -/
+theorem limbSum_add_mod (l : List Std.U64) (n j : Nat) :
+    limbSum l (n + j) % 2^(64*n) = limbSum l n := by
+  induction j with
+  | zero => exact Nat.mod_eq_of_lt (limbSum_lt l n)
+  | succ j ih =>
+    rw [← add_assoc, limbSum_succ, show 64 * (n + j) = 64 * n + 64 * j by ring, pow_add,
+      ← mul_assoc, mul_comm _ (2^(64*n)), mul_assoc, Nat.add_mul_mod_self_left, ih]
 
+/-- `low_words` keeps a value that fits in `W` limbs. -/
+theorem low_words_val {N W : Std.Usize} (value : Array Std.U64 N) (lo : Array Std.U64 W)
+    (h : ∀ k < W.val, lo.val.getD k 0#u64 = value.val.getD k 0#u64)
+    (hfit : val value < 2^(64 * W.val)) : val lo = val value := by
+  have hc : val lo = limbSum value.val W.val := limbSum_congr _ _ _ h
+  rw [hc]
+  rcases le_total N.val W.val with hle | hle
+  · rw [← limbSum_past value (W.val - N.val), Nat.add_sub_cancel' hle]
+  · have := limbSum_add_mod value.val W.val (N.val - W.val)
+    rw [Nat.add_sub_cancel' hle] at this
+    rw [← this]
+    exact Nat.mod_eq_of_lt hfit
 
 theorem or_shift (lo hi s : Nat) (hs : s ≤ 64) (hlo : lo < 2^s) :
     lo ||| (hi <<< s % 2^64) = lo + 2^s * (hi % 2^(64 - s)) := by
@@ -334,11 +452,12 @@ theorem hcast_nonneg (x : Std.I64) (hx : 0 ≤ x.val) :
   simp only [IScalarTy.I64_numBits_eq] at this
   rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (by norm_num)), Int.emod_eq_of_lt hx (by omega)]
 
-/-- `from_signed62`: a canonical value back in four 64-bit limbs. -/
-@[step] theorem from_signed62_spec (a : Array Std.I64 5#usize) (ha : Canonical62 a) :
-    safegcd.from_signed62 a ⦃ r => (val r : Int) = sval a ⦄ := by
-  unfold safegcd.from_signed62
+/-- `four_from_signed62`: a canonical value back in four 64-bit limbs. -/
+@[step] theorem four_from_signed62_spec (a : Array Std.I64 5#usize) (ha : Canonical62 a) :
+    safegcd.four_from_signed62 a ⦃ r => (val r : Int) = sval a ⦄ := by
+  unfold safegcd.four_from_signed62
   obtain ⟨hlow, h4lo, h4hi⟩ := ha
+  simp only [show (5#usize).val - 1 = 4 from rfl] at hlow h4lo h4hi
   step*
   have g : ∀ (k : Nat) (hk : k < 5), (a.val[k]'(by simp; omega)) = a.val.getD k 0#i64 :=
     fun k hk => by
@@ -375,9 +494,84 @@ theorem hcast_nonneg (x : Std.I64) (hx : 0 ≤ x.val) :
   have l3 : i20.val = a3.val / 2^6 + 2^56 * (a4.val % 2^8) := by
     rw [i20_post, UScalar.val_or, i18_post, i19_post, u64_size_eq, Nat.shiftRight_eq_div_pow]
     exact or_shift _ _ 56 (by norm_num) (by omega)
-  rw [val_make4, l0, l1, l2, l3, sval, ← c0, ← c1, ← c2, ← c3, ← c4]
+  rw [val_make4, l0, l1, l2, l3, sval_five, ← c0, ← c1, ← c2, ← c3, ← c4]
   push_cast
   omega
+
+set_option exponentiation.threshold 400 in
+set_option maxHeartbeats 1000000 in
+/-- `six_from_signed62`: a canonical value back in six 64-bit limbs. -/
+@[step] theorem six_from_signed62_spec (a : Array Std.I64 7#usize) (ha : Canonical62 a) :
+    safegcd.six_from_signed62 a ⦃ r => (val r : Int) = sval a ⦄ := by
+  unfold safegcd.six_from_signed62
+  obtain ⟨hlow, h6lo, h6hi⟩ := ha
+  simp only [show (7#usize).val - 1 = 6 from rfl] at hlow h6lo h6hi
+  step*
+  have g : ∀ (k : Nat) (hk : k < 7), (a.val[k]'(by simp; omega)) = a.val.getD k 0#i64 :=
+    fun k hk => by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega), Option.getD_some]
+  have c0 : (i1.val : Int) = (a.val.getD 0 0#i64).val := by
+    rw [i1_post, i_post, g 0 (by norm_num)]; exact hcast_nonneg _ (hlow 0 (by norm_num)).1
+  have c1 : (i3.val : Int) = (a.val.getD 1 0#i64).val := by
+    rw [i3_post, i2_post, g 1 (by norm_num)]; exact hcast_nonneg _ (hlow 1 (by norm_num)).1
+  have c2 : (i5.val : Int) = (a.val.getD 2 0#i64).val := by
+    rw [i5_post, i4_post, g 2 (by norm_num)]; exact hcast_nonneg _ (hlow 2 (by norm_num)).1
+  have c3 : (i7.val : Int) = (a.val.getD 3 0#i64).val := by
+    rw [i7_post, i6_post, g 3 (by norm_num)]; exact hcast_nonneg _ (hlow 3 (by norm_num)).1
+  have c4 : (i9.val : Int) = (a.val.getD 4 0#i64).val := by
+    rw [i9_post, i8_post, g 4 (by norm_num)]; exact hcast_nonneg _ (hlow 4 (by norm_num)).1
+  have c5 : (i11.val : Int) = (a.val.getD 5 0#i64).val := by
+    rw [i11_post, i10_post, g 5 (by norm_num)]; exact hcast_nonneg _ (hlow 5 (by norm_num)).1
+  have c6 : (i13.val : Int) = (a.val.getD 6 0#i64).val := by
+    rw [i13_post, i12_post, g 6 (by norm_num)]; exact hcast_nonneg _ h6lo
+  have b0 : i1.val < 2^62 := by have := (hlow 0 (by norm_num)).2; omega
+  have b1 : i3.val < 2^62 := by have := (hlow 1 (by norm_num)).2; omega
+  have b2 : i5.val < 2^62 := by have := (hlow 2 (by norm_num)).2; omega
+  have b3 : i7.val < 2^62 := by have := (hlow 3 (by norm_num)).2; omega
+  have b4 : i9.val < 2^62 := by have := (hlow 4 (by norm_num)).2; omega
+  have b5 : i11.val < 2^62 := by have := (hlow 5 (by norm_num)).2; omega
+  have b6 : i13.val < 2^12 := by omega
+  have q0 : a0 = i1 := by rw [a0_post]; rfl
+  have q1 : a1 = i3 := by rw [a1_post]; rfl
+  have q2 : a2 = i5 := by rw [a2_post]; rfl
+  have q3 : a3 = i7 := by rw [a3_post]; rfl
+  have q4 : a4 = i9 := by rw [a4_post]; rfl
+  have q5 : a5 = i11 := by rw [a5_post]; rfl
+  have q6 : a6 = i13 := by rw [a6_post]; rfl
+  subst q0 q1 q2 q3 q4 q5 q6
+  have l0 : i15.val = a0.val + 2^62 * (a1.val % 2^2) := by
+    rw [i15_post, UScalar.val_or, i14_post, u64_size_eq]; exact or_shift _ _ 62 (by norm_num) b0
+  have l1 : i18.val = a1.val / 2^2 + 2^60 * (a2.val % 2^4) := by
+    rw [i18_post, UScalar.val_or, i16_post, i17_post, u64_size_eq, Nat.shiftRight_eq_div_pow]
+    exact or_shift _ _ 60 (by norm_num) (by omega)
+  have l2 : i21.val = a2.val / 2^4 + 2^58 * (a3.val % 2^6) := by
+    rw [i21_post, UScalar.val_or, i19_post, i20_post, u64_size_eq, Nat.shiftRight_eq_div_pow]
+    exact or_shift _ _ 58 (by norm_num) (by omega)
+  have l3 : i24.val = a3.val / 2^6 + 2^56 * (a4.val % 2^8) := by
+    rw [i24_post, UScalar.val_or, i22_post, i23_post, u64_size_eq, Nat.shiftRight_eq_div_pow]
+    exact or_shift _ _ 56 (by norm_num) (by omega)
+  have l4 : i27.val = a4.val / 2^8 + 2^54 * (a5.val % 2^10) := by
+    rw [i27_post, UScalar.val_or, i25_post, i26_post, u64_size_eq, Nat.shiftRight_eq_div_pow]
+    exact or_shift _ _ 54 (by norm_num) (by omega)
+  have l5 : i30.val = a5.val / 2^10 + 2^52 * (a6.val % 2^12) := by
+    rw [i30_post, UScalar.val_or, i28_post, i29_post, u64_size_eq, Nat.shiftRight_eq_div_pow]
+    exact or_shift _ _ 52 (by norm_num) (by omega)
+  rw [val_make6, l0, l1, l2, l3, l4, l5, sval_seven, ← c0, ← c1, ← c2, ← c3, ← c4, ← c5, ← c6]
+  have t6 : a6.val % 2^12 = a6.val := Nat.mod_eq_of_lt b6
+  rw [t6]
+  have s1 := Nat.div_add_mod a1.val (2^2)
+  have s2 := Nat.div_add_mod a2.val (2^4)
+  have s3 := Nat.div_add_mod a3.val (2^6)
+  have s4 := Nat.div_add_mod a4.val (2^8)
+  have s5 := Nat.div_add_mod a5.val (2^10)
+  generalize a1.val / 2^2 = u1, a1.val % 2^2 = w1 at s1 ⊢
+  generalize a2.val / 2^4 = u2, a2.val % 2^4 = w2 at s2 ⊢
+  generalize a3.val / 2^6 = u3, a3.val % 2^6 = w3 at s3 ⊢
+  generalize a4.val / 2^8 = u4, a4.val % 2^8 = w4 at s4 ⊢
+  generalize a5.val / 2^10 = u5, a5.val % 2^10 = w5 at s5 ⊢
+  rw [← s1, ← s2, ← s3, ← s4, ← s5]
+  push_cast
+  ring
 
 /-- A signed word masked to its low 62 bits: the non-negative residue. -/
 theorem land_m62 (x m : Std.I64) (hm : m.val = 2^62 - 1) : (x &&& m).val = x.val % 2^62 := by
@@ -398,8 +592,6 @@ theorem getElem_getD_i64 (l : List Std.I64) (j : Nat) (h : j < l.length) :
     l[j] = l.getD j 0#i64 := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]
 
-theorem limbs_eq : safegcd.LIMBS = 5#usize := by unfold safegcd.LIMBS; rfl
-
 theorem getD_set_i64 (l : List Std.I64) (k j : Nat) (v : Std.I64) (hk : k < l.length) :
     (l.set k v).getD j 0#i64 = if j = k then v else l.getD j 0#i64 := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_set]
@@ -407,37 +599,74 @@ theorem getD_set_i64 (l : List Std.I64) (k j : Nat) (v : Std.I64) (hk : k < l.le
   · subst h; simp [hk]
   · rw [ite_eq_right h, ite_eq_right (Ne.symm h), List.getD_eq_getElem?_getD]
 
+theorem sv_set_below (l : List Std.I64) (k n : Nat) (x : Std.I64) (hk : n ≤ k) :
+    sv (l.set k x) n = sv l n := by
+  unfold sv
+  apply Finset.sum_congr rfl
+  intro j hj
+  simp only [Finset.mem_range] at hj
+  rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega), ← List.getD_eq_getElem?_getD]
+
+theorem sv_set_at (l : List Std.I64) (k : Nat) (x : Std.I64) (hk : k < l.length) :
+    sv (l.set k x) (k + 1) = sv l k + x.val * 2^(62 * k) := by
+  unfold sv
+  rw [Finset.sum_range_succ]
+  congr 1
+  · exact sv_set_below l k k x le_rfl
+  · rw [getD_set_i64 _ _ _ _ hk, ite_eq_left rfl]
+
+/-- The top limb split off the value. -/
+theorem sval_split {L : Std.Usize} (a : Array Std.I64 L) (hL : 1 ≤ L.val) :
+    sval a = sv a.val (L.val - 1) + 2^(62 * (L.val - 1)) * (a.val.getD (L.val - 1) 0#i64).val := by
+  unfold sval
+  conv => lhs; rw [show L.val = (L.val - 1) + 1 by omega]
+  unfold sv
+  rw [Finset.sum_range_succ]
+  ring
+
+/-- The value with its top limb replaced. -/
+theorem sval_set_top {L : Std.Usize} (a b : Array Std.I64 L) (hL : 1 ≤ L.val) (v : Std.I64)
+    (h : b.val = a.val.set (L.val - 1) v) :
+    sval b = sv a.val (L.val - 1) + v.val * 2^(62 * (L.val - 1)) := by
+  have e := sv_set_at a.val (L.val - 1) v (by simp; omega)
+  rw [Nat.sub_add_cancel hL, ← h] at e
+  exact e
+
 /-- Writing limb `k` moves the value by the change at its place. -/
-theorem sval_set (a b : Array Std.I64 5#usize) (k : Nat) (hk : k < 5) (v : Std.I64)
+theorem sval_set {L : Std.Usize} (a b : Array Std.I64 L) (k : Nat) (hk : k < L.val) (v : Std.I64)
     (h : b.val = a.val.set k v) :
     sval b = sval a + (v.val - (a.val.getD k 0#i64).val) * 2^(62 * k) := by
   have hl : k < a.val.length := by simp; omega
-  unfold sval
-  simp only [h, getD_set_i64 _ _ _ _ hl]
-  interval_cases k <;> simp <;> ring
+  unfold sval sv
+  rw [h, ← Finset.add_sum_erase _ _ (Finset.mem_range.mpr hk),
+    ← Finset.add_sum_erase (Finset.range L.val) _ (Finset.mem_range.mpr hk)]
+  have he : ∑ j ∈ (Finset.range L.val).erase k, ((a.val.set k v).getD j 0#i64).val * 2^(62 * j)
+      = ∑ j ∈ (Finset.range L.val).erase k, (a.val.getD j 0#i64).val * 2^(62 * j) :=
+    Finset.sum_congr rfl fun j hj => by
+      rw [getD_set_i64 _ _ _ _ hl, ite_eq_right (Finset.ne_of_mem_erase hj)]
+  rw [he, getD_set_i64 _ _ _ _ hl, ite_eq_left rfl]
+  ring
 
-/-- `carry`: the same value with limbs `0` to `3` in `[0, 2^62)`, for limbs within `2^63 - 2`. -/
-@[step] theorem carry_spec (x : Array Std.I64 5#usize)
-    (hx : ∀ k < 5, -(2^63 - 2) ≤ (x.val.getD k 0#i64).val ∧ (x.val.getD k 0#i64).val ≤ 2^63 - 2) :
+/-- `carry`: the same value with every limb below the top in `[0, 2^62)`, for limbs within `2^63 - 2`. -/
+@[step] theorem carry_spec {L : Std.Usize} (x : Array Std.I64 L) (hL : 1 ≤ L.val)
+    (hx : ∀ k < L.val, -(2^63 - 2) ≤ (x.val.getD k 0#i64).val ∧ (x.val.getD k 0#i64).val ≤ 2^63 - 2) :
     safegcd.carry x ⦃ r => sval r = sval x ∧
-      ∀ k < 4, 0 ≤ (r.val.getD k 0#i64).val ∧ (r.val.getD k 0#i64).val < 2^62 ⦄ := by
+      ∀ k < L.val - 1, 0 ≤ (r.val.getD k 0#i64).val ∧ (r.val.getD k 0#i64).val < 2^62 ⦄ := by
   unfold safegcd.carry safegcd.carry_loop
-  apply loop.spec_decr_nat (fun (y : Array Std.I64 5#usize × Std.Usize) => 4 - y.2.val)
-    (fun y => y.2.val ≤ 4 ∧ sval y.1 = sval x ∧
+  apply loop.spec_decr_nat (fun (y : Array Std.I64 L × Std.Usize) => L.val - 1 - y.2.val)
+    (fun y => y.2.val ≤ L.val - 1 ∧ sval y.1 = sval x ∧
       (∀ k < y.2.val, 0 ≤ (y.1.val.getD k 0#i64).val ∧ (y.1.val.getD k 0#i64).val < 2^62) ∧
-      (∀ k < 5, y.2.val < k → y.1.val.getD k 0#i64 = x.val.getD k 0#i64) ∧
+      (∀ k < L.val, y.2.val < k → y.1.val.getD k 0#i64 = x.val.getD k 0#i64) ∧
       -2^63 ≤ (y.1.val.getD y.2.val 0#i64).val ∧ (y.1.val.getD y.2.val 0#i64).val ≤ 2^63 - 1)
   · rintro ⟨r, i⟩ ⟨hi, hv, hlow, hhigh, hcur⟩
     simp only at hi hv hlow hhigh hcur ⊢
     unfold safegcd.carry_loop.body
-    rw [limbs_eq]
     step as ⟨i1, hi1⟩
     split
     · rename_i hlt
-      have hi3 : i.val < 4 := by scalar_tac
+      have hi3 : i.val < L.val - 1 := by scalar_tac
       have hlen := r.property
-      simp only [show (5#usize).val = 5 from rfl] at hlen
-      have g : ∀ (j : Nat) (hj : j < 5), (r.val[j]'(by omega)) = r.val.getD j 0#i64 :=
+      have g : ∀ (j : Nat) (hj : j < L.val), (r.val[j]'(by omega)) = r.val.getD j 0#i64 :=
         fun j hj => by
           rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some]
       step as ⟨c0, hc0⟩
@@ -494,10 +723,10 @@ theorem sval_set (a b : Array Std.I64 5#usize) (k : Nat) (hk : k < 5) (v : Std.I
       · rw [hi4, hga, ite_eq_right (by omega), ite_eq_left rfl, hs6, hnv]; omega
       · rw [hi4, hga, ite_eq_right (by omega), ite_eq_left rfl, hs6, hnv]; omega
     · rw [WP.spec_ok]
-      have hi4 : i.val = 4 := by scalar_tac
+      have hi4 : i.val = L.val - 1 := by scalar_tac
       refine ⟨hv, fun k hk => hlow k (by omega)⟩
   · refine ⟨by simp, rfl, fun k hk => by simp at hk, fun k _ _ => rfl, ?_⟩
-    have := hx 0 (by norm_num)
+    have := hx 0 (by omega)
     simp only [show (0#usize).val = 0 from rfl]
     omega
 
@@ -550,25 +779,24 @@ theorem sign_mask (y z : Std.I64) (hz : z.val = y.val / 2^63) :
     · intro h; exact Int.ediv_eq_zero_of_lt h (by omega)
 
 /-- `add_masked`, limb by limb: `±(x + (m & mask))`, the sign negative where `negate` is `-1`. -/
-@[step] theorem add_masked_spec (x m : Array Std.I64 5#usize) (mask negate : Std.I64)
+@[step] theorem add_masked_spec {L : Std.Usize} (x m : Array Std.I64 L) (mask negate : Std.I64)
     (hmask : mask.val = 0 ∨ mask.val = -1) (hneg : negate.val = 0 ∨ negate.val = -1)
-    (hx : ∀ k < 5, -(2^63 - 2^62) ≤ (x.val.getD k 0#i64).val ∧
+    (hx : ∀ k < L.val, -(2^63 - 2^62) ≤ (x.val.getD k 0#i64).val ∧
       (x.val.getD k 0#i64).val < 2^63 - 2^62)
-    (hm : ∀ k < 5, 0 ≤ (m.val.getD k 0#i64).val ∧ (m.val.getD k 0#i64).val < 2^62) :
-    safegcd.add_masked x m mask negate ⦃ out => ∀ k < 5, (out.val.getD k 0#i64).val =
+    (hm : ∀ k < L.val, 0 ≤ (m.val.getD k 0#i64).val ∧ (m.val.getD k 0#i64).val < 2^62) :
+    safegcd.add_masked x m mask negate ⦃ out => ∀ k < L.val, (out.val.getD k 0#i64).val =
       (if negate.val = 0 then 1 else -1) *
         ((x.val.getD k 0#i64).val + if mask.val = 0 then 0 else (m.val.getD k 0#i64).val) ⦄ := by
   unfold safegcd.add_masked safegcd.add_masked_loop
-  apply loop.spec_decr_nat (fun (y : Array Std.I64 5#usize × Std.Usize) => 5 - y.2.val)
-    (fun y => y.2.val ≤ 5 ∧ ∀ k < y.2.val, (y.1.val.getD k 0#i64).val =
+  apply loop.spec_decr_nat (fun (y : Array Std.I64 L × Std.Usize) => L.val - y.2.val)
+    (fun y => y.2.val ≤ L.val ∧ ∀ k < y.2.val, (y.1.val.getD k 0#i64).val =
       (if negate.val = 0 then 1 else -1) *
         ((x.val.getD k 0#i64).val + if mask.val = 0 then 0 else (m.val.getD k 0#i64).val))
   · rintro ⟨out, i⟩ ⟨hi, hout⟩
     simp only at hi hout ⊢
     unfold safegcd.add_masked_loop.body
-    rw [limbs_eq]
     split
-    · have hi5 : i.val < 5 := by scalar_tac
+    · have hi5 : i.val < L.val := by scalar_tac
       have hb := hx i.val hi5
       have hmb := hm i.val hi5
       step as ⟨xi, hxi⟩
@@ -600,65 +828,114 @@ theorem sign_mask (y z : Std.I64) (hz : z.val = y.val / 2^63) :
       exact hout k (by scalar_tac)
   · exact ⟨by simp, fun k hk => by simp at hk⟩
 
-/-- With limbs `0` to `3` in `[0, 2^62)`, the top limb is the value's multiple of `2^248`. -/
-theorem sval_top (a : Array Std.I64 5#usize)
-    (hl : ∀ k < 4, 0 ≤ (a.val.getD k 0#i64).val ∧ (a.val.getD k 0#i64).val < 2^62) :
-    0 ≤ sval a - 2^248 * (a.val.getD 4 0#i64).val ∧
-      sval a - 2^248 * (a.val.getD 4 0#i64).val < 2^248 := by
-  have h0 := hl 0 (by norm_num); have h1 := hl 1 (by norm_num)
-  have h2 := hl 2 (by norm_num); have h3 := hl 3 (by norm_num)
-  unfold sval
-  constructor <;> omega
+theorem sv_bounds (l : List Std.I64) (n : Nat)
+    (h : ∀ j < n, 0 ≤ (l.getD j 0#i64).val ∧ (l.getD j 0#i64).val < 2^62) :
+    0 ≤ sv l n ∧ sv l n < 2^(62 * n) := by
+  induction n with
+  | zero => simp [sv]
+  | succ n ih =>
+    have hn := h n (by omega)
+    have h' := ih fun j hj => h j (by omega)
+    have hs : sv l (n + 1) = sv l n + (l.getD n 0#i64).val * 2^(62 * n) := by
+      simp only [sv, Finset.sum_range_succ]
+    have hW : (0 : Int) < 2^(62 * n) := by positivity
+    rw [hs, show 62 * (n + 1) = 62 * n + 62 by ring, pow_add]
+    constructor
+    · exact add_nonneg h'.1 (mul_nonneg hn.1 hW.le)
+    · have := mul_le_mul_of_nonneg_right (by omega : (l.getD n 0#i64).val ≤ 2^62 - 1) hW.le
+      linarith [h'.2]
+
+/-- With every limb below the top in `[0, 2^62)`, the top limb is the value's multiple of
+`2^(62 (L - 1))`. -/
+theorem sval_top {L : Std.Usize} (a : Array Std.I64 L) (hL : 1 ≤ L.val)
+    (hl : ∀ k < L.val - 1, 0 ≤ (a.val.getD k 0#i64).val ∧ (a.val.getD k 0#i64).val < 2^62) :
+    0 ≤ sval a - 2^(62 * (L.val - 1)) * (a.val.getD (L.val - 1) 0#i64).val ∧
+      sval a - 2^(62 * (L.val - 1)) * (a.val.getD (L.val - 1) 0#i64).val < 2^(62 * (L.val - 1)) := by
+  have h := sv_bounds a.val _ hl
+  rw [sval_split a hL]
+  constructor <;> linarith [h.1, h.2]
+
+/-- Bounds on `x` in units of `W` are bounds on its top part `t`. -/
+theorem top_lt {W x t : Int} (hW : 0 < W) (h : 0 ≤ x - W * t) (c : Int) (hx : x < W * c) : t < c :=
+  lt_of_mul_lt_mul_left (by linarith : W * t < W * c) hW.le
+
+theorem le_top {W x t : Int} (hW : 0 < W) (h : x - W * t < W) (c : Int) (hx : W * c ≤ x) : c ≤ t := by
+  have : W * c < W * (t + 1) := by linarith [mul_add W t 1]
+  have := lt_of_mul_lt_mul_left this hW.le
+  omega
+
+theorem top_nonneg {W x t : Int} (hW : 0 < W) (h0 : 0 ≤ x - W * t) (h1 : x - W * t < W) :
+    0 ≤ t ↔ 0 ≤ x :=
+  ⟨fun ht => by linarith [mul_nonneg hW.le ht], fun hx => le_top hW h1 0 (by simpa using hx)⟩
+
+/-- A modulus below `2^(64 (L - 1))` in units of the top limb. -/
+theorem modulus_units {P T : Nat} (h : P < 2^(64 * T)) : (P : Int) < 2^(62 * T) * 2^(2 * T) := by
+  rw [← pow_add, show 62 * T + 2 * T = 64 * T by ring]; exact_mod_cast h
+
+/-- The top limb of a canonical value holds at most 32 bits, in seventeen limbs or fewer. -/
+theorem units_le {T : Nat} (hT : T ≤ 16) : (1 : Int) ≤ 2^(2 * T) ∧ (2 : Int)^(2 * T) ≤ 2^32 :=
+  ⟨one_le_pow₀ (by norm_num), pow_le_pow_right₀ (by norm_num) (by omega)⟩
 
 /-- Limb-wise `±(x + m)` or `±x` is the same on the values. -/
-theorem sval_lin (a x m : Array Std.I64 5#usize) (s : Int) (c : Prop) [Decidable c]
-    (h : ∀ k < 5, (a.val.getD k 0#i64).val =
+theorem sval_lin {L : Std.Usize} (a x m : Array Std.I64 L) (s : Int) (c : Prop) [Decidable c]
+    (h : ∀ k < L.val, (a.val.getD k 0#i64).val =
       s * ((x.val.getD k 0#i64).val + if c then 0 else (m.val.getD k 0#i64).val)) :
     sval a = s * (sval x + if c then 0 else sval m) := by
-  unfold sval
-  rw [h 0 (by norm_num), h 1 (by norm_num), h 2 (by norm_num), h 3 (by norm_num),
-    h 4 (by norm_num)]
-  split <;> ring
+  have e : sval a = ∑ j ∈ Finset.range L.val,
+      s * ((x.val.getD j 0#i64).val + if c then 0 else (m.val.getD j 0#i64).val) * 2^(62 * j) := by
+    unfold sval sv
+    exact Finset.sum_congr rfl fun j hj => by rw [h j (Finset.mem_range.mp hj)]
+  rw [e]
+  unfold sval sv
+  split
+  · rw [add_zero, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  · rw [← Finset.sum_add_distrib, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun j _ => by ring
 
-/-- `normalize`: `±x mod P` in canonical limbs, for `x` in `(-2P, P)` with limbs `0` to `3` in
-`[0, 2^62)`, the sign that of `sign`. -/
-@[step] theorem normalize_spec (x : Array Std.I64 5#usize) (sign : Std.I64)
-    (sg : safegcd.Modulus256) (P : Nat) (hsg : sval sg.limbs = P) (hP : 0 < P) (hP256 : P < 2^256)
-    (hm : ∀ k < 5, 0 ≤ (sg.limbs.val.getD k 0#i64).val ∧ (sg.limbs.val.getD k 0#i64).val < 2^62)
-    (hxl : ∀ k < 4, 0 ≤ (x.val.getD k 0#i64).val ∧ (x.val.getD k 0#i64).val < 2^62)
-    (hx4 : -2^62 < (x.val.getD 4 0#i64).val ∧ (x.val.getD 4 0#i64).val < 2^62)
+/-- `normalize`: `±x mod P` in canonical limbs, for `x` in `(-2P, P)` with every limb below
+the top in `[0, 2^62)`, the sign that of `sign`. -/
+@[step] theorem normalize_spec {L : Std.Usize} (x : Array Std.I64 L) (sign : Std.I64)
+    (sg : safegcd.SignedModulus L) (P : Nat) (hL : 1 ≤ L.val) (hL17 : L.val ≤ 17)
+    (hsg : sval sg.limbs = P) (hP : 0 < P) (hPL : P < 2^(64 * (L.val - 1)))
+    (hm : ∀ k < L.val, 0 ≤ (sg.limbs.val.getD k 0#i64).val ∧ (sg.limbs.val.getD k 0#i64).val < 2^62)
+    (hxl : ∀ k < L.val - 1, 0 ≤ (x.val.getD k 0#i64).val ∧ (x.val.getD k 0#i64).val < 2^62)
+    (hx4 : -2^62 < (x.val.getD (L.val - 1) 0#i64).val ∧ (x.val.getD (L.val - 1) 0#i64).val < 2^62)
     (hrange : -(2 * (P : Int)) < sval x ∧ sval x < P) :
     safegcd.normalize x sign sg ⦃ r => Canonical62 r ∧
       sval r = (if 0 ≤ sign.val then sval x else -sval x) % P ⦄ := by
   unfold safegcd.normalize
   simp only [safegcd_mask_ok]
-  rw [limbs_eq]
-  have g : ∀ (y : Array Std.I64 5#usize) (j : Nat) (hj : j < 5), (y.val[j]'(by simp; omega))
+  have g : ∀ (y : Array Std.I64 L) (j : Nat) (hj : j < L.val), (y.val[j]'(by simp; omega))
       = y.val.getD j 0#i64 := fun y j hj => getElem_getD_i64 _ _ _
+  have hW : (0 : Int) < 2^(62 * (L.val - 1)) := by positivity
+  have hPW := modulus_units hPL
+  obtain ⟨hK1, hK⟩ := units_le (T := L.val - 1) (by omega)
   step as ⟨i, hi⟩
+  have hiv : i.val = L.val - 1 := by scalar_tac
   step as ⟨i1, hi1⟩
   step as ⟨i2, hi2, _⟩
   have hi2' := sign_mask i1 i2 (by rw [hi2, Int.shiftRight_eq_div_pow]; rfl)
   step as ⟨i3, hi3, _⟩
   have hi3' := sign_mask sign i3 (by rw [hi3, Int.shiftRight_eq_div_pow]; rfl)
-  have hi1v : i1.val = (x.val.getD 4 0#i64).val := by rw [hi1, g x _ (by scalar_tac)]; congr 2
-  have hxt := sval_top x hxl
-  have hxs : i2.val = 0 ↔ 0 ≤ sval x := by rw [hi2'.2, hi1v]; constructor <;> intro <;> omega
-  have hxk : ∀ k < 5, -2^62 < (x.val.getD k 0#i64).val ∧ (x.val.getD k 0#i64).val < 2^62 := by
+  have hi1v : i1.val = (x.val.getD (L.val - 1) 0#i64).val := by rw [hi1, g x _ (by omega), hiv]
+  have hxt := sval_top x hL hxl
+  have hxs : i2.val = 0 ↔ 0 ≤ sval x := by rw [hi2'.2, hi1v]; exact top_nonneg hW hxt.1 hxt.2
+  have hxk : ∀ k < L.val, -2^62 < (x.val.getD k 0#i64).val ∧ (x.val.getD k 0#i64).val < 2^62 := by
     intro k hk
-    by_cases h4 : k = 4
+    by_cases h4 : k = L.val - 1
     · subst h4; exact hx4
     · have := hxl k (by omega); constructor <;> omega
   step with add_masked_spec x sg.limbs i2 i3 hi2'.1 hi3'.1
     (fun k hk => by have := hxk k hk; constructor <;> omega) hm as ⟨a, ha⟩
-  step with carry_spec a (fun k hk => by
+  step with carry_spec a hL (fun k hk => by
       rw [ha k hk]
       have hmk := hm k hk
       have hxk' := hxk k hk
       split <;> split <;> constructor <;> omega) as ⟨r, hrv, hrl⟩
   have hav := sval_lin a x sg.limbs _ _ ha
   rw [hsg] at hav
-  have hrt := sval_top r hrl
+  have hrt := sval_top r hL hrl
   have hY : -(P : Int) < sval r ∧ sval r < P := by
     rw [hrv, hav]
     rcases hi3'.1 with h3 | h3 <;> by_cases h2 : i2.val = 0 <;> simp only [h3, h2] <;>
@@ -666,18 +943,21 @@ theorem sval_lin (a x m : Array Std.I64 5#usize) (s : Int) (c : Prop) [Decidable
   step as ⟨i4, hi4⟩
   step as ⟨i5, hi5, _⟩
   have hi5' := sign_mask i4 i5 (by rw [hi5, Int.shiftRight_eq_div_pow]; rfl)
-  have hi4v : i4.val = (r.val.getD 4 0#i64).val := by rw [hi4, g r _ (by scalar_tac)]; congr 2
-  have hys : i5.val = 0 ↔ 0 ≤ sval r := by rw [hi5'.2, hi4v]; constructor <;> intro <;> omega
-  have hr4 : -2^8 ≤ (r.val.getD 4 0#i64).val ∧ (r.val.getD 4 0#i64).val < 2^8 := by
-    constructor <;> omega
-  have hrk : ∀ k < 5, -2^8 ≤ (r.val.getD k 0#i64).val ∧ (r.val.getD k 0#i64).val < 2^62 := by
+  have hi4v : i4.val = (r.val.getD (L.val - 1) 0#i64).val := by rw [hi4, g r _ (by omega), hiv]
+  have hys : i5.val = 0 ↔ 0 ≤ sval r := by rw [hi5'.2, hi4v]; exact top_nonneg hW hrt.1 hrt.2
+  have hr4 : -2^32 ≤ (r.val.getD (L.val - 1) 0#i64).val ∧
+      (r.val.getD (L.val - 1) 0#i64).val < 2^32 := by
+    have h1 := le_top hW hrt.2 (-2^(2 * (L.val - 1))) (by linarith)
+    have h2 := top_lt hW hrt.1 (2^(2 * (L.val - 1))) (by linarith)
+    constructor <;> linarith
+  have hrk : ∀ k < L.val, -2^32 ≤ (r.val.getD k 0#i64).val ∧ (r.val.getD k 0#i64).val < 2^62 := by
     intro k hk
-    by_cases h4 : k = 4
+    by_cases h4 : k = L.val - 1
     · subst h4; constructor <;> omega
     · have := hrl k (by omega); constructor <;> omega
   step with add_masked_spec r sg.limbs i5 0#i64 hi5'.1 (Or.inl rfl)
     (fun k hk => by have := hrk k hk; constructor <;> omega) hm as ⟨a1, ha1⟩
-  step with carry_spec a1 (fun k hk => by
+  step with carry_spec a1 hL (fun k hk => by
       rw [ha1 k hk]
       have hmk := hm k hk
       have hrk' := hrk k hk
@@ -688,8 +968,8 @@ theorem sval_lin (a x m : Array Std.I64 5#usize) (s : Int) (c : Prop) [Decidable
   have hZ : 0 ≤ sval r1 ∧ sval r1 < P := by
     rw [hr1v, hav1]
     by_cases h5 : i5.val = 0 <;> simp only [h5, ite_true, ite_false] <;> constructor <;> omega
-  have hr1t := sval_top r1 hr1l
-  refine ⟨⟨hr1l, by omega, by omega⟩, ?_⟩
+  have hr1t := sval_top r1 hL hr1l
+  refine ⟨⟨hr1l, (top_nonneg hW hr1t.1 hr1t.2).mpr hZ.1, top_lt hW hr1t.1 _ (by linarith)⟩, ?_⟩
   have e2 : (if i2.val = 0 then (0 : Int) else P) = P * (if i2.val = 0 then 0 else 1) := by
     split <;> ring
   have e5 : (if i5.val = 0 then (0 : Int) else P) = P * (if i5.val = 0 then 0 else 1) := by
@@ -707,47 +987,74 @@ theorem sval_lin (a x m : Array Std.I64 5#usize) (s : Int) (c : Prop) [Decidable
     rw [hr1v, hav1, hrv, hav, e2, e5]; ring,
     Int.add_mul_emod_self_left, Int.emod_eq_of_lt hZ.1 hZ.2]
 
-/-- `Modulus256::new` returns normally for an odd low word: `p` in signed 62-bit limbs, and
-`p0 inv62 = 1 mod 2^62`. -/
-@[step] theorem modulus256_new_spec (p : Array Std.U64 4#usize)
-    (hodd : (p.val.getD 0 0#u64).val % 2 = 1) :
-    safegcd.Modulus256.new p ⦃ m =>
-      sval m.limbs = val p ∧ (p.val.getD 0 0#u64).val * m.inv62.val % 2^62 = 1 ∧
-        Canonical62 m.limbs ⦄ := by
-  unfold safegcd.Modulus256.new
+/-- `inverse_mod_2_62` returns normally for an odd word, with `p0 inv = 1 mod 2^62`. -/
+@[step] theorem inverse_mod_2_62_spec (p0 : Std.U64) (hodd : p0.val % 2 = 1) :
+    safegcd.inverse_mod_2_62 p0 ⦃ inv => p0.val * inv.val % 2^62 = 1 ⦄ := by
+  unfold safegcd.inverse_mod_2_62
   have h8 := odd_square _ hodd
-  obtain ⟨q, hq⟩ : ∃ q, (p.val.getD 0 0#u64).val * (p.val.getD 0 0#u64).val = 1 + 8 * q :=
-    ⟨(p.val.getD 0 0#u64).val * (p.val.getD 0 0#u64).val / 8, by omega⟩
-  step as ⟨i, hi⟩
-  have hi0 : i.val = (p.val.getD 0 0#u64).val := by rw [hi, getElem_eq_getD _ _ (by simp)]
+  obtain ⟨q, hq⟩ : ∃ q, p0.val * p0.val = 1 + 8 * q := ⟨p0.val * p0.val / 8, by omega⟩
   step as ⟨i1, hi1⟩
   have hi1' : i1 = 1#u64 := by
     apply u64_ext
-    rw [hi1, UScalar.val_and, show (1#u64).val = 1 from rfl, Nat.and_one_is_mod, hi0, hodd]
+    rw [hi1, UScalar.val_and, show (1#u64).val = 1 from rfl, Nat.and_one_is_mod, hodd]
   step
-  step with inverse_word_loop_spec p i 0#i32 (by simp) (by simp)
+  step with inverse_word_loop_spec p0 p0 0#i32 (by simp) (by simp)
     ⟨(q : ZMod (2^64)), by
-      rw [show (0#i32).val.toNat = 0 from rfl, pow_zero, mul_one, hi0, ← Nat.cast_mul, hq]
+      rw [show (0#i32).val.toNat = 0 from rfl, pow_zero, mul_one, ← Nat.cast_mul, hq]
       push_cast; norm_num⟩ as ⟨x, t, ht⟩
   rw [word_zero, zero_mul, add_zero] at ht
-  have hone : (p.val.getD 0 0#u64).val * x.val % 2^64 = 1 := by
-    have := (ZMod.natCast_eq_natCast_iff' ((p.val.getD 0 0#u64).val * x.val) 1 (2^64)).mp
-      (by push_cast; exact ht)
+  have hone : p0.val * x.val % 2^64 = 1 := by
+    have := (ZMod.natCast_eq_natCast_iff' (p0.val * x.val) 1 (2^64)).mp (by push_cast; exact ht)
     simpa using this
-  step as ⟨i2, hi2⟩
-  have hi2' : i2.val = (p.val.getD 0 0#u64).val := by rw [hi2, getElem_eq_getD _ _ (by simp)]
   step as ⟨i3, hi3⟩
-  have hi3' : i3 = 1#u64 := u64_ext (by rw [hi3, wrapping_mul_val, hi2', hone]; rfl)
+  have hi3' : i3 = 1#u64 := u64_ext (by rw [hi3, wrapping_mul_val, hone]; rfl)
   step
-  step as ⟨sl, hsl, hcan⟩
   rw [m62_eq]
-  step as ⟨i5, hi5⟩
-  refine ⟨hsl, ?_, hcan⟩
-  show (p.val.getD 0 0#u64).val * i5.val % 2^62 = 1
-  rw [hi5, UScalar.val_and, show (UScalar.ofNat 4611686018427387903 : Std.U64).val = 2^62 - 1 from rfl,
+  simp only [bind_ok, WP.spec_ok]
+  rw [UScalar.val_and, show (UScalar.ofNat 4611686018427387903 : Std.U64).val = 2^62 - 1 from rfl,
     Nat.and_two_pow_sub_one_eq_mod, Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod,
     ← Nat.mod_mod_of_dvd _ (by norm_num : 2^62 ∣ 2^64), hone]
   norm_num
+
+/-- `modulus_four_words` returns normally for an odd low word: `p` in signed 62-bit limbs, and
+`p0 inv62 = 1 mod 2^62`. -/
+@[step] theorem modulus_four_words_spec (p : Array Std.U64 4#usize)
+    (hodd : (p.val.getD 0 0#u64).val % 2 = 1) :
+    safegcd.modulus_four_words p ⦃ m =>
+      sval m.limbs = val p ∧ (p.val.getD 0 0#u64).val * m.inv62.val % 2^62 = 1 ∧
+        Canonical62 m.limbs ⦄ := by
+  unfold safegcd.modulus_four_words
+  step as ⟨sl, hsl, hcan⟩
+  step as ⟨i, hi⟩
+  have hi0 : i.val = (p.val.getD 0 0#u64).val := by rw [hi, getElem_eq_getD _ _ (by simp)]
+  step with inverse_mod_2_62_spec i (by rw [hi0]; exact hodd) as ⟨inv, hinv⟩
+  exact ⟨hsl, by rw [← hi0]; exact hinv, hcan⟩
+
+/-- `modulus_six_words`: the same for six words. -/
+@[step] theorem modulus_six_words_spec (p : Array Std.U64 6#usize)
+    (hodd : (p.val.getD 0 0#u64).val % 2 = 1) :
+    safegcd.modulus_six_words p ⦃ m =>
+      sval m.limbs = val p ∧ (p.val.getD 0 0#u64).val * m.inv62.val % 2^62 = 1 ∧
+        Canonical62 m.limbs ⦄ := by
+  unfold safegcd.modulus_six_words
+  step as ⟨sl, hsl, hcan⟩
+  step as ⟨i, hi⟩
+  have hi0 : i.val = (p.val.getD 0 0#u64).val := by rw [hi, getElem_eq_getD _ _ (by simp)]
+  step with inverse_mod_2_62_spec i (by rw [hi0]; exact hodd) as ⟨inv, hinv⟩
+  exact ⟨hsl, by rw [← hi0]; exact hinv, hcan⟩
+
+/-- The constants computed from the low words of an odd `p` that fits in them are safegcd's
+constants for `p`. -/
+theorem safegcdFor_low {N W L : Std.Usize} (p : Array Std.U64 N) (hN : 0 < N.val) (hW : 0 < W.val)
+    (lo : Array Std.U64 W) (hlo : ∀ k < W.val, lo.val.getD k 0#u64 = p.val.getD k 0#u64)
+    (hfit : val p < 2^(64 * W.val)) (sg : safegcd.SignedModulus L)
+    (h : sval sg.limbs = val lo ∧ (lo.val.getD 0 0#u64).val * sg.inv62.val % 2^62 = 1 ∧
+      Canonical62 sg.limbs) : SafegcdFor sg (val p) := by
+  obtain ⟨hsv, hsinv, hscan⟩ := h
+  refine ⟨hsv.trans (by rw [low_words_val p lo hlo hfit]), ?_, hscan⟩
+  rw [hlo 0 hW, ← val_mod_word p hN] at hsinv
+  rw [← hsinv, Nat.mul_mod, Nat.mul_mod (val p % 2^64),
+    Nat.mod_mod_of_dvd _ (by norm_num : 2^62 ∣ 2^64)]
 
 /-! ## Powers of two modulo `p` -/
 
@@ -884,7 +1191,7 @@ theorem new_spec {N : Std.Usize} (p : Array Std.U64 N) (hN : 0 < N.val) (hN64 : 
   have hfinish : ∀ (inv : Std.U64) (one r2 : Array Std.U64 N),
       (i.val * inv.val + 1) % 2^64 = 0 →
       val one = 2^(64 * N.val) % val p → val r2 = 2^(128 * N.val) % val p →
-      ∀ sg : safegcd.Modulus256,
+      ∀ sg : safegcd.SignedModulus 5#usize,
       (N.val ≤ 4 → SafegcdFor sg (val p)) →
       ({ p, inv, one, r2, p_minus_2 := pm2, safegcd := sg } : modulus.Modulus N).p = p ∧
       Valid ({ p, inv, one, r2, p_minus_2 := pm2, safegcd := sg } : modulus.Modulus N) := by
@@ -903,13 +1210,12 @@ theorem new_spec {N : Std.Usize} (p : Array Std.U64 N) (hN : 0 < N.val) (hN64 : 
   step with power_of_two_spec p e1 hN hp3 as ⟨one, hone⟩
   step as ⟨e2, he2⟩
   step with power_of_two_spec p e2 hN hp3 as ⟨r2, hr2⟩
-  step with low_four_spec p as ⟨lo, hlo⟩
-  step with modulus256_new_spec lo (by rw [hlo 0 (by norm_num), ← hi0]; exact hiodd)
+  step with low_words_spec 4#usize p as ⟨lo, hlo⟩
+  step with modulus_four_words_spec lo (by rw [hlo 0 (by simp), ← hi0]; exact hiodd)
     as ⟨sg, hsv, hsinv, hscan⟩
-  refine (hfinish _ _ _ hinv (by rw [hone, he1]) (by rw [hr2, he2]) sg fun hN4 => ?_).2
-  refine ⟨hsv.trans (by rw [low_four_val p lo hlo hN4]), ?_, hscan⟩
-  rw [hlo 0 (by norm_num), ← hi0, hi0, ← hlow] at hsinv
-  rw [← hsinv, Nat.mul_mod, Nat.mul_mod (val p % 2^64),
-    Nat.mod_mod_of_dvd _ (by norm_num : 2^62 ∣ 2^64)]
+  exact (hfinish _ _ _ hinv (by rw [hone, he1]) (by rw [hr2, he2]) sg fun hN4 =>
+    safegcdFor_low p hN (by simp) lo hlo
+      (hpR.trans_le (Nat.pow_le_pow_right (by norm_num) (by simp; omega))) sg
+      ⟨hsv, hsinv, hscan⟩).2
 
 end ecc_field

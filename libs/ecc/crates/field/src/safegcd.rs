@@ -14,13 +14,17 @@ use ct_choice::hide;
 
 const M62: u64 = u64::MAX >> 2;
 
-const LIMBS: usize = 5;
+const LIMBS_FOUR_WORDS: usize = 5;
+
+const LIMBS_SIX_WORDS: usize = 7;
 
 const SCALE: u32 = 62;
 
 const STEPS: u32 = 59;
 
-const BATCHES: usize = 10;
+const BATCHES_FOUR_WORDS: usize = 10;
+
+const BATCHES_SIX_WORDS: usize = 15;
 
 #[derive(Clone, Copy)]
 struct Transition {
@@ -31,27 +35,40 @@ struct Transition {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Modulus256 {
-    limbs: [i64; LIMBS],
+pub(crate) struct SignedModulus<const L: usize> {
+    limbs: [i64; L],
     inv62: u64,
 }
 
-impl Modulus256 {
-    pub(crate) const fn new(p: &[u64; 4]) -> Self {
-        assert!(p[0] & 1 == 1, "the modulus is odd");
-        let mut x = p[0];
-        let mut step = 0;
-        // Bound: `step` rises by one each pass and stops at `5`.
-        while step < 5 {
-            x = x.wrapping_mul(2u64.wrapping_sub(p[0].wrapping_mul(x)));
-            step += 1;
-        }
-        assert!(p[0].wrapping_mul(x) == 1, "x is p^-1 modulo 2^64");
-        Self {
-            limbs: to_signed62(p),
-            inv62: x & M62,
-        }
+pub(crate) type ModulusFourWords = SignedModulus<LIMBS_FOUR_WORDS>;
+
+pub(crate) type ModulusSixWords = SignedModulus<LIMBS_SIX_WORDS>;
+
+pub(crate) const fn modulus_four_words(p: &[u64; 4]) -> ModulusFourWords {
+    SignedModulus {
+        limbs: four_to_signed62(p),
+        inv62: inverse_mod_2_62(p[0]),
     }
+}
+
+pub(crate) const fn modulus_six_words(p: &[u64; 6]) -> ModulusSixWords {
+    SignedModulus {
+        limbs: six_to_signed62(p),
+        inv62: inverse_mod_2_62(p[0]),
+    }
+}
+
+const fn inverse_mod_2_62(p0: u64) -> u64 {
+    assert!(p0 & 1 == 1, "the modulus is odd");
+    let mut x = p0;
+    let mut step = 0;
+    // Bound: `step` rises by one each pass and stops at `5`.
+    while step < 5 {
+        x = x.wrapping_mul(2u64.wrapping_sub(p0.wrapping_mul(x)));
+        step += 1;
+    }
+    assert!(p0.wrapping_mul(x) == 1, "x is p^-1 modulo 2^64");
+    x & M62
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -76,7 +93,7 @@ const fn product(a: i64, b: i64) -> i128 {
     ((hi as u128) << 64 | lo as u128) as i128
 }
 
-const fn to_signed62(a: &[u64; 4]) -> [i64; LIMBS] {
+const fn four_to_signed62(a: &[u64; 4]) -> [i64; LIMBS_FOUR_WORDS] {
     [
         (a[0] & M62) as i64,
         ((a[0] >> 62 | a[1] << 2) & M62) as i64,
@@ -86,7 +103,19 @@ const fn to_signed62(a: &[u64; 4]) -> [i64; LIMBS] {
     ]
 }
 
-const fn from_signed62(a: &[i64; LIMBS]) -> [u64; 4] {
+const fn six_to_signed62(a: &[u64; 6]) -> [i64; LIMBS_SIX_WORDS] {
+    [
+        (a[0] & M62) as i64,
+        ((a[0] >> 62 | a[1] << 2) & M62) as i64,
+        ((a[1] >> 60 | a[2] << 4) & M62) as i64,
+        ((a[2] >> 58 | a[3] << 6) & M62) as i64,
+        ((a[3] >> 56 | a[4] << 8) & M62) as i64,
+        ((a[4] >> 54 | a[5] << 10) & M62) as i64,
+        (a[5] >> 52) as i64,
+    ]
+}
+
+const fn four_from_signed62(a: &[i64; LIMBS_FOUR_WORDS]) -> [u64; 4] {
     let [a0, a1, a2, a3, a4] = [
         a[0] as u64,
         a[1] as u64,
@@ -102,6 +131,31 @@ const fn from_signed62(a: &[i64; LIMBS]) -> [u64; 4] {
     ]
 }
 
+const fn six_from_signed62(a: &[i64; LIMBS_SIX_WORDS]) -> [u64; 6] {
+    let [a0, a1, a2, a3, a4, a5, a6] = [
+        a[0] as u64,
+        a[1] as u64,
+        a[2] as u64,
+        a[3] as u64,
+        a[4] as u64,
+        a[5] as u64,
+        a[6] as u64,
+    ];
+    [
+        a0 | a1 << 62,
+        a1 >> 2 | a2 << 60,
+        a2 >> 4 | a3 << 58,
+        a3 >> 6 | a4 << 56,
+        a4 >> 8 | a5 << 54,
+        a5 >> 10 | a6 << 52,
+    ]
+}
+
+#[expect(
+    clippy::inline_always,
+    reason = "a call in each batch costs the four-word inversion 1% of its instructions"
+)]
+#[inline(always)]
 const fn divsteps(zeta: i64, f0: u64, g0: u64) -> (i64, Transition) {
     let (zeta, uv, qr) = packed(zeta, f0, g0, RUN);
     let (u, v, q, r) = (
@@ -166,16 +220,16 @@ const fn high_factor(word: u64) -> i64 {
     clippy::indexing_slicing,
     reason = "Lean: `update_de_spec` proves every index in range"
 )]
-const fn update_de(
-    d: &[i64; LIMBS],
-    e: &[i64; LIMBS],
+const fn update_de<const L: usize>(
+    d: &[i64; L],
+    e: &[i64; L],
     t: &Transition,
-    modulus: &Modulus256,
-) -> ([i64; LIMBS], [i64; LIMBS]) {
+    modulus: &SignedModulus<L>,
+) -> ([i64; L], [i64; L]) {
     let (u, v, q, r) = (t.u, t.v, t.q, t.r);
     let m = &modulus.limbs;
-    let sd = d[LIMBS - 1] >> 63;
-    let se = e[LIMBS - 1] >> 63;
+    let sd = d[L - 1] >> 63;
+    let se = e[L - 1] >> 63;
     let mut md = (t.u & sd) + (t.v & se);
     let mut me = (t.q & sd) + (t.r & se);
     let mut cd = product(u, d[0]) + product(v, e[0]);
@@ -194,11 +248,11 @@ const fn update_de(
     ce += product(m[0], me);
     cd >>= 62;
     ce >>= 62;
-    let mut next_d = [0i64; LIMBS];
-    let mut next_e = [0i64; LIMBS];
+    let mut next_d = [0i64; L];
+    let mut next_e = [0i64; L];
     let mut i = 1;
-    // Bound: `i` rises by one each pass and stops at `LIMBS`.
-    while i < LIMBS {
+    // Bound: `i` rises by one each pass and stops at `L`.
+    while i < L {
         cd += product(u, d[i]) + product(v, e[i]) + product(m[i], md);
         ce += product(q, d[i]) + product(r, e[i]) + product(m[i], me);
         next_d[i - 1] = (cd as u64 & M62) as i64;
@@ -207,8 +261,8 @@ const fn update_de(
         ce >>= 62;
         i += 1;
     }
-    next_d[LIMBS - 1] = cd as i64;
-    next_e[LIMBS - 1] = ce as i64;
+    next_d[L - 1] = cd as i64;
+    next_e[L - 1] = ce as i64;
     (next_d, next_e)
 }
 
@@ -216,21 +270,21 @@ const fn update_de(
     clippy::indexing_slicing,
     reason = "Lean: `update_fg_spec` proves every index in range"
 )]
-const fn update_fg(
-    f: &[i64; LIMBS],
-    g: &[i64; LIMBS],
+const fn update_fg<const L: usize>(
+    f: &[i64; L],
+    g: &[i64; L],
     t: &Transition,
-) -> ([i64; LIMBS], [i64; LIMBS]) {
+) -> ([i64; L], [i64; L]) {
     let (u, v, q, r) = (t.u, t.v, t.q, t.r);
     let mut cf = product(u, f[0]) + product(v, g[0]);
     let mut cg = product(q, f[0]) + product(r, g[0]);
     cf >>= 62;
     cg >>= 62;
-    let mut next_f = [0i64; LIMBS];
-    let mut next_g = [0i64; LIMBS];
+    let mut next_f = [0i64; L];
+    let mut next_g = [0i64; L];
     let mut i = 1;
-    // Bound: `i` rises by one each pass and stops at `LIMBS`.
-    while i < LIMBS {
+    // Bound: `i` rises by one each pass and stops at `L`.
+    while i < L {
         cf += product(u, f[i]) + product(v, g[i]);
         cg += product(q, f[i]) + product(r, g[i]);
         next_f[i - 1] = (cf as u64 & M62) as i64;
@@ -239,16 +293,20 @@ const fn update_fg(
         cg >>= 62;
         i += 1;
     }
-    next_f[LIMBS - 1] = cf as i64;
-    next_g[LIMBS - 1] = cg as i64;
+    next_f[L - 1] = cf as i64;
+    next_g[L - 1] = cg as i64;
     (next_f, next_g)
 }
 
-fn normalize(x: &[i64; LIMBS], sign: i64, modulus: &Modulus256) -> [i64; LIMBS] {
-    let add = mask(x[LIMBS - 1] >> 63);
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `normalize_spec` proves every index in range"
+)]
+fn normalize<const L: usize>(x: &[i64; L], sign: i64, modulus: &SignedModulus<L>) -> [i64; L] {
+    let add = mask(x[L - 1] >> 63);
     let negate = mask(sign >> 63);
     let r = carry(&add_masked(x, &modulus.limbs, add, negate));
-    let add = mask(r[LIMBS - 1] >> 63);
+    let add = mask(r[L - 1] >> 63);
     carry(&add_masked(&r, &modulus.limbs, add, 0))
 }
 
@@ -260,11 +318,16 @@ fn mask(sign: i64) -> i64 {
     clippy::indexing_slicing,
     reason = "Lean: `add_masked_spec` proves every index in range"
 )]
-const fn add_masked(x: &[i64; LIMBS], m: &[i64; LIMBS], mask: i64, negate: i64) -> [i64; LIMBS] {
-    let mut out = [0i64; LIMBS];
+const fn add_masked<const L: usize>(
+    x: &[i64; L],
+    m: &[i64; L],
+    mask: i64,
+    negate: i64,
+) -> [i64; L] {
+    let mut out = [0i64; L];
     let mut i = 0;
-    // Bound: `i` rises by one each pass and stops at `LIMBS`.
-    while i < LIMBS {
+    // Bound: `i` rises by one each pass and stops at `L`.
+    while i < L {
         out[i] = ((x[i] + (m[i] & mask)) ^ negate) - negate;
         i += 1;
     }
@@ -275,11 +338,11 @@ const fn add_masked(x: &[i64; LIMBS], m: &[i64; LIMBS], mask: i64, negate: i64) 
     clippy::indexing_slicing,
     reason = "Lean: `carry_spec` proves every index in range"
 )]
-const fn carry(x: &[i64; LIMBS]) -> [i64; LIMBS] {
+const fn carry<const L: usize>(x: &[i64; L]) -> [i64; L] {
     let mut r = *x;
     let mut i = 0;
-    // Bound: `i` rises by one each pass and stops at `LIMBS - 1`.
-    while i < LIMBS - 1 {
+    // Bound: `i` rises by one each pass and stops at `L - 1`.
+    while i < L - 1 {
         r[i + 1] += r[i] >> 62;
         r[i] &= M62 as i64;
         i += 1;
@@ -287,21 +350,40 @@ const fn carry(x: &[i64; LIMBS]) -> [i64; LIMBS] {
     r
 }
 
-pub(crate) fn invert(x: &[u64; 4], modulus: &Modulus256) -> [u64; 4] {
-    let mut d = [0i64; LIMBS];
-    let mut e = [0i64; LIMBS];
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `invert_batches_spec` proves every index in range"
+)]
+fn invert<const L: usize>(
+    x: &[i64; L],
+    modulus: &SignedModulus<L>,
+    batch_count: usize,
+) -> [i64; L] {
+    let mut d = [0i64; L];
+    let mut e = [0i64; L];
     e[0] = 1;
     let mut f = modulus.limbs;
-    let mut g = to_signed62(x);
+    let mut g = *x;
     let mut zeta = -1i64;
     let mut batch = 0;
-    // Bound: `batch` rises by one each pass and stops at `BATCHES`.
-    while batch < BATCHES {
+    // Bound: `batch` rises by one each pass and stops at `batch_count`, at most
+    // `BATCHES_SIX_WORDS`.
+    while batch < batch_count {
         let (next, t) = divsteps(zeta, f[0] as u64, g[0] as u64);
         zeta = next;
         (d, e) = update_de(&d, &e, &t, modulus);
         (f, g) = update_fg(&f, &g, &t);
         batch += 1;
     }
-    from_signed62(&normalize(&d, f[LIMBS - 1], modulus))
+    normalize(&d, f[L - 1], modulus)
+}
+
+pub(crate) fn invert_four_words(x: &[u64; 4], modulus: &ModulusFourWords) -> [u64; 4] {
+    let x = four_to_signed62(x);
+    four_from_signed62(&invert(&x, modulus, BATCHES_FOUR_WORDS))
+}
+
+pub(crate) fn invert_six_words(x: &[u64; 6], modulus: &ModulusSixWords) -> [u64; 6] {
+    let x = six_to_signed62(x);
+    six_from_signed62(&invert(&x, modulus, BATCHES_SIX_WORDS))
 }

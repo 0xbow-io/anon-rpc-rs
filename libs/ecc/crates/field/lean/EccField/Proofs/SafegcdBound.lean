@@ -2,15 +2,16 @@ import EccField.Proofs.Safegcd
 import EccField.Proofs.SafegcdHullBound
 
 /-!
-The 590-step bound of safegcd: after 590 division steps from `zeta = -1`, `f` is a gcd of the
-inputs, for odd `f` up to `safegcdLimit` and `0 ≤ g ≤ f`. `safegcd_inverts` proves
-`safegcd::invert` correct from `SafegcdBound`, and this module proves the bound, so the inversion
-rests on Lean's standard axioms alone.
+The step bounds of safegcd: after 590 division steps from `zeta = -1`, `f` is a gcd of the
+inputs, for odd `f` up to `safegcdLimit` and `0 ≤ g ≤ f`, and after 885 steps for odd `f` up to
+`2^384`. `safegcd_inverts` and `safegcd_inverts_six` prove the two inversions correct from
+`SafegcdBound`, and this module proves the bounds, so the inversions rest on Lean's standard axioms
+alone.
 
 The bound is Bernstein's 2023 hull-light proof, in its rational form, which HOL Light checks as
 `DIVSTEP_ENDTOEND_BITS_SIMPLE` (jrh13/hol-light, `Divstep/`): for the step that starts `delta` at
 1/2, `n` steps take any `0 ≤ g ≤ f ≤ 2^b` to `g = 0` when `9437 b + 1 ≤ 4096 n`, which is 590
-steps for `b = 256`. `SafegcdHullBound.lean` ports it, with the kernel checking every hull inclusion and
+steps for `b = 256` and 885 for `b = 384`. `SafegcdHullBound.lean` ports it, with the kernel checking every hull inclusion and
 lattice point, and its constants cover `f` up to about `2^256.08` at 590 steps, above
 `safegcdLimit`, about `2^256.01`, the limit of Pieter Wuille's hull search
 (<https://github.com/sipa/safegcd-bounds>, `half_delta_output.txt` line 590).
@@ -116,22 +117,35 @@ theorem traj_dvd (P X : Int) (hP : P % 2 = 1) (n : Nat) (c : Int) :
     simp only [traj, Function.iterate_succ_apply']
     exact dstep_dvd _ (traj_odd P X hP n) c
 
-/-- The 590-step bound, from hull-light's end-to-end theorem. -/
-theorem safegcd_bound : SafegcdBound := by
-  intro P X hP hPL hX0 hXP
-  obtain ⟨n, hn, hg⟩ := Hull.steps590 (fun n => -(traj P X n).z - 1) (fun n => (traj P X n).f)
-    (fun n => (traj P X n).g) (by simp [traj]) (by simpa [traj] using hX0)
-    (by simpa [traj] using hXP) (by simpa [traj, safegcdLimit] using hPL) (traj_step P X hP)
-  have h590 : (traj P X 590).g = 0 := by
-    have := traj_g0 P X n (590 - n) hg
-    rwa [Nat.add_sub_cancel' hn] at this
-  have hd := traj_dvd P X hP 590
-  rw [h590] at hd
+/-- Once some step up to `n` takes `g` to 0, the `f` of step `n` is a gcd of the inputs. -/
+theorem gcd_of_g0 (P X : Int) (hP : P % 2 = 1) (n : Nat) (h : ∃ k ≤ n, (traj P X k).g = 0) :
+    (traj P X n).f ∣ P ∧ (traj P X n).f ∣ X ∧ ∀ c : Int, c ∣ P → c ∣ X → c ∣ (traj P X n).f := by
+  obtain ⟨k, hk, hg⟩ := h
+  have hn : (traj P X n).g = 0 := by
+    have := traj_g0 P X k (n - k) hg
+    rwa [Nat.add_sub_cancel' hk] at this
+  have hd := traj_dvd P X hP n
+  rw [hn] at hd
   refine ⟨((hd _).mp ⟨dvd_rfl, dvd_zero _⟩).1, ((hd _).mp ⟨dvd_rfl, dvd_zero _⟩).2,
     fun c hcP hcX => ((hd c).mpr ⟨hcP, hcX⟩).1⟩
 
-/-- `safegcd::invert` computes `x^(P-2) mod P` for an odd prime `P` less than `2^256`. -/
+/-- The 590-step bound, from hull-light's end-to-end theorem. -/
+theorem safegcd_bound : SafegcdBound safegcdLimit 590 := fun P X hP hPL hX0 hXP =>
+  gcd_of_g0 P X hP 590 <| Hull.steps590 (fun n => -(traj P X n).z - 1) (fun n => (traj P X n).f)
+    (fun n => (traj P X n).g) (by simp [traj]) (by simpa [traj] using hX0)
+    (by simpa [traj] using hXP) (by simpa [traj, safegcdLimit] using hPL) (traj_step P X hP)
+
+/-- The 885-step bound for `f` up to `2^384`, from the same theorem. -/
+theorem safegcd_bound_six : SafegcdBound (2^384) 885 := fun P X hP hPL hX0 hXP =>
+  gcd_of_g0 P X hP 885 <| Hull.steps885 (fun n => -(traj P X n).z - 1) (fun n => (traj P X n).f)
+    (fun n => (traj P X n).g) (by simp [traj]) (by simpa [traj] using hX0)
+    (by simpa [traj] using hXP) hPL (traj_step P X hP)
+
+/-- `safegcd::invert_four_words` computes `x^(P-2) mod P` for an odd prime `P` less than `2^256`. -/
 theorem safegcd_invert_correct : SafegcdInverts := safegcd_inverts safegcd_bound
+
+/-- `safegcd::invert_six_words` computes `x^(P-2) mod P` for an odd prime `P` less than `2^384`. -/
+theorem safegcd_invert_six_correct : SafegcdInvertsSix := safegcd_inverts_six safegcd_bound_six
 
 /-- `Modulus::<4>::invert`, which the curve crates with their own field representation call, is
 `value^(p-2) mod p` for a valid prime modulus and `value < p`. -/

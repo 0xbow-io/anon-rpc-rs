@@ -353,7 +353,7 @@ theorem to_affine_spec {p : point.ProjectivePoint} {P : Point P384.curve.F}
   have hid := is_identity_spec hp
   obtain ⟨e, ⟨hx, hy, hz⟩, he⟩ := hp
   unfold point.ProjectivePoint.to_affine
-  step with invert_spec _ _ hz as ⟨zi, hzi⟩
+  step with fe_invert_spec _ _ hz as ⟨zi, hzi⟩
   step with mul_spec _ _ _ _ hx hzi as ⟨ax, hax⟩
   step with mul_spec _ _ _ _ hy hzi as ⟨ay, hay⟩
   apply spec_bind hid

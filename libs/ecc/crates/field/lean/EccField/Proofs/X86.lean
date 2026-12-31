@@ -121,8 +121,9 @@ theorem fe_pow_vartime_spec (x : element.Fe F N) (a : Fp (val m.p)) (hx : Repr m
 
 include hm hv in
 /-- `Fe::invert` is the specification's inverse for a prime modulus, zero included: by Fermat's
-little theorem above four limbs and by safegcd at four limbs or fewer, which `safegcd_bound`
-shows finishes in 590 steps. -/
+little theorem above six limbs, by the seven-limb safegcd at five or six, which
+`safegcd_bound_six` shows finishes in 885 steps, and by the five-limb one at four or fewer, which
+`safegcd_bound` shows finishes in 590. -/
 theorem fe_invert_spec (hprime : (val m.p).Prime)
     (x : element.Fe F N) (a : Fp (val m.p))
     (hx : Repr m x a) : element.Fe.invert inst x ⦃ z => Repr m z (Fp.inv a) ⦄ :=
