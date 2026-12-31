@@ -148,6 +148,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A connection kept for a later call never tells its network, so an idle mixnet client stays open.",
     },
     Canary {
+        name: "first-call-leaves-no-spare",
+        sentence: "A network that needs a stream per call opens no spare connections after its first call.",
+    },
+    Canary {
+        name: "shelf-forgets-waiting-calls",
+        sentence: "A connection that frees up goes to the shelf while a call to its origin waits out a new handshake.",
+    },
+    Canary {
         name: "shelf-skips-the-probe",
         sentence: "A call takes a kept HTTP/1.1 connection without reading it first, so it can take one the server closed.",
     },

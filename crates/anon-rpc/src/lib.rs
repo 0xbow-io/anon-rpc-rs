@@ -34,6 +34,7 @@ mod coding;
 mod error;
 mod fetch;
 mod host;
+mod late;
 mod log;
 mod message;
 mod multiplex;

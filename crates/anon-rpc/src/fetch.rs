@@ -11,6 +11,7 @@ use crate::{
     base::Base,
     client::{self, Answer, Conn, Halt, Head, Pump, Pumped, Transport, guarded},
     coding,
+    late::first_free,
     log::Phase,
     message::Parts,
     multiplex::{self, Drive, Mux, Reply, Started},
@@ -109,7 +110,7 @@ impl Context {
     }
 }
 
-fn handed<T>(sender: &mpsc::Sender<T>, value: T) -> bool {
+pub(crate) fn handed<T>(sender: &mpsc::Sender<T>, value: T) -> bool {
     let mut value = Some(value);
     let sent = sender.try_send(&mut value);
     matches!(sent, task::Poll::Ready(Ok(()))) && value.is_none()
@@ -447,7 +448,7 @@ async fn cold(
 ) -> Result<Way, Error> {
     let origin = Origin::of(url, key);
     if !origin.https || !route.network.name().offers_http2() {
-        return connect(context, route, origin, url).await.map(Way::H1);
+        return first_free(context, route, origin, url).await.map(Way::H1);
     }
     // Bound: at most JOINS_MAX turns, each joining one handshake or leading one.
     for turn in 1..=JOINS_MAX {
@@ -474,7 +475,7 @@ async fn cold(
             return Ok(Way::H2(mux));
         }
     }
-    connect(context, route, origin, url).await.map(Way::H1)
+    first_free(context, route, origin, url).await.map(Way::H1)
 }
 
 async fn lead(
@@ -602,14 +603,14 @@ async fn hop(
     Ok(answer)
 }
 
-struct Opened {
+pub(crate) struct Opened {
     network: Name,
     stream: Box<dyn poll_loop::ByteStream>,
     host: String,
     started_ms: u64,
 }
 
-async fn open_stream(
+pub(crate) async fn open_stream(
     context: &Context,
     route: &Route,
     origin: &Origin,
@@ -631,7 +632,7 @@ async fn open_stream(
     })
 }
 
-async fn connect(
+pub(crate) async fn connect(
     context: &Context,
     route: &Route,
     origin: Origin,
@@ -648,7 +649,7 @@ async fn connect(
     secure(context, route, origin, url, opened).await
 }
 
-async fn secure(
+pub(crate) async fn secure(
     context: &Context,
     route: &Route,
     origin: Origin,

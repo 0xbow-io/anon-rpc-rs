@@ -8,6 +8,8 @@ pub enum Name {
     Nox,
 }
 
+pub(crate) const NOX_SPARES: usize = 3;
+
 const NETWORKS: [Name; 3] = [Name::Tor, Name::Nym, Name::Nox];
 
 pub(crate) fn is_kind_field(name: &str) -> bool {
@@ -47,6 +49,13 @@ impl Name {
 
     pub(crate) const fn offers_http2(self) -> bool {
         !matches!(self, Name::Nox)
+    }
+
+    pub(crate) const fn spares(self) -> usize {
+        match self {
+            Name::Nox => NOX_SPARES,
+            Name::Direct | Name::Tor | Name::Nym => 0,
+        }
     }
 
     pub(crate) const fn redials_lost_handshakes(self) -> bool {

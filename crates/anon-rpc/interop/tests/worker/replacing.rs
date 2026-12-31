@@ -8,7 +8,7 @@ use std::{
 
 use anon_rpc::{
     AnonRpcWorker, Error, ErrorCode, ReplacingOptions, RequestFields, Value,
-    vectors::{Events, NoEvents, Name, Network, NetworkError},
+    vectors::{Events, Name, Network, NetworkError, NoEvents},
 };
 use hyper::body::Bytes;
 use poll_loop::{BoxFuture, ByteStream, Net};

@@ -118,6 +118,7 @@ const CANCEL_EVERY: u64 = 8;
 const CANCEL_MS_MAX: u64 = 1_500;
 const SHUTDOWN_MS: u64 = 2_500;
 const SHUTDOWN_SETTLE_MS: u64 = 500;
+const NOX_SPARES: usize = 3;
 const WRITE_BYTES_MIN: u64 = 512;
 const WRITE_BYTES_SPREAD: u64 = 3_584;
 const WRITE_PAUSE_MS: u64 = 1;
@@ -1302,18 +1303,22 @@ async fn answer_gzip_h1(
 
 struct SimTor {
     net: Arc<dyn Net>,
+    name: Name,
+    opens_left: Arc<Mutex<usize>>,
     muted: Arc<Mutex<bool>>,
     kept: Arc<Mutex<Kept>>,
 }
 
 impl Network for SimTor {
     fn name(&self) -> Name {
-        Name::Tor
+        self.name
     }
 
     fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(SimTor {
             net: Arc::clone(&self.net),
+            name: self.name,
+            opens_left: Arc::clone(&self.opens_left),
             muted: Arc::clone(&self.muted),
             kept: Arc::clone(&self.kept),
         })
@@ -1336,13 +1341,23 @@ impl Network for SimTor {
         let mute = port == PORT_BASE + MUTE_ORIGIN
             && !std::mem::replace(&mut *self.muted.lock().unwrap(), true);
         let kept = Arc::clone(&self.kept);
+        let opens = {
+            let mut left = self.opens_left.lock().unwrap();
+            let opens = *left > 0;
+            *left = left.saturating_sub(1);
+            opens
+        };
+        let name = self.name;
         Box::pin(async move {
             sleep(&net, TOR_OPEN_MS).await;
+            if !opens {
+                std::future::pending::<()>().await;
+            }
             let inner = net
                 .connect(SocketAddr::new(SERVER, port))
                 .await
                 .map_err(|error| {
-                    NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string())
+                    NetworkError::new(name, ErrorCode::NetworkError, error.to_string())
                 })?;
             let chunk = WRITE_BYTES_MIN + draw(&*net, WRITE_BYTES_SPREAD);
             let mute_at_ms = mute.then(|| net.now_ms() + MUTE_AFTER_MS);
@@ -2031,6 +2046,8 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     .unwrap();
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
+        name: Name::Tor,
+        opens_left: Arc::new(Mutex::new(usize::MAX)),
         muted: Arc::new(Mutex::new(false)),
         kept: Arc::default(),
     });
@@ -2640,6 +2657,8 @@ fn after_one_call(seed: u64, origin: u16, canary: Option<&str>) -> (usize, Kept)
     let kept = Arc::new(Mutex::new(Kept::default()));
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
+        name: Name::Tor,
+        opens_left: Arc::new(Mutex::new(usize::MAX)),
         muted: Arc::new(Mutex::new(false)),
         kept: Arc::clone(&kept),
     });
@@ -2713,6 +2732,8 @@ fn lossy_reports(seed: u64, canary: Option<&str>) -> Vec<(bool, Report)> {
     .unwrap();
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
+        name: Name::Tor,
+        opens_left: Arc::new(Mutex::new(usize::MAX)),
         muted: Arc::new(Mutex::new(false)),
         kept: Arc::default(),
     });
@@ -2824,4 +2845,125 @@ fn a_kept_connection_rests() {
             "origin {origin}: the check misses a connection that hides"
         );
     }
+}
+
+fn calls_over_nox(
+    seed: u64,
+    opens: usize,
+    turns: &[usize],
+    canary: Option<&str>,
+) -> (usize, Vec<Kept>) {
+    let world = World::new(seed);
+    anon_rpc::sim::arm(canary);
+    let net = world.net();
+    let ledger = Shared::default();
+    let plan = Plan {
+        class: Class::Plain,
+        ..plan(seed, &*net)
+    };
+    start_servers(&world, &net, plan, &ledger);
+    let roots = TlsRoots::from_der_roots(include_bytes!(
+        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
+    ))
+    .unwrap();
+    let kept = Arc::new(Mutex::new(Kept::default()));
+    let nox = Arc::new(SimTor {
+        net: Arc::clone(&net),
+        name: Name::Nox,
+        opens_left: Arc::new(Mutex::new(opens)),
+        muted: Arc::new(Mutex::new(false)),
+        kept: Arc::clone(&kept),
+    });
+    let worker = Arc::new(AnonRpcWorker::for_tests(
+        nox,
+        Some(Arc::clone(&net)),
+        Some(&roots),
+    ));
+    let turns = turns.to_vec();
+    let (task_worker, task_net) = (Arc::clone(&worker), Arc::clone(&net));
+    let ran = world.block_on(async move {
+        let mut intact = 0;
+        let mut after = Vec::new();
+        for together in turns {
+            let calls: Vec<Call> = (0..together)
+                .map(|id| Call {
+                    id: u64::try_from(id).unwrap(),
+                    origin: 0,
+                    key: None,
+                    length: BODY_BYTES_MAX,
+                    body: 0,
+                    start_ms: 0,
+                    hold_ms: 0,
+                    cancel_ms: None,
+                    read_ms: 0,
+                    gzip: None,
+                })
+                .collect();
+            let mut fetches: Vec<_> = calls
+                .iter()
+                .map(|call| Some(Box::pin(fetch_body(&task_worker, &task_net, call))))
+                .collect();
+            poll_fn(|cx| {
+                for slot in &mut fetches {
+                    if let Some(fetch) = slot
+                        && let Poll::Ready(got) = fetch.as_mut().poll(cx)
+                    {
+                        intact += usize::from(got == Ok(Got::Intact));
+                        *slot = None;
+                    }
+                }
+                if fetches.iter().all(Option::is_none) {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await;
+            sleep(&task_net, SHUTDOWN_SETTLE_MS).await;
+            after.push(*kept.lock().unwrap());
+        }
+        (intact, after)
+    });
+    drop(worker);
+    ran.unwrap_or_default()
+}
+
+#[test]
+fn a_first_call_over_nox_leaves_spares() {
+    let ready = Kept {
+        open: 1 + NOX_SPARES,
+        resting: 1 + NOX_SPARES,
+    };
+    for seed in [0, 1, 2] {
+        let (intact, after) = calls_over_nox(seed, usize::MAX, &[1, 1 + NOX_SPARES], None);
+        assert_eq!(intact, 2 + NOX_SPARES, "seed {seed}: a call failed");
+        assert_eq!(
+            after,
+            [ready, ready],
+            "seed {seed}: the first call left no spares, or the next calls passed them by"
+        );
+    }
+    let (_, after) = calls_over_nox(
+        0,
+        usize::MAX,
+        &[1, 1 + NOX_SPARES],
+        Some("first-call-leaves-no-spare"),
+    );
+    assert_ne!(
+        after[0], ready,
+        "the check misses a first call without spares"
+    );
+}
+
+#[test]
+fn a_waiting_call_takes_the_connection_that_frees_up() {
+    for seed in [0, 1, 2] {
+        let (intact, _) = calls_over_nox(seed, 1, &[2], None);
+        assert_eq!(
+            intact, 2,
+            "seed {seed}: a call waited for its own connection while another came free"
+        );
+    }
+    let (intact, _) = calls_over_nox(0, 1, &[2], Some("shelf-forgets-waiting-calls"));
+    assert!(intact < 2, "the check misses a shelf that forgets a call");
 }
