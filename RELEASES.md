@@ -45,6 +45,10 @@ keep their own changelogs, and specification changes are in the
   error's name, or `RemoteStreamClosed` when the stream closed without an
   error. An HTTP/2 call that never left a lost connection carries it too.
   The browser Tor worker does the same.
+- **Changed: a Tor worker that isn't ready in time gives the reason's
+  `torKind`.** The `timeout` error carries the kind of the bootstrap's last
+  failure, such as `ClockSkew`, unless it's the kind of an exit failure.
+  Before, only the message gave the reason.
 - **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
   `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
   SQLite storage are gone. The browser lanes still run bundles by address.

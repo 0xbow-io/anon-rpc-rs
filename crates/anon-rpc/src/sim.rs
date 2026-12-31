@@ -184,6 +184,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Turnover closes a drained worker at once, with its calls still running.",
     },
     Canary {
+        name: "replacing-late-start-drops-kind",
+        sentence: "A worker that is not ready in time hides the Tor kind its bootstrap waits on, such as ClockSkew.",
+    },
+    Canary {
         name: "pool-drain-never-times-out",
         sentence: "A drained worker with a body still held stays open past call_timeout.",
     },

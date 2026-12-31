@@ -169,7 +169,7 @@ They supervise each call as follows:
 
 - **Call deadline.** `call_timeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.
 - **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `Error::is_tor_exit_failure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
-- **Start failures.** A start that fails retires the worker, and the next call starts another.
+- **Start failures.** A start that fails retires the worker, and the next call starts another. A Tor worker that isn't ready within `ready_timeout` fails with `timeout` and the `torKind` of its bootstrap's last failure, unless that kind is one of an exit failure.
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 

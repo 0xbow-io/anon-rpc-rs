@@ -22,7 +22,10 @@ use anon_rpc::{
     WorkerPoolOptions,
     vectors::{Clients, Events, NoEvents, SharedClients, Tor, TorError},
 };
-use anon_rpc_catalog::losses::{LOSSES, Loss, WHOLE_REPLY};
+use anon_rpc_catalog::{
+    TOR_EXIT_FAILURE_KINDS,
+    losses::{LOSSES, Loss, WHOLE_REPLY},
+};
 use channel::mpsc;
 use http1::sim::{GzipShape, gzip_peer};
 use poll_loop::{
@@ -708,9 +711,14 @@ fn late_start_matches(error: &anon_rpc::Error, route: Route, took_ms: u64) -> Re
             error.code()
         ));
     }
-    if error.is_tor_exit_failure() || !error.details().is_empty() {
+    let kind = match route {
+        Route::Waiting(kind) if !TOR_EXIT_FAILURE_KINDS.contains(&kind) => Some(kind),
+        _ => None,
+    };
+    if error.is_tor_exit_failure() || tor_kind(error).as_deref() != kind {
         return Err(format!(
-            "a late start on {route:?} reads as a Tor exit failure"
+            "a late start on {route:?} carries the details {:?}, not the kind {kind:?}",
+            error.details()
         ));
     }
     let read_ms = if route == Route::Unread {
@@ -3156,6 +3164,12 @@ fn replacing_seeds_catch_canaries() {
     catches(
         "replacing",
         run_replacing,
+        "replacing-late-start-drops-kind",
+        "not the kind",
+    );
+    catches(
+        "replacing",
+        run_replacing,
         "replacing-reason-read-unbounded",
         "no event is due",
     );
@@ -3182,6 +3196,7 @@ fn pool_seeds_catch_canaries() {
     }
     for (canary, reason) in [
         ("replacing-late-start-drops-reason", "late start on"),
+        ("replacing-late-start-drops-kind", "not the kind"),
         ("replacing-reason-read-unbounded", "no event is due"),
     ] {
         catches_in(LATE_POOL_SEEDS, "late pool", run_pool, canary, reason);
