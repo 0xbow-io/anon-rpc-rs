@@ -17,9 +17,6 @@
 use std::borrow::Cow;
 
 pub mod bounded;
-#[cfg(feature = "serde-reference")]
-#[doc(hidden)]
-pub mod bridge;
 mod canonical_json;
 pub mod de;
 pub mod error;
@@ -35,9 +32,6 @@ mod sorted;
 mod stack;
 mod tree;
 pub mod value;
-#[cfg(feature = "serde-reference")]
-#[doc(hidden)]
-pub mod via_serde;
 pub mod walk;
 
 pub use canonical_json::CanonicalJson;
@@ -56,8 +50,6 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[doc(hidden)]
 pub mod __private {
-    #[cfg(feature = "serde-reference")]
-    pub use serde;
     pub use std::vec;
 
     pub fn value_of<T: crate::Encode + ?Sized>(value: &T) -> crate::Value {
@@ -240,38 +232,4 @@ pub fn check(src: &str) -> Result<()> {
         .check_value()
         .and_then(|()| parser.finish())
         .map_err(|error| error.locate(src.as_bytes()))
-}
-
-#[cfg(feature = "serde-reference")]
-#[macro_export]
-#[doc(hidden)]
-macro_rules! __serde_bridge {
-    (encode [$($generics:tt)*] [$($ty:tt)*] [$($where:tt)*]) => {
-        #[automatically_derived]
-        impl<$($generics)*> $crate::__private::serde::Serialize for $($ty)* $($where)* {
-            fn serialize<S: $crate::__private::serde::Serializer>(
-                &self,
-                serializer: S,
-            ) -> ::core::result::Result<S::Ok, S::Error> {
-                $crate::bridge::serialize(self, serializer)
-            }
-        }
-    };
-    (decode [$($generics:tt)*] [$($ty:tt)*] [$($where:tt)*]) => {
-        #[automatically_derived]
-        impl<'de, $($generics)*> $crate::__private::serde::Deserialize<'de> for $($ty)* $($where)* {
-            fn deserialize<D: $crate::__private::serde::Deserializer<'de>>(
-                deserializer: D,
-            ) -> ::core::result::Result<Self, D::Error> {
-                $crate::bridge::deserialize(deserializer)
-            }
-        }
-    };
-}
-
-#[cfg(not(feature = "serde-reference"))]
-#[macro_export]
-#[doc(hidden)]
-macro_rules! __serde_bridge {
-    ($($tokens:tt)*) => {};
 }
