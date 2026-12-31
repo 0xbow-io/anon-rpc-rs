@@ -12,6 +12,7 @@ publish = false
 anon-rpc-nym = { path = "..", features = ["sim"] }
 blake3 = { package = "blake3-hash", path = "../../../libs/blake/crates/blake3" }
 ct-base64 = { path = "../../../libs/ct/crates/base64" }
+ecc-field = { path = "../../../libs/ecc/crates/field" }
 ed25519 = { package = "provisional-ed25519", path = "../../../libs/ecc/crates/ed25519" }
 blake3_upstream = { package = "blake3", version = "=1.8.2" }
 bytes = "1"

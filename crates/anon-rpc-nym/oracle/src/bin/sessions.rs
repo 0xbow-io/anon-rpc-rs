@@ -80,8 +80,10 @@ async fn handshake(seed: u8, wrong_gateway: bool) {
     };
     let identity = Identity::new(&mut rng);
     let greeted = Greeted::new(expected.to_bytes());
-    let hello: ClientControlRequest =
-        anon_rpc_nym::gateway::SUPPORTED_PROTOCOL.to_owned().try_into().unwrap();
+    let hello: ClientControlRequest = anon_rpc_nym::gateway::SUPPORTED_PROTOCOL
+        .to_owned()
+        .try_into()
+        .unwrap();
     assert!(matches!(hello, ClientControlRequest::SupportedProtocol {}));
     let answer = server(ServerResponse::SupportedProtocol { version: 7 });
     let (offered, init) = greeted.read(&answer, &identity, &mut rng).unwrap();
@@ -102,7 +104,15 @@ async fn handshake(seed: u8, wrong_gateway: bool) {
             to_client,
         };
         let token = ShutdownToken::new();
-        gateway_handshake(&mut official, &mut socket, &keys, data, protocol_version, token).await
+        gateway_handshake(
+            &mut official,
+            &mut socket,
+            &keys,
+            data,
+            protocol_version,
+            token,
+        )
+        .await
     });
     let material = text(&mut from_gateway).await;
     let proved = offered.read(&material, &identity, &mut rng);
@@ -124,7 +134,10 @@ async fn handshake(seed: u8, wrong_gateway: bool) {
     });
     let (claiming, claim) = accepted.read(&registered).unwrap();
     let claim: ClientControlRequest = claim.to_owned().try_into().unwrap();
-    assert!(matches!(claim, ClientControlRequest::ClaimFreeTestnetBandwidth));
+    assert!(matches!(
+        claim,
+        ClientControlRequest::ClaimFreeTestnetBandwidth
+    ));
     let bandwidth = server(ServerResponse::Bandwidth(BandwidthResponse {
         available_total: 1 << 36,
         upgrade_mode: false,
@@ -187,7 +200,11 @@ fn requests(rng: &mut Drbg) {
         let request = rng.u64() >> rng.below(64);
         let unix_seconds = rng.below(8_000_000_000);
         let nanos = u32::try_from(rng.below(1_000_000_000)).unwrap();
-        let version = if round % 2 == 0 { Version::V9 } else { Version::V10 };
+        let version = if round % 2 == 0 {
+            Version::V9
+        } else {
+            Version::V10
+        };
         let mut out = [0u8; exit::CONNECT_LEN_MAX];
         let mut writer = Writer::new(&mut out);
         let connect = Connect {
@@ -214,7 +231,10 @@ fn requests(rng: &mut Drbg) {
             panic!("the exit reads a connect request");
         };
         assert_eq!(connect.request_id, request);
-        assert_eq!(connect.timestamp.unix_timestamp(), unix_seconds.cast_signed());
+        assert_eq!(
+            connect.timestamp.unix_timestamp(),
+            unix_seconds.cast_signed()
+        );
         assert_eq!(connect.timestamp.nanosecond(), nanos);
     }
     for len in [0usize, 20, 40, 248, 249, 250, 1280, 1420, 1500] {
@@ -267,7 +287,9 @@ fn responses(rng: &mut Drbg) {
     };
     let connect = |reply| v8::ControlResponse::Connect(v8::ConnectResponse { request_id, reply });
     check(
-        connect(v8::ConnectResponseReply::Success(v8::ConnectSuccess { ips })),
+        connect(v8::ConnectResponseReply::Success(v8::ConnectSuccess {
+            ips,
+        })),
         connected(exit::MTU_FALLBACK),
     );
     check(
@@ -302,7 +324,12 @@ fn responses(rng: &mut Drbg) {
     for len in [60usize, 1, 1200] {
         bundle.extend_from_slice(&MultiIpPacketCodec::bundle_one_packet(vec![7; len].into()));
     }
-    let bytes = frame(stream, v9::new_ip_packet_response(bundle.into()).to_bytes().unwrap());
+    let bytes = frame(
+        stream,
+        v9::new_ip_packet_response(bundle.into())
+            .to_bytes()
+            .unwrap(),
+    );
     let Ok(Incoming::Packets(packets)) = exit::parse(&bytes, stream) else {
         panic!("the client reads bundled packets");
     };
@@ -312,6 +339,7 @@ fn responses(rng: &mut Drbg) {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    let _dit = ecc_field::dit::Guard::set();
     for seed in 0..32 {
         handshake(seed, false).await;
         handshake(seed, true).await;

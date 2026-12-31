@@ -55,8 +55,10 @@ impl Network {
             Node {
                 address,
                 private,
-                public: *x25519::PublicKey::from(&x25519::PrivateKey::from_bytes(&private).unwrap())
-                    .as_bytes(),
+                public: *x25519::PublicKey::from(
+                    &x25519::PrivateKey::from_bytes(&private).unwrap(),
+                )
+                .as_bytes(),
             }
         });
         Self {
@@ -126,6 +128,8 @@ struct World {
     home: usize,
     exit_node: usize,
 }
+
+const IDLE_PACKETS: usize = 64;
 
 struct Tally {
     messages: usize,
@@ -304,6 +308,24 @@ fn round(world: &mut World, rng: &mut Drbg, len: usize, tally: &mut Tally, dump:
     }
 }
 
+fn idle(world: &mut World, tally: &mut Tally) {
+    for _ in 0..IDLE_PACKETS {
+        let (_, arrived) = world.next();
+        let (ack, delivered) = arrived.plaintext.split_at(ACK_LEN);
+        world.acknowledge(ack);
+        if arrived.destination == [0; 32] {
+            assert!([world.home, world.exit_node].contains(&arrived.node));
+            tally.covers += 1;
+        } else if arrived.destination == world.client.public {
+            let delivered = delivered.try_into().unwrap();
+            world.mix.on_message(delivered, world.now).unwrap();
+            tally.loops += 1;
+        } else {
+            assert_eq!(arrived.destination, world.exit.identity);
+        }
+    }
+}
+
 fn ask_for_blocks(world: &mut World, surb: ReplySurbWithKeyRotation, rng: &mut Drbg) {
     let exit = OfficialRecipient::new(
         ed25519::PublicKey::from_bytes(&world.exit.identity).unwrap(),
@@ -345,6 +367,7 @@ fn ask_for_blocks(world: &mut World, surb: ReplySurbWithKeyRotation, rng: &mut D
 }
 
 fn main() {
+    let _dit = ecc_field::dit::Guard::set();
     let mut tally = Tally {
         messages: 0,
         covers: 0,
@@ -361,6 +384,7 @@ fn main() {
         for len in [0, 1, 600, 661, 662, 1500, 1604, 4000, 20_000] {
             round(&mut world, &mut rng, len, &mut tally, &mut dump);
         }
+        idle(&mut world, &mut tally);
         println!("packets {seed} {}", hex::encode(blake3::hash(&dump)));
     }
     let mean = tally.delays.iter().sum::<u64>() / tally.delays.len() as u64;
@@ -368,5 +392,9 @@ fn main() {
         "{} messages, {} replies, {} covers, {} loops, mean travel {mean} ns",
         tally.messages, tally.replies, tally.covers, tally.loops
     );
-    assert!((40_000_000..50_000_000).contains(&mean), "three hops of 15 ms");
+    assert!(tally.covers > 0, "an idle client sends cover");
+    assert!(
+        (40_000_000..50_000_000).contains(&mean),
+        "three hops of 15 ms"
+    );
 }

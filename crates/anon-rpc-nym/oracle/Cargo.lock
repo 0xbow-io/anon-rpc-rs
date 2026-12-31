@@ -188,6 +188,7 @@ dependencies = [
  "blake3-hash",
  "bytes",
  "ct-base64",
+ "ecc-field",
  "flate2",
  "futures",
  "hex",
