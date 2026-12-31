@@ -29,6 +29,7 @@ const FAST_AFTER: u64 = 2_000 * MILLI;
 pub const QUEUED_MAX: usize = 256;
 pub const PENDING_MAX: usize = 512;
 pub const SENDS_MAX: u8 = 6;
+pub const COPIES_MAX: u8 = 1;
 const BLOCKS_HELD_MAX: usize = 200;
 const BLOCKS_IDLE_TARGET: usize = 120;
 pub const BLOCKS_ASKED_MAX: u32 = 50;
@@ -56,10 +57,12 @@ struct Queued {
     id: FragmentId,
     content: Content,
     sends: u8,
+    copies: u8,
 }
 
 struct Pending {
     queued: Queued,
+    copies: u8,
     due: u64,
 }
 
@@ -116,6 +119,7 @@ impl Pace {
 pub struct Counters {
     pub real_sent: u64,
     pub resent: u64,
+    pub copied: u64,
     pub cover_sent: u64,
     pub acks: u64,
     pub loops_returned: u64,
@@ -279,7 +283,7 @@ impl Mix {
         self.put_blocks(blocks, &mut writer).map_err(|_| Full)?;
         write(&mut writer);
         assert!(writer.left() == 0, "the caller stated the length it writes");
-        self.enqueue(&bytes);
+        self.enqueue(&bytes, COPIES_MAX);
         Ok(())
     }
 
@@ -311,7 +315,7 @@ impl Mix {
         Ok(())
     }
 
-    fn enqueue(&mut self, bytes: &[u8]) {
+    fn enqueue(&mut self, bytes: &[u8], copies: u8) {
         let set = fragment::set_id(&mut self.rng);
         let queue = &mut self.queue;
         let split = fragment::split(set, bytes, |id, content| {
@@ -319,6 +323,7 @@ impl Mix {
                 id,
                 content,
                 sends: 0,
+                copies,
             });
         });
         assert!(split.is_ok(), "the caller counted the pieces");
@@ -348,7 +353,7 @@ impl Mix {
         let mut writer = Writer::new(&mut bytes);
         message::put_head(&mut writer, &self.tag, Kind::Blocks);
         if self.put_blocks(blocks, &mut writer).is_ok() {
-            self.enqueue(&bytes);
+            self.enqueue(&bytes, 0);
         }
     }
 
@@ -396,6 +401,11 @@ impl Mix {
             return Ok(None);
         }
         self.pace.step_stream(&mut self.rng, now);
+        if self.queue.is_empty()
+            && let Some(index) = self.uncopied()
+        {
+            return self.seal_copy(index, out).map(Some);
+        }
         if self.queue.is_empty() {
             self.answer_block_requests();
         }
@@ -406,6 +416,28 @@ impl Mix {
         let gateway = topology.random_gateway(&mut self.rng)?;
         self.seal_cover(&Recipient::dropped_at(gateway.identity), now, out)
             .map(Some)
+    }
+
+    fn uncopied(&self) -> Option<usize> {
+        if sim_canary!("mix-sends-one-copy") {
+            return None;
+        }
+        self.pending.iter().position(|pending| pending.copies > 0)
+    }
+
+    fn seal_copy(
+        &mut self,
+        index: usize,
+        out: &mut [u8; FORWARD_LEN_MAX],
+    ) -> Result<usize, NoRoute> {
+        let exit = self.exit.ok_or(NoRoute::NoGateway)?;
+        let mut pending = self.pending.swap_remove(index);
+        pending.copies -= 1;
+        let queued = &pending.queued;
+        let sealed = self.seal(&exit, |_| queued.id.bytes(), &queued.content, out);
+        self.pending.push(pending);
+        self.counters.copied += 1;
+        sealed.map(|sealed| sealed.len)
     }
 
     fn seal_cover(
@@ -433,6 +465,7 @@ impl Mix {
         self.counters.real_sent += 1;
         let travel = sealed.delay_nanos.saturating_mul(3) / 2;
         self.pending.push(Pending {
+            copies: queued.copies,
             queued,
             due: now.saturating_add(travel),
         });

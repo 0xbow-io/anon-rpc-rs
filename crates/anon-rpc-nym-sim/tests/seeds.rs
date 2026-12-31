@@ -39,6 +39,18 @@ fn few_resends(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn few_stalls(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let counters = &outcome.counters;
+    if counters.resent * 16 > counters.real_sent {
+        return Err(format!(
+            "{} of {} fragments waited out the resend timer",
+            counters.resent, counters.real_sent
+        ));
+    }
+    Ok(())
+}
+
 fn first_exit(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
     few_resends(plan, outcome)?;
     if outcome.exits_tried != 1 {
@@ -130,6 +142,15 @@ const SCENARIOS: &[Scenario] = &[
             ..Plan::default()
         },
         check: none_abandoned,
+    },
+    Scenario {
+        name: "small calls, lossy",
+        plan: || Plan {
+            loss_per_mille: 15,
+            fetches: vec![(600, 300); 40],
+            ..Plan::default()
+        },
+        check: few_stalls,
     },
     Scenario {
         name: "slow uplink",
@@ -270,6 +291,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("link-full-stays-due", "stalled gateway"),
     ("link-silence-ignored", "stalled gateway"),
     ("mix-never-resends", "lossy"),
+    ("mix-sends-one-copy", "small calls, lossy"),
     ("reply-stranger-gets-blocks", "stranger asks for blocks"),
     ("rotation-keeps-old-blocks", "rotation"),
 ];

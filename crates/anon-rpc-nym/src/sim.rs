@@ -46,6 +46,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A fragment with no acknowledgement is dropped and never sent again.",
     },
     Canary {
+        name: "mix-sends-one-copy",
+        sentence: "An idle send slot carries cover while a fragment waits for its acknowledgement, so each lost packet waits out the resend timer.",
+    },
+    Canary {
         name: "reply-stranger-gets-blocks",
         sentence: "A request for reply blocks is answered whoever it names.",
     },
