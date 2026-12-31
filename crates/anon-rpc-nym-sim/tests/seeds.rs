@@ -1,0 +1,331 @@
+use anon_rpc_nym::kind::Kind;
+use anon_rpc_nym::mix::Cover;
+use anon_rpc_nym::sim::CANARIES;
+use anon_rpc_nym_sim::exit::Manner;
+use anon_rpc_nym_sim::world::{Outcome, Plan, SECOND, run};
+
+const SEEDS: u64 = 6;
+
+type Check = fn(&Plan, &Outcome) -> Result<(), String>;
+
+struct Scenario {
+    name: &'static str,
+    plan: fn() -> Plan,
+    check: Check,
+}
+
+fn served(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    if let Some(failure) = &outcome.failure {
+        return Err(failure.clone());
+    }
+    if let Some(kind) = outcome.ended {
+        return Err(format!("the client ended: {kind:?}"));
+    }
+    if outcome.finished != plan.fetches.len() {
+        return Err(format!("only {} fetches finished", outcome.finished));
+    }
+    Ok(())
+}
+
+fn few_resends(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let counters = &outcome.counters;
+    if counters.resent * 10 > counters.real_sent {
+        return Err(format!(
+            "{} of {} fragments were sent again though none was lost",
+            counters.resent, counters.real_sent
+        ));
+    }
+    Ok(())
+}
+
+fn first_exit(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    few_resends(plan, outcome)?;
+    if outcome.exits_tried != 1 {
+        return Err(format!("{} exits were tried", outcome.exits_tried));
+    }
+    Ok(())
+}
+
+fn second_exit(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    if outcome.exits_tried != 2 {
+        return Err(format!("{} exits were tried", outcome.exits_tried));
+    }
+    Ok(())
+}
+
+fn one_link_lost(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let Some((at, Kind::GatewayUnavailable)) = outcome.link_losses.first() else {
+        return Err("the stalled gateway was never given up".to_owned());
+    };
+    let stalled = plan.stall_at.unwrap_or(*at);
+    if at - stalled > 10 * SECOND {
+        return Err("the stalled gateway was given up late".to_owned());
+    }
+    Ok(())
+}
+
+fn none_abandoned(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    match outcome.counters.abandoned {
+        0 => Ok(()),
+        lost => Err(format!("{lost} fragments were given up")),
+    }
+}
+
+fn delivered_once(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    if outcome.packets_delivered > outcome.packets_made {
+        return Err(format!(
+            "the exit made {} packets and the app got {}",
+            outcome.packets_made, outcome.packets_delivered
+        ));
+    }
+    Ok(())
+}
+
+fn few_blocks(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    if outcome.blocks_most > 220 {
+        return Err(format!(
+            "the exit holds {} reply blocks",
+            outcome.blocks_most
+        ));
+    }
+    Ok(())
+}
+
+fn fresh_blocks(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    if outcome.blocks_after_retiring < 40 {
+        return Err(format!(
+            "the exit held {} usable reply blocks once the old key was gone",
+            outcome.blocks_after_retiring
+        ));
+    }
+    Ok(())
+}
+
+fn impostor_refused(_: &Plan, outcome: &Outcome) -> Result<(), String> {
+    match outcome.ended {
+        Some(Kind::GatewayUnavailable) | None => Err("the impostor was not refused".to_owned()),
+        Some(_) => Ok(()),
+    }
+}
+
+const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        name: "honest",
+        plan: Plan::default,
+        check: first_exit,
+    },
+    Scenario {
+        name: "lossy",
+        plan: || Plan {
+            loss_per_mille: 20,
+            duplicate_per_mille: 30,
+            jitter_ms: 200,
+            ..Plan::default()
+        },
+        check: none_abandoned,
+    },
+    Scenario {
+        name: "slow uplink",
+        plan: || Plan {
+            uplink_bytes_per_second: 60_000,
+            ..Plan::default()
+        },
+        check: few_resends,
+    },
+    Scenario {
+        name: "uplink below cover",
+        plan: || Plan {
+            uplink_bytes_per_second: 24_000,
+            limit: 240 * SECOND,
+            ..Plan::default()
+        },
+        check: served,
+    },
+    Scenario {
+        name: "reduced cover, idle",
+        plan: || Plan {
+            cover: Cover::Reduced,
+            idle: 250 * SECOND,
+            limit: 900 * SECOND,
+            ..Plan::default()
+        },
+        check: served,
+    },
+    Scenario {
+        name: "stalled gateway",
+        plan: || Plan {
+            stall_at: Some(2 * SECOND),
+            fetches: vec![(600_000, 700)],
+            ..Plan::default()
+        },
+        check: one_link_lost,
+    },
+    Scenario {
+        name: "dropped link",
+        plan: || Plan {
+            hang_up_at: Some(2 * SECOND),
+            fetches: vec![(200_000, 700)],
+            ..Plan::default()
+        },
+        check: served,
+    },
+    Scenario {
+        name: "rotation",
+        plan: || Plan {
+            rotate_at: Some(12 * SECOND),
+            retire_at: Some(25 * SECOND),
+            idle: 30 * SECOND,
+            fetches: vec![(200_000, 700), (200_000, 300)],
+            ..Plan::default()
+        },
+        check: fresh_blocks,
+    },
+    Scenario {
+        name: "blocks run out",
+        plan: || Plan {
+            fetches: vec![(600_000, 100)],
+            ..Plan::default()
+        },
+        check: served,
+    },
+    Scenario {
+        name: "asleep",
+        plan: || Plan {
+            sleep_at: Some((2 * SECOND, 40 * SECOND)),
+            fetches: vec![(200_000, 700)],
+            limit: 200 * SECOND,
+            ..Plan::default()
+        },
+        check: served,
+    },
+    Scenario {
+        name: "silent exit",
+        plan: || Plan {
+            exits: [Manner::NeverAnswers, Manner::Honest, Manner::Honest],
+            ..Plan::default()
+        },
+        check: second_exit,
+    },
+    Scenario {
+        name: "refusing exit",
+        plan: || Plan {
+            exits: [Manner::Refuses, Manner::Honest, Manner::Honest],
+            ..Plan::default()
+        },
+        check: second_exit,
+    },
+    Scenario {
+        name: "stale connect reply",
+        plan: || Plan {
+            exits: [
+                Manner::AnswersWrongRequestFirst,
+                Manner::Honest,
+                Manner::Honest,
+            ],
+            ..Plan::default()
+        },
+        check: second_exit,
+    },
+    Scenario {
+        name: "exit sends twice",
+        plan: || Plan {
+            exits: [Manner::SendsTwice, Manner::Honest, Manner::Honest],
+            ..Plan::default()
+        },
+        check: delivered_once,
+    },
+    Scenario {
+        name: "stranger asks for blocks",
+        plan: || Plan {
+            exits: [Manner::AsksAsStranger, Manner::Honest, Manner::Honest],
+            fetches: vec![(100_000, 700), (4_000, 100)],
+            idle: 15 * SECOND,
+            ..Plan::default()
+        },
+        check: few_blocks,
+    },
+    Scenario {
+        name: "impostor gateway",
+        plan: || Plan {
+            impostor: true,
+            ..Plan::default()
+        },
+        check: impostor_refused,
+    },
+];
+
+const CAUGHT_BY: &[(&str, &str)] = &[
+    ("acks-never-late", "slow uplink"),
+    ("exit-any-connect-reply", "stale connect reply"),
+    ("exit-left-quiet", "reduced cover, idle"),
+    ("fragment-finished-set-reopened", "exit sends twice"),
+    ("gateway-skip-signature", "impostor gateway"),
+    ("link-full-stays-due", "stalled gateway"),
+    ("link-silence-ignored", "stalled gateway"),
+    ("mix-never-resends", "lossy"),
+    ("reply-stranger-gets-blocks", "stranger asks for blocks"),
+    ("rotation-keeps-old-blocks", "rotation"),
+];
+
+fn sweep(scenario: &Scenario, armed: Option<&'static str>) -> Vec<String> {
+    let run_seed = |seed: u64| {
+        let plan = (scenario.plan)();
+        let outcome = run(seed, plan.clone(), armed);
+        let verdict = (scenario.check)(&plan, &outcome);
+        verdict
+            .err()
+            .map(|reason| format!("{} seed {seed}: {reason}\n    {outcome:?}", scenario.name))
+    };
+    let failures = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..SEEDS)
+            .map(|seed| scope.spawn(move || run_seed(seed)))
+            .collect();
+        let runs = runs
+            .into_iter()
+            .map(|run| run.join().expect("no run panics"));
+        runs.collect::<Vec<_>>()
+    });
+    failures.into_iter().flatten().collect()
+}
+
+#[test]
+fn every_scenario_holds() {
+    let mut failed = false;
+    for scenario in SCENARIOS {
+        for failure in sweep(scenario, None) {
+            failed = true;
+            println!("{failure}");
+        }
+    }
+    assert!(!failed, "a scenario failed; see above");
+}
+
+#[test]
+fn the_same_seed_gives_the_same_run() {
+    let first = run(3, Plan::default(), None);
+    let second = run(3, Plan::default(), None);
+    assert_eq!(first.digest, second.digest);
+    assert_eq!(first.wakes, second.wakes);
+}
+
+#[test]
+fn every_canary_is_caught() {
+    let mut missed = Vec::new();
+    for canary in CANARIES {
+        let named = CAUGHT_BY.iter().find(|(name, _)| *name == canary.name);
+        let scenario = named.and_then(|(_, by)| SCENARIOS.iter().find(|one| one.name == *by));
+        let failures = scenario.map(|scenario| sweep(scenario, Some(canary.name)));
+        match failures.unwrap_or_default().first() {
+            Some(failure) => println!("{}: caught: {failure}", canary.name),
+            None => missed.push(canary.name),
+        }
+    }
+    assert!(missed.is_empty(), "no scenario catches {missed:?}");
+}

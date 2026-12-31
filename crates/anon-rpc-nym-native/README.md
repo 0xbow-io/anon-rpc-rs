@@ -1,0 +1,54 @@
+# anon-rpc-nym-native
+
+`anon-rpc-nym-native` runs the first-party sans-I/O Nym client, [`anon-rpc-nym`](../anon-rpc-nym/), on the poll loop. It's the native Nym seam behind `AnonRpcWorker::nym` in `anon-rpc`. The crate depends only on first-party crates.
+
+## Use it
+
+Start a client on a poll-loop `Net`, bootstrap it, and open streams:
+
+```rust,ignore
+let net: Arc<dyn Net> = Arc::new(Runtime::start(config)?);
+let nym = Nym::start(net, tls, Config::default(), Dirs::platform()?)?;
+nym.bootstrap().await?;
+let stream = nym.connect("public-eth.nownodes.io", 443).await?;
+```
+
+The handle has these methods:
+
+| Method | What it does |
+| --- | --- |
+| `Nym::start(net, tls, config, dirs)` | Spawns the client with the signed directory and file storage under `dirs`. |
+| `Nym::start_with(..., directory)` | The same with a `Directory` that you give it. The simulation uses this. |
+| `isolated()` | A handle with a new isolation key. Its streams use a tunnel of their own: another identity, exit and gateway session. |
+| `bootstrap()` | Resolves when the key's exit has forwarded a packet, or with the failure that stopped it. |
+| `boot_waiting()` | The failure that a boot is retrying after, or `None`. |
+| `connect(host, port)` | A `NymStream`, a poll-loop `ByteStream`, to `host:port`. |
+| `events()` | Progress text, `Ready`, and `Blocked` with its failure. |
+| `close()` | Closes every tunnel, stores the choices, and ends the client. Dropping every handle does the same. |
+| `ended()` | Whether the client has ended. |
+
+## How the client works
+
+One task, `Client`, owns the directory, the stored choices and a table of tunnels, one for each isolation key. Each tunnel is a task that owns its gateway socket, the sans-I/O core, a userspace TCP/IP stack from [`tcpip`](../../libs/tcpip/), its streams and its names. They exchange messages through bounded `channel` mailboxes and share nothing.
+
+- **Boot.** The client checks the directory, dials the install's gateway, and asks an exit for an address. Some exits accept a client and then forward nothing, so a tunnel is ready only when a DNS answer has come back through the exit. The query asks for the host that the first request wants, so the boot and the first lookup are one round trip.
+- **Exits.** An exit that forwards nothing within 4 to 12 seconds is replaced, up to `EXITS_TRIED_MAX` in one boot. The client avoids it for an hour, also after a restart, unless no other exit is left.
+- **Names.** Lookups go through the tunnel as plain DNS to 1.1.1.1, then 8.8.8.8 when no answer comes within 2.5 seconds. An answer counts only when its source address, id and question match. The exit can read a lookup, and it sees the same host name in the TLS handshake that follows. TLS to the destination rejects a forged address.
+- **Clients.** At `clients_max` tunnels, a new key closes the one that has been idle longest. A request waits up to `LIMIT_WAIT_MS` for one to become idle, and then fails with `ClientLimit`. A tunnel closes after `IDLE_CLOSE_MS` without a stream or a lookup.
+- **Storage.** `nym-choices` in the state directory holds the gateway and the exits to avoid, and `nym-directory` in the cache directory holds the checked directory. The client's identity is new for every tunnel and is never stored. A damaged file is dropped.
+
+`bounds.rs` gives every limit.
+
+## Checks
+
+To run the seeded simulation, use the following command. Every canary in `anon_rpc_nym_native::sim::CANARIES` must fail its scenario:
+
+```sh
+cargo test --release -p anon-rpc-nym-native --features sim --test sim -- --nocapture
+```
+
+The live check runs through the worker, against the Nym mixnet and public RPC providers:
+
+```sh
+cargo test --release -p anon-rpc --test live nym -- --ignored --nocapture
+```

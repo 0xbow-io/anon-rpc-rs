@@ -1,0 +1,38 @@
+[package]
+name = "anon-rpc-nym-oracle"
+version = "0.0.0"
+description = "Compares anon-rpc-nym with the official Nym crates, and replays dishonest directories."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+anon-rpc-nym = { path = "..", features = ["sim"] }
+blake3 = { package = "blake3-hash", path = "../../../libs/blake/crates/blake3" }
+ct-base64 = { path = "../../../libs/ct/crates/base64" }
+ed25519 = { package = "provisional-ed25519", path = "../../../libs/ecc/crates/ed25519" }
+blake3_upstream = { package = "blake3", version = "=1.8.2" }
+bytes = "1"
+flate2 = "=1.1.2"
+futures = "0.3"
+hex = "0.4"
+rand = "0.10.2"
+serde_json = "=1.0.149"
+tokio = { version = "1", features = ["rt", "macros"] }
+tungstenite = { version = "0.30.0", default-features = false }
+# The oracles, at the develop commit of 2026-12-31. They never enter a release tree.
+nym-crypto = { git = "https://github.com/nymtech/nym", rev = "053a6e54c18c2dbe81a3bb22889266f64bb425d2", features = ["asymmetric", "stream_cipher", "rand"] }
+nym-gateway-requests = { git = "https://github.com/nymtech/nym", rev = "053a6e54c18c2dbe81a3bb22889266f64bb425d2" }
+nym-ip-packet-requests = { git = "https://github.com/nymtech/nym", rev = "053a6e54c18c2dbe81a3bb22889266f64bb425d2" }
+nym-lp-data = { git = "https://github.com/nymtech/nym", rev = "053a6e54c18c2dbe81a3bb22889266f64bb425d2" }
+nym-sphinx = { git = "https://github.com/nymtech/nym", rev = "053a6e54c18c2dbe81a3bb22889266f64bb425d2" }
+nym-task = { git = "https://github.com/nymtech/nym", rev = "053a6e54c18c2dbe81a3bb22889266f64bb425d2" }
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"

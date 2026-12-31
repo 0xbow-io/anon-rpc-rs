@@ -1,0 +1,65 @@
+pub struct Canary {
+    pub name: &'static str,
+    pub sentence: &'static str,
+}
+
+pub const CANARIES: &[Canary] = &[
+    Canary {
+        name: "avoided-exits-lost",
+        sentence: "Once every exit has failed, the client gives up instead of trying the oldest again.",
+    },
+    Canary {
+        name: "busy-client-evicted",
+        sentence: "At the client limit a client that serves a request is closed for the next key.",
+    },
+    Canary {
+        name: "choices-forgotten",
+        sentence: "A restarted client ignores its stored gateway and picks another.",
+    },
+    Canary {
+        name: "closed-client-lingers",
+        sentence: "A closed client keeps its gateway session while its resolver still works.",
+    },
+    Canary {
+        name: "dead-exit-waits-for-boot",
+        sentence: "An exit that forwards nothing is kept until the whole boot times out.",
+    },
+    Canary {
+        name: "failed-gateway-kept",
+        sentence: "A gateway that cannot be reached is dialed again instead of another one.",
+    },
+    Canary {
+        name: "finished-pings-kept",
+        sentence: "Finished pings stay in their table, so a long-lived client can send no fifth one.",
+    },
+    Canary {
+        name: "idle-client-kept",
+        sentence: "A client that serves no request never closes.",
+    },
+    Canary {
+        name: "isolation-merged",
+        sentence: "Two isolated handles share one client.",
+    },
+    Canary {
+        name: "lookup-any-answer",
+        sentence: "A DNS message with another id or question ends the lookup.",
+    },
+    Canary {
+        name: "lookup-from-anyone",
+        sentence: "A DNS answer counts whatever address it came from.",
+    },
+    Canary {
+        name: "lookup-never-retried",
+        sentence: "A lookup whose first query is lost is never sent again.",
+    },
+    Canary {
+        name: "probe-ignores-host",
+        sentence: "The boot probes a fixed name, so the first request needs a second lookup.",
+    },
+];
+
+pub(crate) use anon_rpc_nym::sim::armed;
+
+pub fn arm(name: Option<&'static str>) {
+    anon_rpc_nym::sim::arm(name);
+}

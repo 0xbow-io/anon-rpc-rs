@@ -1,0 +1,68 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the canary switch the simulator flips is the client's one shared state, built only with `sim`"
+)]
+
+extern crate std;
+
+use core::cell::Cell;
+
+pub struct Canary {
+    pub name: &'static str,
+    pub sentence: &'static str,
+}
+
+pub const CANARIES: &[Canary] = &[
+    Canary {
+        name: "acks-never-late",
+        sentence: "The wait for an acknowledgement ignores how late they arrive.",
+    },
+    Canary {
+        name: "exit-any-connect-reply",
+        sentence: "A connect reply opens the exit whichever request it answers.",
+    },
+    Canary {
+        name: "exit-left-quiet",
+        sentence: "Nothing is sent to an idle exit, which then drops the client.",
+    },
+    Canary {
+        name: "fragment-finished-set-reopened",
+        sentence: "A fragment of a finished set opens the set again.",
+    },
+    Canary {
+        name: "gateway-skip-signature",
+        sentence: "A gateway is accepted whatever its handshake signature says.",
+    },
+    Canary {
+        name: "link-full-stays-due",
+        sentence: "A full send buffer leaves the mix timer due, so the client spins.",
+    },
+    Canary {
+        name: "link-silence-ignored",
+        sentence: "A gateway that stops answering keeps its session for ever.",
+    },
+    Canary {
+        name: "mix-never-resends",
+        sentence: "A fragment with no acknowledgement is dropped and never sent again.",
+    },
+    Canary {
+        name: "reply-stranger-gets-blocks",
+        sentence: "A request for reply blocks is answered whoever it names.",
+    },
+    Canary {
+        name: "rotation-keeps-old-blocks",
+        sentence: "A key rotation sends the exit no fresh reply blocks.",
+    },
+];
+
+std::thread_local! {
+    static ARMED: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
+pub fn arm(name: Option<&'static str>) {
+    ARMED.with(|armed| armed.set(name));
+}
+
+pub fn armed(name: &str) -> bool {
+    ARMED.with(Cell::get) == Some(name)
+}
