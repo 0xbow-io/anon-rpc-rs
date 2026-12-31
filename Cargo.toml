@@ -24,6 +24,7 @@ members = [
     "libs/os-entropy/crates/os-entropy",
     "libs/platform-dirs/crates/platform-dirs",
     "libs/poll-loop/crates/poll-loop",
+    "libs/tcpip/crates/tcpip",
     "libs/tls-stream/crates/tls-stream",
     "libs/websocket/crates/websocket",
     "bench",
@@ -46,6 +47,7 @@ stubbing = true
 aes-gcm-siv-aead = { opt-level = 1 }
 blake2-hash = { opt-level = 1 }
 blake3-hash = { opt-level = 1 }
+tcpip-client = { opt-level = 1 }
 websocket-client = { opt-level = 1 }
 aead-ciphers = { opt-level = 1 }
 anon-rpc-tor = { opt-level = 1 }
@@ -84,6 +86,7 @@ opt-level = "z"
 aes-gcm-siv-aead = { opt-level = 3 }
 blake2-hash = { opt-level = 3 }
 blake3-hash = { opt-level = 3 }
+tcpip-client = { opt-level = 3 }
 websocket-client = { opt-level = 3 }
 aead-ciphers = { opt-level = 3 }
 anon-rpc = { opt-level = 3 }

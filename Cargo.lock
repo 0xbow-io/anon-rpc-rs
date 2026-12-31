@@ -457,6 +457,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tcpip-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
 name = "tls-client"
 version = "0.1.0-alpha.0"
 dependencies = [

@@ -47,6 +47,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/sha1/crates/sha1",
     "libs/sha2/crates/hkdf",
     "libs/sha2/crates/sha2-hmac",
+    "libs/tcpip/crates/tcpip",
     "libs/tls-stream/crates/tls-stream",
     "libs/tls/crates/tls-client",
     "libs/tls/crates/tls-client-floor",
