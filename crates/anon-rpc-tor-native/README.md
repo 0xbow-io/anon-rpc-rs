@@ -14,7 +14,7 @@ Start a driver on a poll-loop `Net`, bootstrap it, and open streams:
 let net: Arc<dyn Net> = Arc::new(Runtime::start(config)?);
 let tor = Tor::start(net, Config::tor_network(), Dirs::platform()?)?;
 tor.bootstrap().await?;
-let stream = tor.connect("ethereum-rpc.publicnode.com", 443).await?;
+let stream = tor.connect("public-eth.nownodes.io", 443).await?;
 ```
 
 The handle's methods:

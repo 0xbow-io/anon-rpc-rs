@@ -71,20 +71,22 @@ export const CHAINS: Record<number, { name: string; testnet?: boolean; rpcs: str
   1: {
     name: "mainnet",
     rpcs: [
-      "https://ethereum-rpc.publicnode.com",
+      "https://public-eth.nownodes.io",
       "https://eth.drpc.org",
       "https://1rpc.io/eth",
       "https://cloudflare-eth.com",
+      "https://ethereum-rpc.publicnode.com",
     ],
   },
   11155111: {
     name: "Sepolia",
     testnet: true,
     rpcs: [
-      "https://ethereum-sepolia-rpc.publicnode.com",
+      "https://rpc.sepolia.ethpandaops.io",
       "https://sepolia.drpc.org",
       "https://1rpc.io/sepolia",
       "https://sepolia.gateway.tenderly.co",
+      "https://ethereum-sepolia-rpc.publicnode.com",
     ],
   },
 };

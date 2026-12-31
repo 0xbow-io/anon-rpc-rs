@@ -94,7 +94,7 @@ import { AnonRpcWorker } from "@0xbow/anon-rpc-rs-node";
 const worker = AnonRpcWorker.tor();
 
 // A standard fetch, routed over Tor.
-const res = await worker.fetch("https://ethereum-rpc.publicnode.com", {
+const res = await worker.fetch("https://public-eth.nownodes.io", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
@@ -113,7 +113,7 @@ import { mainnet } from "viem/chains";
 
 const client = createPublicClient({
   chain: mainnet,
-  transport: http("https://ethereum-rpc.publicnode.com", { fetchFn: worker.fetch }),
+  transport: http("https://public-eth.nownodes.io", { fetchFn: worker.fetch }),
 });
 ```
 
