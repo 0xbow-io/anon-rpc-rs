@@ -38,14 +38,23 @@ platform() {
     esac
 }
 
+# The standard library's panic messages name its sources, which a toolchain
+# with the rust-src component has under the builder's home directory.
+sysroot=$(cd "$root" && rustc --print sysroot)
+remap="target.'cfg(all())'.rustflags=['--remap-path-prefix=$sysroot=/rust']"
+
 # Each library without its debug information, which is most of its size.
 # Building the static library alone lets the release profile's LTO run,
 # which Cargo skips while the crate's rlib is built in the same step.
 for target in "$@"; do
     cargo rustc --manifest-path "$root/Cargo.toml" --locked --release \
-        -p anon-rpc-c-abi --target "$target" --crate-type staticlib
+        -p anon-rpc-c-abi --target "$target" --crate-type staticlib --config "$remap"
     mkdir -p ".build/$target"
     xcrun strip -S -o ".build/$target/libanon_rpc_c_abi.a" "$root/target/$target/release/libanon_rpc_c_abi.a"
+    if LC_ALL=C grep -qF "$HOME/" ".build/$target/libanon_rpc_c_abi.a"; then
+        echo "the $target library holds the path of your home directory; build it without RUSTFLAGS set" >&2
+        exit 1
+    fi
 done
 
 headers=.build/xcframework-headers

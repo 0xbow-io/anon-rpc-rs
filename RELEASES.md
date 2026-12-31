@@ -101,6 +101,13 @@ keep their own changelogs, and specification changes are in the
   replacing worker or a pool takes the `tor` or `direct` start, and a
   `specifier` or `bundle` start fails with `unsupported`. React Native's
   web entry still starts bundles by address.
+- **Changed: the libraries hold no path of the machine that built them.**
+  A toolchain with the `rust-src` component put its home directory, with
+  the account name in it, into the standard library's panic messages, and
+  the macOS Node add-on carried its build directory as its install name.
+  The shared libraries also ship without their local symbols. The Node
+  add-on for macOS is 13% smaller, and the Flutter library 13% smaller on
+  macOS and 18% on Android.
 
 ### C ABI
 

@@ -101,6 +101,18 @@ The final crates take 3. `bench/profile/libs.sh` builds the four native librarie
 
 At 2 the libraries take 0.8% to 2.7% more than at `z`. The browser module's build script sets its own levels, as [Browser bundle](#browser-bundle) shows. The `anon-rpc-specifier` tool keeps `z`: it publishes and reads the specifier contract and runs none of these kernels on a hot path.
 
+### Local symbols
+
+The final crates also set `strip = "symbols"`, which drops the local symbols of the shared libraries and of the `anon-rpc-specifier` tool and keeps every export. Cargo's default for a release build drops only debug information. `bench/profile/libs.sh` built each library both ways, in bytes:
+
+| Library | Cargo's default | `strip = "symbols"` | Change |
+|---|---:|---:|---:|
+| C ABI, aarch64-apple-darwin | 4,514,624 | 3,929,568 | -13.0% |
+| C ABI, aarch64-linux-android | 4,859,136 | 3,970,680 | -18.3% |
+| Node add-on, darwin-arm64 | 4,550,704 | 3,947,040 | -13.3% |
+
+The iOS static library doesn't change. To read symbols from a library, such as with `crate_sizes.py`, build it with `--config 'profile.release.package.anon-rpc-c-abi.strip="none"'`.
+
 ## Rows for the wipes
 
 Three rows, `ct-choice`, `ct-wipe` and `provisional-hkdf`, are there for the stack wipes, not for speed. The hash, MAC and cipher kernels size the wipes that follow them from the frames they take when inlined. At `z` they stay out of line and spill state that the wipes don't reach. The residue example of `ct-wipe` reads the stack and the freed heap blocks after each secret is wiped, and at `z` it found copies in 12 cases. With these rows and the `sha2-hmac`, `keccak-kmac`, `provisional-aes-gcm` and `provisional-chacha20-poly1305` rows, it finds none:
