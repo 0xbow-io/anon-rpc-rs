@@ -317,6 +317,31 @@ fn finds_names(case: Case) -> BoxFuture<Result<(), String>> {
     })
 }
 
+fn boots_for_a_waiting_call(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        let call = case.nym.isolated();
+        call.expect(NAMED);
+        case.nym.bootstrap().await.map_err(wrong)?;
+        fetch_from(&call, NAMED, 1, 4_000).await?;
+        let (connects, asked) = lookups(&case);
+        check(asked == 1, format!("the first call took {asked} lookups"))?;
+        check(
+            connects == 1,
+            format!("the first call took {connects} exits"),
+        )
+    })
+}
+
+fn keeps_a_lookup_to_its_key(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        case.nym.isolated().expect(NAMED);
+        case.nym.bootstrap().await.map_err(wrong)?;
+        fetch(&case.nym.isolated(), 1, 4_000).await?;
+        let (connects, _) = lookups(&case);
+        check(connects == 2, "a key got a client that served another key")
+    })
+}
+
 fn closes_during_a_lookup(case: Case) -> BoxFuture<Result<(), String>> {
     Box::pin(async move {
         case.nym.bootstrap().await.map_err(wrong)?;
@@ -515,6 +540,22 @@ const SCENARIOS: &[Scenario] = &[
         run: finds_names,
     },
     Scenario {
+        name: "call during boot",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Full,
+        run: boots_for_a_waiting_call,
+    },
+    Scenario {
+        name: "another key after boot",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Full,
+        run: keeps_a_lookup_to_its_key,
+    },
+    Scenario {
         name: "closed during a lookup",
         exits: HONEST,
         down: &[],
@@ -582,6 +623,7 @@ const SCENARIOS: &[Scenario] = &[
 
 const CAUGHT_BY: &[(&str, &str)] = &[
     ("avoided-exits-lost", "every exit dead, then back"),
+    ("boot-ignores-the-waiting-call", "call during boot"),
     ("busy-client-evicted", "client limit"),
     ("choices-forgotten", "restarts"),
     ("closed-client-lingers", "closed during a lookup"),
@@ -595,6 +637,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("finished-pings-kept", "busy and quiet"),
     ("idle-client-kept", "idle"),
     ("isolation-merged", "isolation"),
+    ("looked-up-client-goes-to-any-key", "another key after boot"),
     ("lookup-any-answer", "forged answers"),
     ("lookup-from-anyone", "answers from a stranger"),
     ("lookup-never-retried", "first lookup lost"),

@@ -12,6 +12,14 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "boot-hides-the-waiting-call",
+        sentence: "A network that boots never hears which host the first call waits for.",
+    },
+    Canary {
+        name: "boot-hint-ignores-the-key",
+        sentence: "The host a keyed call waits for reaches the network without its key.",
+    },
+    Canary {
         name: "nym-handshake-lost-once-fails-the-call",
         sentence: "A call over Nym fails when the server resets its first TLS handshake.",
     },

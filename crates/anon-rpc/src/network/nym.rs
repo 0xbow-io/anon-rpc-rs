@@ -68,6 +68,10 @@ impl Network for Nym {
         })
     }
 
+    fn expect(&self, host: &str) {
+        Nym::expect(self, host);
+    }
+
     fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         let waiting = Nym::boot_waiting(self);
         Box::pin(async move { waiting.await.map(|failure| nym_error(&failure)) })

@@ -53,6 +53,8 @@ pub trait Network: Send + Sync + 'static {
         port: u16,
     ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>>;
 
+    fn expect(&self, _host: &str) {}
+
     fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         Box::pin(async { None })
     }

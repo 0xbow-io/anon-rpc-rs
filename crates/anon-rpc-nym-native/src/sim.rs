@@ -14,6 +14,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Once every exit has failed, the client gives up instead of trying the oldest again.",
     },
     Canary {
+        name: "boot-ignores-the-waiting-call",
+        sentence: "The boot probes a fixed name while a call waits, so that call needs a second lookup.",
+    },
+    Canary {
         name: "busy-client-evicted",
         sentence: "At the client limit a client that serves a request is closed for the next key.",
     },
@@ -52,6 +56,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "isolation-merged",
         sentence: "Two isolated handles share one client.",
+    },
+    Canary {
+        name: "looked-up-client-goes-to-any-key",
+        sentence: "A client that looked up a host for one isolation key serves another key.",
     },
     Canary {
         name: "lookup-any-answer",

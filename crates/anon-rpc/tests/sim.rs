@@ -5107,3 +5107,114 @@ fn shared_client_seeds_catch_canaries() {
         catches_in(seeds, "shared", run_shared, canary, reason);
     }
 }
+
+const BOOT_HINT_MS: u64 = 500;
+type Heard = Arc<Mutex<Vec<(&'static str, usize, String)>>>;
+
+struct HintedNet {
+    net: Arc<dyn Net>,
+    handle: usize,
+    handles: Arc<AtomicUsize>,
+    heard: Heard,
+}
+
+impl HintedNet {
+    fn hear(&self, what: &'static str, host: &str) {
+        let mut heard = self.heard.lock().unwrap();
+        heard.push((what, self.handle, host.to_owned()));
+    }
+}
+
+impl Network for HintedNet {
+    fn name(&self) -> Name {
+        Name::Nym
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
+        Arc::new(HintedNet {
+            net: self.net.clone(),
+            handle: self.handles.fetch_add(1, Ordering::Relaxed),
+            handles: self.handles.clone(),
+            heard: self.heard.clone(),
+        })
+    }
+
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
+        let net = self.net.clone();
+        Box::pin(async move {
+            sleep(&net, BOOT_HINT_MS).await;
+            Ok(())
+        })
+    }
+
+    fn bootstrap_events(&self) -> Events {
+        Box::pin(NoEvents)
+    }
+
+    fn connect(
+        &self,
+        host: String,
+        _port: u16,
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
+        self.hear("connect", &host);
+        Box::pin(async { Err(NetworkError::new(Name::Nym, REFUSED_CODE, "refused")) })
+    }
+
+    fn expect(&self, host: &str) {
+        self.hear("expect", host);
+    }
+}
+
+fn boot_hints(canary: Option<&str>) -> Result<(), String> {
+    for key in KEYS {
+        let world = world(0, canary);
+        let net = world.net();
+        let heard = Heard::default();
+        let network = HintedNet {
+            net: net.clone(),
+            handle: 0,
+            handles: Arc::new(AtomicUsize::new(1)),
+            heard: heard.clone(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(network), Some(net.clone()), None);
+        let call = async move {
+            let request = Request::get("http://rpc.sim/");
+            let request = match key {
+                Some(key) => keyed(request, key),
+                None => request,
+            };
+            worker.fetch(request).await.err()
+        };
+        world.block_on(call).map_err(|error| format!("{error:?}"))?;
+        let heard = heard.lock().unwrap().clone();
+        let hints: Vec<_> = heard
+            .iter()
+            .filter(|(what, ..)| *what == "expect")
+            .collect();
+        let served = heard.iter().find(|(what, ..)| *what == "connect");
+        let ([(_, hinted, host)], Some((_, served, _))) = (&hints[..], served) else {
+            return Err(format!("{key:?}: one hint before the call, not {heard:?}"));
+        };
+        if host != "rpc.sim" || hinted != served {
+            return Err(format!(
+                "{key:?}: the hint went to another handle: {heard:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_booting_network_hears_which_host_the_first_call_waits_for() {
+    quiet_check(
+        "boot hints",
+        boot_hints,
+        &[
+            ("boot-hides-the-waiting-call", "one hint before the call"),
+            (
+                "boot-hint-ignores-the-key",
+                "the hint went to another handle",
+            ),
+        ],
+    );
+}

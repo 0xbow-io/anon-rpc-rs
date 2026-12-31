@@ -18,7 +18,7 @@ use crate::bounds::{
 use crate::config::{Config, Dirs};
 use crate::event::Event;
 use crate::failure::Failure;
-use crate::handle::{Command, Directory, Fetched, Route};
+use crate::handle::{Command, Directory, Expected, Fetched, Route};
 use crate::kept::{self, Kept};
 use crate::tunnel::{self, Actor, Status};
 
@@ -51,6 +51,7 @@ struct Slot {
     status: mpsc::Receiver<Status>,
     _alive: oneshot::Sender<()>,
     used: bool,
+    kept_for: Option<u64>,
     ready: bool,
     idle_since_ms: Option<u64>,
 }
@@ -86,6 +87,7 @@ pub(crate) struct Client {
     gateways_failed: Vec<[u8; 32]>,
     slots: BTreeMap<u64, Slot>,
     waiting: Vec<Waiting>,
+    expected: Option<Expected>,
     subscribers: Vec<mpsc::Sender<Event>>,
     timer: Option<(u64, BoxFuture<Result<(), NetError>>)>,
     closing: Closing,
@@ -115,6 +117,7 @@ impl Client {
             gateways_failed: Vec::new(),
             slots: BTreeMap::new(),
             waiting: Vec::new(),
+            expected: None,
             subscribers: Vec::new(),
             timer: None,
             closing: Closing::No,
@@ -146,6 +149,7 @@ impl Client {
             progressed |= self.poll_directory(cx);
             progressed |= self.poll_slots(cx);
             self.serve_waiting();
+            self.look_ahead();
             self.close_idle();
             progressed |= self.poll_timer(cx);
             match std::mem::replace(&mut self.closing, Closing::No) {
@@ -179,6 +183,9 @@ impl Client {
         match command {
             Command::Bootstrap(isolation, reply) => self.wait(isolation, Waiter::Boot(reply)),
             Command::Route(route) => self.wait(route.isolation, Waiter::Route(route)),
+            Command::Expect(expected) => {
+                self.expected.get_or_insert(expected);
+            }
             Command::Subscribe(subscriber) => {
                 if self.subscribers.len() < SUBSCRIBERS_MAX {
                     self.subscribers.push(subscriber);
@@ -365,7 +372,12 @@ impl Client {
         for held in std::mem::take(&mut self.waiting) {
             match self.claim(held.isolation, held.waiter.host()) {
                 Claim::Held => match self.slots.get_mut(&held.isolation) {
-                    Some(slot) if slot.ready => held.waiter.serve(slot, now_ms),
+                    Some(slot) if slot.ready => {
+                        held.waiter.serve(slot, now_ms);
+                        if slot.used {
+                            self.expected = None;
+                        }
+                    }
                     _ => self.waiting.push(held),
                 },
                 Claim::Full if now_ms.saturating_sub(held.since_ms) < LIMIT_WAIT_MS => {
@@ -384,11 +396,34 @@ impl Client {
         }
     }
 
+    fn look_ahead(&mut self) {
+        if self.expected.is_none() || sim_canary!("boot-ignores-the-waiting-call") {
+            return;
+        }
+        let waiting = &self.waiting;
+        let booted = self.slots.iter_mut().find(|(key, slot)| {
+            let mut calls = waiting.iter().filter(|held| held.isolation == **key);
+            let called = calls.any(|held| matches!(held.waiter, Waiter::Route(_)));
+            !slot.used && slot.kept_for.is_none() && !called
+        });
+        let Some((_, slot)) = booted else {
+            return;
+        };
+        if let Some(Expected { isolation, host }) = self.expected.take() {
+            slot.kept_for = Some(isolation);
+            let resolve = tunnel::Command::Resolve { host, reply: None };
+            let _ = slot.tunnel.try_send(&mut Some(resolve));
+        }
+    }
+
     fn claim(&mut self, isolation: u64, host: Option<&str>) -> Claim {
         if self.slots.contains_key(&isolation) {
             return Claim::Held;
         }
-        let unused = self.slots.iter().find(|(_, slot)| !slot.used);
+        let unused = self.slots.iter().find(|(_, slot)| {
+            let free = slot.kept_for.is_none_or(|key| key == isolation);
+            !slot.used && (free || sim_canary!("looked-up-client-goes-to-any-key"))
+        });
         if let Some(from) = unused.map(|(from, _)| *from)
             && !self.waiting.iter().any(|held| held.isolation == from)
             && let Some(slot) = self.slots.remove(&from)
@@ -444,6 +479,7 @@ impl Client {
             status,
             _alive: alive,
             used: false,
+            kept_for: None,
             ready: false,
             idle_since_ms: Some(self.net.now_ms()),
         })

@@ -8,6 +8,7 @@ use std::{
 };
 
 use channel::{mpsc, oneshot};
+use http_url::Host;
 use poll_loop::{BoxFuture, Net};
 use tls_stream::TlsConfig;
 
@@ -892,7 +893,9 @@ impl Worker {
                 Err(error) => self.close(error),
             },
             Inner::Booting(network) if matches!(self.state, State::Booting) => {
+                self.keys.clear();
                 self.booting = Some(network);
+                self.expect_first();
             }
             Inner::Booting(_) => {}
             Inner::Note(entry) => self.logs.push(entry),
@@ -997,6 +1000,9 @@ impl Worker {
                 } else {
                     let _ = reply.send(Err(queue_full()));
                 }
+                if self.pending.len() == 1 {
+                    self.expect_first();
+                }
             }
             State::Ready(_) => match self.route(trip.key.clone()) {
                 Some(route) => self.launch(*trip, route, reply),
@@ -1004,6 +1010,25 @@ impl Worker {
                     let _ = reply.send(Err(Error::closed()));
                 }
             },
+        }
+    }
+
+    fn expect_first(&mut self) {
+        let (Some(booting), Some((trip, _))) = (&self.booting, self.pending.first()) else {
+            return;
+        };
+        if sim_canary!("boot-hides-the-waiting-call") {
+            return;
+        }
+        let network = match &trip.key {
+            Some(key) if !sim_canary!("boot-hint-ignores-the-key") => self
+                .keys
+                .entry(key.clone())
+                .or_insert_with(|| booting.isolated()),
+            _ => booting,
+        };
+        if let Host::Domain(host) = trip.url.host() {
+            network.expect(host);
         }
     }
 

@@ -37,7 +37,7 @@ pub(crate) enum Command {
     },
     Resolve {
         host: String,
-        reply: oneshot::Sender<Found>,
+        reply: Option<oneshot::Sender<Found>>,
     },
     Topology(Arc<Topology>),
 }
@@ -210,7 +210,7 @@ impl Actor {
                 }
                 Poll::Ready(Some(Command::Resolve { host, reply })) => {
                     let now_ms = self.net.now_ms();
-                    self.names.ask(&host, Some(reply), &mut self.rng, now_ms);
+                    self.names.ask(&host, reply, &mut self.rng, now_ms);
                 }
                 Poll::Ready(Some(Command::Topology(topology))) => self.set_topology(topology),
             }

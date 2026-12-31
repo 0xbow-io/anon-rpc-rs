@@ -36,9 +36,15 @@ pub(crate) struct Route {
     pub(crate) reply: oneshot::Sender<Result<Tunnel, Failure>>,
 }
 
+pub(crate) struct Expected {
+    pub(crate) isolation: u64,
+    pub(crate) host: String,
+}
+
 pub(crate) enum Command {
     Bootstrap(u64, oneshot::Sender<Result<(), Failure>>),
     Route(Route),
+    Expect(Expected),
     Subscribe(mpsc::Sender<Event>),
     BootWaiting(oneshot::Sender<Option<Failure>>),
     Close(oneshot::Sender<()>),
@@ -126,6 +132,17 @@ impl Nym {
         Box::pin(async move { ask(mailbox, Command::BootWaiting).await.flatten() })
     }
 
+    pub fn expect(&self, host: &str) {
+        let named = host.trim_matches(['[', ']']).parse::<IpAddr>().is_err();
+        if let (true, Ok(isolation)) = (named, &self.isolation) {
+            let expected = Expected {
+                isolation: *isolation,
+                host: host.to_ascii_lowercase(),
+            };
+            let _ = self.mailbox.try_send(&mut Some(Command::Expect(expected)));
+        }
+    }
+
     pub fn connect(&self, host: &str, port: u16) -> BoxFuture<Result<NymStream, Failure>> {
         let (mailbox, isolation) = (self.mailbox.clone(), self.isolation.clone());
         let host = host.to_ascii_lowercase();
@@ -170,7 +187,10 @@ impl Nym {
 
 async fn resolve(tunnel: Tunnel, host: String) -> Result<IpAddr, Failure> {
     let detail = format!("{host} has no address");
-    let found = ask(tunnel, |reply| tunnel::Command::Resolve { host, reply });
+    let found = ask(tunnel, |reply| tunnel::Command::Resolve {
+        host,
+        reply: Some(reply),
+    });
     let found = found.await.unwrap_or(Err(Failure::Closed))?;
     let first = found.first().copied();
     first.ok_or_else(|| Failure::nym(Kind::RemoteHostNotFound, detail))
