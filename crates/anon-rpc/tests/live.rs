@@ -1,5 +1,5 @@
 #![cfg_attr(
-    feature = "tor",
+    any(feature = "nox", feature = "nym", feature = "tor"),
     expect(
         clippy::disallowed_methods,
         reason = "the live checks time real bootstraps"
@@ -8,24 +8,30 @@
 
 #[path = "support/run.rs"]
 mod run;
-#[cfg(feature = "tor")]
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
 #[path = "support/temp.rs"]
 mod temp;
 
 use std::time::Duration;
-#[cfg(feature = "tor")]
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
 use std::time::Instant;
 
-#[cfg(feature = "tor")]
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
 use anon_rpc::AnonRpcWorker;
 use anon_rpc::HttpRpcProvider;
+#[cfg(feature = "nox")]
+use anon_rpc::NoxConfig;
+#[cfg(feature = "nym")]
+use anon_rpc::NymConfig;
 #[cfg(feature = "tor")]
-use anon_rpc::{ErrorCode, Request, RequestFields, TorConfig, Value};
+use anon_rpc::TorConfig;
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
+use anon_rpc::{ErrorCode, Request, RequestFields, Value};
 use run::run;
-#[cfg(feature = "tor")]
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
 use temp::TempDir;
 
-#[cfg(feature = "tor")]
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
 const BOOTSTRAP_LIMIT: Duration = Duration::from_secs(300);
 const TEST_LIMIT: Duration = Duration::from_mins(15);
 const MAINNET: &str = "https://ethereum-rpc.publicnode.com";
@@ -40,7 +46,7 @@ fn config(dir: &TempDir) -> TorConfig {
         cache_dir: dir.path().join("cache"),
     }
 }
-#[cfg(feature = "tor")]
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
 fn ready(worker: &AnonRpcWorker) {
     let outcome = run(BOOTSTRAP_LIMIT, worker.ready());
     if let Some(Ok(())) = outcome {
@@ -177,4 +183,104 @@ fn reads_the_passthrough_specifier_on_mainnet() {
         assert_ne!(pinned.resolvers.len(), 0);
     })
     .expect("the test finishes within TEST_LIMIT");
+}
+
+#[cfg(any(feature = "nox", feature = "nym"))]
+const CALLS: [(&str, &str, &str); 4] = [
+    (MAINNET, r#""method":"eth_chainId","params":[]"#, "\"0x1\""),
+    (
+        "https://eth.drpc.org",
+        r#""method":"eth_chainId","params":[]"#,
+        "\"0x1\"",
+    ),
+    (
+        MAINNET,
+        r#""method":"eth_getBlockByNumber","params":["latest",false]"#,
+        "\"logsBloom\"",
+    ),
+    (
+        MAINNET,
+        r#""method":"eth_getCode","params":["0xdAC17F958D2ee523a2206206994597C13D831ec7","latest"]"#,
+        "0x606060",
+    ),
+];
+
+#[cfg(any(feature = "nox", feature = "nym"))]
+async fn call(worker: &AnonRpcWorker, key: &str, index: usize) {
+    let (url, params, expected) = CALLS[index % CALLS.len()];
+    let started = Instant::now();
+    let mut attempt = 1;
+    let body = loop {
+        let request = Request::post(url)
+            .header("content-type", "application/json")
+            .expect("a header")
+            .with_body(format!(r#"{{"jsonrpc":"2.0","id":1,{params}}}"#))
+            .with_fields(RequestFields(vec![(
+                "anonOptions".into(),
+                Value::Map(vec![("isolationKey".into(), Value::String(key.into()))]),
+            )]));
+        let answered = match worker.fetch(request).await {
+            Ok(response) => response.into_body().bytes().await,
+            Err(error) => Err(error),
+        };
+        match answered {
+            Err(error) if attempt < 3 && error.code() == ErrorCode::NetworkError => {
+                println!("attempt {attempt}: {error} {:?}", error.details());
+                attempt += 1;
+            }
+            answered => break answered.expect("an answer"),
+        }
+    };
+    let body = String::from_utf8_lossy(&body);
+    println!(
+        "{key} {url} {} bytes in {:?}, attempt {attempt}",
+        body.len(),
+        started.elapsed()
+    );
+    assert!(body.contains(expected), "{body}");
+}
+
+#[cfg(any(feature = "nox", feature = "nym"))]
+fn calls_and_restarts(name: &str, start: impl Fn(&TempDir) -> AnonRpcWorker) {
+    run(TEST_LIMIT, async {
+        let dir = TempDir::new(name);
+        for label in ["cold", "warm"] {
+            let started = Instant::now();
+            let worker = start(&dir);
+            ready(&worker);
+            println!("{label} boot in {:?}", started.elapsed());
+            for index in 0..CALLS.len() {
+                call(&worker, "one", index).await;
+            }
+            call(&worker, "two", 0).await;
+            worker.close();
+        }
+    })
+    .expect("the test finishes within TEST_LIMIT");
+}
+
+#[cfg(feature = "nym")]
+#[test]
+#[ignore = "uses the live Nym network"]
+fn calls_rpc_over_nym_and_restarts() {
+    calls_and_restarts("calls-rpc-over-nym", |dir| {
+        AnonRpcWorker::nym(NymConfig {
+            state_dir: dir.path().join("state"),
+            cache_dir: dir.path().join("cache"),
+            ..NymConfig::default()
+        })
+    });
+}
+
+#[cfg(feature = "nox")]
+#[test]
+#[ignore = "uses the live Nox demo network"]
+fn calls_rpc_over_the_nox_demo_network_and_restarts() {
+    calls_and_restarts("calls-rpc-over-nox", |dir| {
+        AnonRpcWorker::nox(NoxConfig {
+            state_dir: dir.path().join("state"),
+            cache_dir: dir.path().join("cache"),
+            ..NoxConfig::default()
+        })
+    });
 }

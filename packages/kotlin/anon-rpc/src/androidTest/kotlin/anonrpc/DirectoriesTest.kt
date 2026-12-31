@@ -17,4 +17,14 @@ class DirectoriesTest {
         assertEquals(expected, TorConfig.default(context).init)
         assertEquals(WorkerStart(tor = expected), WorkerStart(tor = TorInit()).withAppRoots(context))
     }
+
+    @Test
+    fun defaultNymAndNoxConfigsNameOnlyTheAppRoots() {
+        val nym = NymInit(dataRoot = context.noBackupFilesDir.path, cacheRoot = context.cacheDir.path)
+        assertEquals(nym, NymConfig.default(context).init)
+        assertEquals(WorkerStart(nym = nym), WorkerStart(nym = NymInit()).withAppRoots(context))
+        val nox = NoxInit(dataRoot = context.noBackupFilesDir.path, cacheRoot = context.cacheDir.path)
+        assertEquals(nox, NoxConfig.default(context).init)
+        assertEquals(WorkerStart(nox = nox), WorkerStart(nox = NoxInit()).withAppRoots(context))
+    }
 }

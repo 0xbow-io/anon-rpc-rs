@@ -1,6 +1,7 @@
 use super::{
-    ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING, ANON_RPC_INIT_TOR, AbiError, AnonRpcBuffer,
-    AnonRpcStatus, export, input, json, pool_init, replacing_init,
+    ANON_RPC_INIT_NOX, ANON_RPC_INIT_NYM, ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING,
+    ANON_RPC_INIT_TOR, AbiError, AnonRpcBuffer, AnonRpcStatus, export, input, json, pool_init,
+    replacing_init,
 };
 
 /// # Safety
@@ -27,6 +28,12 @@ pub unsafe extern "C" fn anon_rpc_init_check(
                 }
                 ANON_RPC_INIT_POOL => {
                     pool_init(init)?;
+                }
+                ANON_RPC_INIT_NYM => {
+                    json::nym_config(init)?;
+                }
+                ANON_RPC_INIT_NOX => {
+                    json::nox_config(init)?;
                 }
                 _ => return Err(AbiError::unsupported("unknown init kind").into()),
             }

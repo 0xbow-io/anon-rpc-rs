@@ -38,21 +38,23 @@ An `AnonRpcBuffer` holds bytes the library allocated. The caller owns them and f
 
 A handle is never 0 and never reused. The caller frees each handle it receives with its kind's `_free`, a single time. Dropping a worker or a pool closes it.
 
-`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. ABI 4 adds the completion queue exports and `anon_rpc_body_try_read`, and changes no export of ABI 3. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
+`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. ABI 4 adds the completion queue exports and `anon_rpc_body_try_read`, and changes no export of ABI 3. It also has `anon_rpc_worker_nym` and `anon_rpc_worker_nox`. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
 
 ## Workers
 
 Each constructor returns at once. On success, `*out_worker` receives a worker handle, which the caller frees with `anon_rpc_worker_free`.
 
 - `anon_rpc_worker_tor` starts a worker over a native Tor client and bootstraps it in the background. Its JSON is `{"state_dir", "cache_dir", "data_root", "cache_root"}`, every field optional. A directory left out goes inside the `anon-rpc` directory under the app's data or cache root, or under the platform's directory without one. Where neither gives a directory, the worker fails with `unsupported`. Workers on the same pair of directories share one Tor client, which closes with the last of them; [Tor state](#tor-state) describes what it keeps on disk.
+- `anon_rpc_worker_nym` starts a worker over a native client of the Nym mixnet. Its JSON is that of `anon_rpc_worker_tor` plus `"max_clients"`, an integer, and `"cover"`, which is `"full"` or `"reduced"`. [The crate's README](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#nym-and-nox) describes both and gives their defaults.
+- `anon_rpc_worker_nox` starts a worker over a native client of Nox, a demo network of 10 nodes that one team runs. Its JSON is that of `anon_rpc_worker_tor` plus `"max_clients"`.
 - `anon_rpc_worker_direct` starts a worker that sends every call straight from this device, without Tor, as `AnonRpcWorker::direct_for_tests` does in Rust, and takes only its output pointers. Its calls reach loopback and private networks, and it anonymizes nothing, so use it only in tests.
 - `anon_rpc_worker_replacing` starts a replacing worker (§5.1). It starts a worker at the first call, and starts a new one when the worker's route stops carrying calls. Its JSON is `{"start", "call_timeout_ms", "ready_timeout_ms"}`, where only `start` is required. A Tor worker whose bootstrap waits to retry at `ready_timeout_ms` fails with `timeout` and a message that gives the bootstrap's last failure, and with that failure's `torKind` unless it's the kind of an exit failure. The replacing worker's `anon_rpc_worker_accept_log` fails with `unsupported`.
 
-A `start` holds exactly one way to start each worker. `{"tor": {...}}` takes what `anon_rpc_worker_tor` takes, and `{"direct": true}` starts what `anon_rpc_worker_direct` starts. A `direct` of `false` names no start. The wire catalog's `{"specifier": {...}}` and `{"bundle": {...}}` starts fail with `unsupported`, because worker bundles run only in the browser harnesses.
+A `start` holds exactly one way to start each worker. `{"tor": {...}}`, `{"nym": {...}}` and `{"nox": {...}}` take what `anon_rpc_worker_tor`, `anon_rpc_worker_nym` and `anon_rpc_worker_nox` take, and `{"direct": true}` starts what `anon_rpc_worker_direct` starts. A `direct` of `false` names no start. The wire catalog's `{"specifier": {...}}` and `{"bundle": {...}}` starts fail with `unsupported`, because worker bundles run only in the browser harnesses.
 
-On iOS, the library creates each Tor state directory before a worker uses it. It excludes the directory from iCloud and device backups, because Tor state belongs to the device. A directory it can't create or exclude fails the worker. The empty path, which a worker refuses, is left alone.
+On iOS, the library creates each state directory before a worker uses it. It excludes the directory from iCloud and device backups, because the state belongs to the device. A directory it can't create or exclude fails the worker. The empty path, which a worker refuses, is left alone.
 
-`anon_rpc_init_check` checks a constructor's JSON, as the constructor that its `kind` selects checks it (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_REPLACING` or `ANON_RPC_INIT_POOL`), and starts nothing. The check fails with that constructor's failure and succeeds where that constructor succeeds. A host that looks up its directories before it constructs uses the check to refuse a malformed init when the host's constructor is called. An unknown `kind` fails with `unsupported`.
+`anon_rpc_init_check` checks a constructor's JSON, as the constructor that its `kind` selects checks it (`ANON_RPC_INIT_TOR`, `ANON_RPC_INIT_NYM`, `ANON_RPC_INIT_NOX`, `ANON_RPC_INIT_REPLACING` or `ANON_RPC_INIT_POOL`), and starts nothing. The check fails with that constructor's failure and succeeds where that constructor succeeds. A host that looks up its directories before it constructs uses the check to refuse a malformed init when the host's constructor is called. An unknown `kind` fails with `unsupported`.
 
 ### Tor state
 
@@ -76,6 +78,10 @@ A Tor worker's failure carries the client's kind of failure as the `torKind` det
 A socket error before the client names a kind fails with `network-error` and no `torKind`. `ready` fails with `ClockSkew` when the device's clock disagrees with the Tor network's, which a new worker or key doesn't fix until the clock is set.
 
 `anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS` lists the kinds that mean the circuit's exit didn't open the stream. A call that failed with one can be sent again under a new `anonOptions.isolationKey`, which gets a new circuit.
+
+### Nym and Nox failures
+
+A Nym or Nox worker's failure carries its kind as the `nymKind` or `noxKind` detail. [The crate's README](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#nym-and-nox) lists the kinds. `ClientLimit` comes with the status `queue-full`, `PersistentStateAccessFailed` with `permission-denied`, and every other kind with `network-error`.
 
 ## Calls
 

@@ -14,7 +14,7 @@ import Testing
     /// starts this build runs.
     static func refusesBundles(_ error: any Error) -> Bool {
         guard let error = error as? AnonRpcError else { return false }
-        return error.code == .unsupported && error.message.contains("start with tor or direct")
+        return error.code == .unsupported && error.message.contains("start with tor, nym, nox or direct")
     }
 
     @Test(arguments: starts) func aReplacingWorkerRefusesABundleStart(start: WorkerStart) {

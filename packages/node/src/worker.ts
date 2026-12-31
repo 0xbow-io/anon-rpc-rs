@@ -8,12 +8,14 @@ import {
   decodeFailure,
   decodeLogEntry,
   encodeRequestHead,
+  encodeNoxInit,
+  encodeNymInit,
   encodeTorInit,
   failureError,
   type LogEntry,
 } from "./wire.g.js";
 import { copyForwardedEntries, type AnonFetch } from "./plain-values.js";
-import { wireStart, type TorConfig } from "./start.js";
+import { wireStart, type NoxConfig, type NymConfig, type TorConfig } from "./start.js";
 
 
 export const binding = Binding;
@@ -237,6 +239,22 @@ export class AnonRpcWorker {
   static tor(config: TorConfig = {}): AnonRpcWorker {
     const json = JSON.stringify(encodeTorInit(wireStart({ tor: config }).tor!));
     return new AnonRpcWorker(native(() => binding.NativeWorker.tor(json)));
+  }
+
+  /** A worker that sends its traffic over the native Nym client. */
+  static nym(config: NymConfig = {}): AnonRpcWorker {
+    const json = JSON.stringify(encodeNymInit(wireStart({ nym: config }).nym!));
+    return new AnonRpcWorker(native(() => binding.NativeWorker.nym(json)));
+  }
+
+  /**
+   * A worker that sends its traffic over the native client of the Nox demo
+   * network, a testnet of a few nodes that one team runs. Don't rely on it
+   * for privacy.
+   */
+  static nox(config: NoxConfig = {}): AnonRpcWorker {
+    const json = JSON.stringify(encodeNoxInit(wireStart({ nox: config }).nox!));
+    return new AnonRpcWorker(native(() => binding.NativeWorker.nox(json)));
   }
 
   /**

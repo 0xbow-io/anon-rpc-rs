@@ -542,6 +542,7 @@ impl ByteStream for Scripted {
 }
 
 struct SimTor {
+    name: Name,
     net: Arc<dyn Net>,
     address: SocketAddr,
     route: Route,
@@ -552,11 +553,12 @@ struct SimTor {
 
 impl Network for SimTor {
     fn name(&self) -> Name {
-        Name::Tor
+        self.name
     }
 
     fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(SimTor {
+            name: self.name,
             net: self.net.clone(),
             address: self.address,
             route: self.route,
@@ -648,6 +650,7 @@ impl Network for SimTor {
 
 fn sim_worker(net: &Arc<dyn Net>, worker: u32, route: Route) -> AnonRpcWorker {
     let tor = SimTor {
+        name: Name::Tor,
         net: net.clone(),
         address: address(worker),
         route,
@@ -1074,6 +1077,7 @@ const PARKED_START_MS_MAX: u64 = 200;
 
 fn parked_worker(net: &Arc<dyn Net>) -> AnonRpcWorker {
     let tor = SimTor {
+        name: Name::Tor,
         net: net.clone(),
         address: address(0),
         route: Route::Ok,
@@ -3558,6 +3562,35 @@ fn drops_a_connection_idle_for_fifteen_seconds() {
 
 const PARTIAL_WRITE_BYTES: usize = 8;
 
+const NYM_LOSSES: [(usize, Loss); 2] = [
+    (
+        2,
+        Loss {
+            name: "tls lost in the handshake over Nym",
+            https: true,
+            ..NYM_LOSS
+        },
+    ),
+    (
+        1,
+        Loss {
+            name: "plain lost after the request over Nym",
+            ..NYM_LOSS
+        },
+    ),
+];
+
+const NYM_LOSS: Loss = Loss {
+    name: "",
+    https: false,
+    connected: true,
+    reused: false,
+    reply: b"",
+    end: None,
+    code: "network-error",
+    kind: None,
+};
+
 fn script(acts: impl Into<Cow<'static, [Act]>>) -> Script {
     Script {
         acts: acts.into(),
@@ -3588,9 +3621,10 @@ struct Scripts {
     closed: Arc<AtomicUsize>,
 }
 
-fn script_worker(net: &Arc<dyn Net>, script: Script) -> Scripts {
+fn script_worker(net: &Arc<dyn Net>, name: Name, script: Script) -> Scripts {
     let (opened, closed) = (Arc::default(), Arc::default());
     let tor = SimTor {
+        name,
         net: net.clone(),
         address: address(0),
         route: Route::Ok,
@@ -3639,6 +3673,7 @@ fn handshake(
     let net = world.net();
     let scripts = script_worker(
         &net,
+        Name::Tor,
         Script {
             answered,
             ..script(acts)
@@ -3779,10 +3814,26 @@ async fn lose(worker: &AnonRpcWorker, loss: &Loss) -> Result<anon_rpc::Error, St
     Err("no call ran".into())
 }
 
-fn judge_loss(canary: Option<&str>, loss: &'static Loss, script: Script) -> Result<(), String> {
+struct Staged {
+    network: Name,
+    opened: usize,
+    script: Script,
+}
+
+impl Staged {
+    fn over_tor(script: Script) -> Staged {
+        Staged {
+            network: Name::Tor,
+            opened: 1,
+            script,
+        }
+    }
+}
+
+fn judge_loss(canary: Option<&str>, loss: &'static Loss, staged: Staged) -> Result<(), String> {
     let world = world(0, canary);
     let net = world.net();
-    let Scripts { worker, opened, .. } = script_worker(&net, script);
+    let Scripts { worker, opened, .. } = script_worker(&net, staged.network, staged.script);
     let error = world
         .block_on(async move { lose(&worker, loss).await })
         .map_err(|error| format!("the call never ended: {error:?}"))??;
@@ -3793,7 +3844,7 @@ fn judge_loss(canary: Option<&str>, loss: &'static Loss, script: Script) -> Resu
         kind.as_deref(),
         error.is_tor_exit_failure(),
     );
-    let wanted = (1, loss.code, loss.kind, loss.kind.is_some());
+    let wanted = (staged.opened, loss.code, loss.kind, loss.kind.is_some());
     if got != wanted {
         return Err(format!("{got:?}, expected {wanted:?}"));
     }
@@ -3803,7 +3854,7 @@ fn judge_loss(canary: Option<&str>, loss: &'static Loss, script: Script) -> Resu
 fn judge_losses(canary: Option<&str>) -> Result<(), String> {
     let mut wrong = Vec::new();
     for loss in LOSSES {
-        if let Err(why) = judge_loss(canary, loss, losing(loss)) {
+        if let Err(why) = judge_loss(canary, loss, Staged::over_tor(losing(loss))) {
             wrong.push(format!("{}: {why}", loss.name));
         }
     }
@@ -3814,8 +3865,18 @@ fn judge_losses(canary: Option<&str>) -> Result<(), String> {
     };
     let after = LOSSES.iter().find(|loss| !loss.https && loss.connected);
     let after = after.ok_or("no plain loss in the table")?;
-    if let Err(why) = judge_loss(canary, after, partial) {
+    if let Err(why) = judge_loss(canary, after, Staged::over_tor(partial)) {
         wrong.push(format!("lost after part of the request: {why}"));
+    }
+    for (opened, loss) in &NYM_LOSSES {
+        let staged = Staged {
+            network: Name::Nym,
+            opened: *opened,
+            script: script(&[Act::Fail(NetError::Reset)]),
+        };
+        if let Err(why) = judge_loss(canary, loss, staged) {
+            wrong.push(format!("{}: {why}", loss.name));
+        }
     }
     if wrong.is_empty() {
         return Ok(());
@@ -3828,7 +3889,13 @@ fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
     quiet_check(
         "losses",
         judge_losses,
-        &[("tls-loss-unnamed", "tls closed in the handshake")],
+        &[
+            ("tls-loss-unnamed", "tls closed in the handshake"),
+            (
+                "nym-handshake-lost-once-fails-the-call",
+                "tls lost in the handshake over Nym",
+            ),
+        ],
     );
 }
 
@@ -3959,6 +4026,7 @@ fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
         )))
         .expect("a server task");
         let tor = SimTor {
+            name: Name::Tor,
             net: net.clone(),
             address: early_address(),
             route: Route::Ok,
@@ -4085,6 +4153,7 @@ fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
         )))
         .expect("a server task");
         let tor = SimTor {
+            name: Name::Tor,
             net: net.clone(),
             address: early_address(),
             route: Route::Ok,
@@ -4143,6 +4212,7 @@ fn early_ok_close_is_delivered(canary: Option<&str>) -> Result<(), String> {
         )))
         .expect("a server task");
         let tor = SimTor {
+            name: Name::Tor,
             net: net.clone(),
             address: early_address(),
             route: Route::Ok,

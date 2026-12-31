@@ -1,6 +1,6 @@
 // The live checks of anon_rpc_rs and anon_rpc_rs_http on a device or
 // simulator: native Tor through the package:http client, and mainnet over
-// it through fetch.
+// Tor, Nym and Nox through fetch.
 
 import 'dart:convert';
 import 'dart:io';
@@ -30,7 +30,7 @@ void main() {
     expect(jsonDecode(response.body)['IsTor'], isTrue);
   }, timeout: const Timeout(Duration(minutes: 3)));
 
-  test('a Tor worker reads mainnet\'s chain ID', () async {
+  Future<void> readsMainnetsChainId(AnonRpcWorker worker) async {
     final response = await worker.fetch(
       AnonRpcRequest(
         rpc,
@@ -41,5 +41,27 @@ void main() {
     );
     expect(response.status, 200);
     expect(jsonDecode(await utf8.decodeStream(response.body))['result'], '0x1');
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  }
+
+  test(
+    'a Tor worker reads mainnet\'s chain ID',
+    () => readsMainnetsChainId(worker),
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  for (final (name, start) in [
+    ('Nym', (String state, String cache) => AnonRpcWorker.nym(stateDirectory: state, cacheDirectory: cache)),
+    ('Nox demo', (String state, String cache) => AnonRpcWorker.nox(stateDirectory: state, cacheDirectory: cache)),
+  ]) {
+    test('a $name worker reads mainnet\'s chain ID', () async {
+      final directory = Directory.systemTemp.createTempSync('anon-rpc-').path;
+      final worker = start('$directory/state', '$directory/cache');
+      try {
+        await worker.ready;
+        await readsMainnetsChainId(worker);
+      } finally {
+        worker.close();
+      }
+    }, timeout: const Timeout(Duration(minutes: 3)));
+  }
 }

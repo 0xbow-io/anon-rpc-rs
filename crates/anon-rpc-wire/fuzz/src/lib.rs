@@ -49,7 +49,7 @@ impl Input<'_> {
     }
 }
 
-pub const KINDS: usize = 19;
+pub const KINDS: usize = 22;
 
 pub const KIND_NAMES: [&str; KINDS] = [
     "Redirect",
@@ -71,6 +71,9 @@ pub const KIND_NAMES: [&str; KINDS] = [
     "HttpProviderInit",
     "RpcCall",
     "Failure",
+    "NymCover",
+    "NymInit",
+    "NoxInit",
 ];
 
 pub fn generate(kind: usize, data: &[u8]) -> String {
@@ -102,7 +105,10 @@ pub fn oracle_outcome(kind: usize, bytes: &[u8]) -> Result<String, String> {
         15 => one::<o::ProviderResponse>(bytes),
         16 => one::<o::HttpProviderInit>(bytes),
         17 => one::<o::RpcCall>(bytes),
-        _ => one::<o::Failure>(bytes),
+        18 => one::<o::Failure>(bytes),
+        19 => one::<o::NymCover>(bytes),
+        20 => one::<o::NymInit>(bytes),
+        _ => one::<o::NoxInit>(bytes),
     }
 }
 
@@ -129,12 +135,15 @@ pub fn exempt(kind: usize, bytes: &[u8]) -> bool {
         15 => one::<wire::ProviderResponse>(bytes),
         16 => one::<wire::HttpProviderInit>(bytes),
         17 => one::<wire::RpcCall>(bytes),
-        _ => one::<wire::Failure>(bytes),
+        18 => one::<wire::Failure>(bytes),
+        19 => one::<wire::NymCover>(bytes),
+        20 => one::<wire::NymInit>(bytes),
+        _ => one::<wire::NoxInit>(bytes),
     }
 }
 
 const ENUM_NAMES: &[&str] = &[
-    "follow", "manual", "error", "debug", "info", "warn", "result",
+    "follow", "manual", "error", "debug", "info", "warn", "result", "full", "reduced",
 ];
 
 const KEYS: &[&str] = &[
@@ -502,6 +511,8 @@ fn fields_of(kind: usize) -> &'static [&'static str] {
         16 => wire::HttpProviderInit::FIELDS,
         17 => wire::RpcCall::FIELDS,
         18 => wire::Failure::FIELDS,
+        20 => wire::NymInit::FIELDS,
+        21 => wire::NoxInit::FIELDS,
         _ => None,
     };
     fields.unwrap_or_default()
@@ -678,7 +689,10 @@ fn kind_document(kind: usize, bytes: &[u8], counts: &mut Counts) {
         15 => drop(same_document::<wire::ProviderResponse, o::ProviderResponse>(bytes, counts)),
         16 => drop(same_document::<wire::HttpProviderInit, o::HttpProviderInit>(bytes, counts)),
         17 => drop(same_document::<wire::RpcCall, o::RpcCall>(bytes, counts)),
-        _ => drop(same_document::<wire::Failure, o::Failure>(bytes, counts)),
+        18 => drop(same_document::<wire::Failure, o::Failure>(bytes, counts)),
+        19 => drop(same_document::<wire::NymCover, o::NymCover>(bytes, counts)),
+        20 => drop(same_document::<wire::NymInit, o::NymInit>(bytes, counts)),
+        _ => drop(same_document::<wire::NoxInit, o::NoxInit>(bytes, counts)),
     }
     inner_values(kind, bytes, counts);
     whole_value(bytes, counts);
@@ -872,7 +886,14 @@ const TEXT_PIECES: &[&str] = &[
     "\u{10ffff}",
 ];
 
-const DAMAGE: &[&[u8]] = &[b"\xff", b"\xed\xa0\x80", b"\xed\xbf\xbf", b"\xc0\x80", b"\xe2\x80", b"\x80"];
+const DAMAGE: &[&[u8]] = &[
+    b"\xff",
+    b"\xed\xa0\x80",
+    b"\xed\xbf\xbf",
+    b"\xc0\x80",
+    b"\xe2\x80",
+    b"\x80",
+];
 
 fn generated_body(data: &[u8]) -> Vec<u8> {
     let mut input = Input { data, at: 0 };

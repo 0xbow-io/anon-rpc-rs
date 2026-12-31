@@ -1,6 +1,6 @@
 use std::{fmt, sync::Arc};
 
-use crate::{Value, network::KIND_FIELDS};
+use crate::{Value, network::is_kind_field};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -81,15 +81,11 @@ impl Error {
 
     pub(crate) fn without_network_kind(&self) -> Self {
         let mut error = self.clone();
-        if self
-            .details
-            .iter()
-            .any(|(name, _)| KIND_FIELDS.contains(&name.as_str()))
-        {
+        if self.details.iter().any(|(name, _)| is_kind_field(name)) {
             error.details = self
                 .details
                 .iter()
-                .filter(|(name, _)| !KIND_FIELDS.contains(&name.as_str()))
+                .filter(|(name, _)| !is_kind_field(name))
                 .cloned()
                 .collect();
         }

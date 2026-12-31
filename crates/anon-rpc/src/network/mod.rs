@@ -1,5 +1,16 @@
+#[cfg(any(feature = "nox", feature = "nym", feature = "tor"))]
+mod dirs;
 mod name;
-#[cfg(any(feature = "tor", feature = "test-route"))]
+#[cfg(feature = "nox")]
+mod nox;
+#[cfg(feature = "nym")]
+mod nym;
+#[cfg(any(
+    feature = "nox",
+    feature = "nym",
+    feature = "tor",
+    feature = "test-route"
+))]
 mod registry;
 mod seam;
 #[cfg(feature = "tor")]
@@ -14,6 +25,18 @@ use std::{
 use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 
+#[cfg(feature = "nox")]
+pub use nox::NoxConfig;
+#[cfg(feature = "nox")]
+pub(crate) use nox::client as nox_client;
+#[cfg(all(feature = "test-route", feature = "nox"))]
+pub use nox::{nox_error, same_nox_client};
+#[cfg(feature = "nym")]
+pub(crate) use nym::client as nym_client;
+#[cfg(feature = "nym")]
+pub use nym::{NymConfig, NymCover};
+#[cfg(all(feature = "test-route", feature = "nym"))]
+pub use nym::{nym_error, same_nym_client};
 #[cfg(feature = "tor")]
 pub use tor::TorConfig;
 #[cfg(feature = "tor")]
@@ -21,8 +44,8 @@ pub(crate) use tor::client as tor_client;
 #[cfg(all(feature = "tor", feature = "test-route"))]
 pub use tor::{failure_error, same_tor_client, tor_error};
 
-pub(crate) use name::KIND_FIELDS;
 pub use name::Name;
+pub(crate) use name::is_kind_field;
 pub use seam::{Events, Network, NetworkError, NoEvents, Notes};
 
 use crate::{Error, ErrorCode, policy::is_global};
@@ -189,7 +212,12 @@ impl Source for Fixed {
     fn obsolete(&mut self) {}
 }
 
-#[cfg(any(feature = "tor", feature = "test-route"))]
+#[cfg(any(
+    feature = "nox",
+    feature = "nym",
+    feature = "tor",
+    feature = "test-route"
+))]
 pub(crate) fn retire_current(current: &mut Option<Arc<dyn Network>>) -> BoxFuture<()> {
     match current.take() {
         Some(network) => network.close(),
@@ -240,7 +268,12 @@ impl SharedClient {
         )
     }
 
-    #[cfg(any(feature = "tor", feature = "test-route"))]
+    #[cfg(any(
+        feature = "nox",
+        feature = "nym",
+        feature = "tor",
+        feature = "test-route"
+    ))]
     pub(crate) fn spawned<S: Source>(
         name: Name,
         source: S,
@@ -518,4 +551,17 @@ impl Source for PairSource {
     fn obsolete(&mut self) {
         self.registry.obsolete();
     }
+}
+
+#[cfg(all(
+    feature = "test-route",
+    any(feature = "nox", feature = "nym", feature = "tor")
+))]
+fn vector_net() -> Result<Arc<dyn Net>, Error> {
+    let config = poll_loop::RuntimeConfig {
+        name: "anon-rpc-client-vectors".to_owned(),
+    };
+    let runtime = poll_loop::Runtime::start(config)
+        .map_err(|_| Error::new(ErrorCode::InternalError, "cannot start a network thread"))?;
+    Ok(Arc::new(runtime))
 }

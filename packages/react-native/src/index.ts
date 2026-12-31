@@ -5,6 +5,8 @@ export { TOR_EXIT_FAILURE_KINDS, isTorExitFailure } from "./tor-kinds.g";
 export type { AnonFetch, AnonOptions, PlainValue } from "./plain-values";
 export { ReplacingWorker, WorkerPool } from "./ReplacingWorker";
 export type {
+  NoxConfig,
+  NymConfig,
   ReplacingWorkerOptions,
   TorConfig,
   Value,

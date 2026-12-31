@@ -140,16 +140,50 @@
         { "name": "worker hash as bytes", "json": { "address": "0x00000000000000000000000000000000000000aa", "expected_worker_hash": [1, 2] } }
       ]
     },
+    "NymCover": {
+      "valid": [
+        { "name": "full", "json": "full" },
+        { "name": "reduced", "json": "reduced" }
+      ],
+      "invalid": [
+        { "name": "off", "json": "off" },
+        { "name": "a boolean", "json": true }
+      ]
+    },
+    "NymInit": {
+      "valid": [
+        { "name": "defaults", "json": {} },
+        { "name": "every field", "json": {"state_dir": "/data/state", "cache_dir": "/data/cache", "data_root": "/data", "cache_root": "/cache", "max_clients": 2, "cover": "full"} }
+      ],
+      "invalid": [
+        { "name": "unknown field", "json": {"gateway": "x"} },
+        { "name": "clients as a string", "json": {"max_clients": "2"} },
+        { "name": "no such cover", "json": {"cover": "off"} }
+      ]
+    },
+    "NoxInit": {
+      "valid": [
+        { "name": "defaults", "json": {} },
+        { "name": "every field", "json": {"state_dir": "/data/state", "cache_dir": "/data/cache", "data_root": "/data", "cache_root": "/cache", "max_clients": 8} }
+      ],
+      "invalid": [
+        { "name": "cover", "json": {"cover": "full"} },
+        { "name": "directory as a number", "json": {"state_dir": 1} }
+      ]
+    },
     "WorkerStart": {
       "valid": [
         { "name": "tor", "json": {"tor": {}} },
         { "name": "specifier", "json": {"specifier": {"address": "0x00000000000000000000000000000000000000aa", "config": {"bytes": "AQI="}, "expected_worker_hash": "0x00000000000000000000000000000000000000000000000000000000000000aa"}} },
         { "name": "bundle", "json": {"bundle": {"storage_dir": "/data"}} },
         { "name": "direct", "json": {"direct": true} },
+        { "name": "nym", "json": {"nym": {"cover": "reduced"}} },
+        { "name": "nox", "json": {"nox": {"max_clients": 2}} },
         { "name": "empty", "json": {} }
       ],
       "invalid": [
-        { "name": "unknown form", "json": {"nym": {}} },
+        { "name": "unknown form", "json": {"i2p": {}} },
+        { "name": "nym as a string", "json": {"nym": "/data"} },
         { "name": "specifier without address", "json": {"specifier": {"storage_dir": "/data"}} },
         { "name": "tor as a string", "json": {"tor": "/data"} },
         { "name": "direct as an object", "json": {"direct": {}} }

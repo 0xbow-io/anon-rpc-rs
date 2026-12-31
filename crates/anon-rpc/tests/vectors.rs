@@ -356,3 +356,127 @@ fn tor_failures_keep_the_errors_captured_before_other_networks() {
         .collect();
     assert_eq!(actual, expected);
 }
+
+#[cfg(feature = "nym")]
+#[test]
+fn every_nym_failure_has_a_code_and_names_its_kind() {
+    use anon_rpc::vectors::nym_error;
+    use anon_rpc_nym_native::{Failure, Kind};
+
+    for &kind in Kind::ALL {
+        let error = nym_error(&Failure::Nym {
+            kind,
+            detail: "detail".into(),
+        });
+        let code = match kind {
+            Kind::ClientLimit => ErrorCode::QueueFull,
+            Kind::PersistentStateAccessFailed => ErrorCode::PermissionDenied,
+            _ => ErrorCode::NetworkError,
+        };
+        assert_eq!(error.code, code, "{kind:?}");
+        assert_eq!(error.kind.as_deref(), Some(kind.name()));
+        assert!(!error.obsolete && !error.corrupted());
+        assert!(error.message.contains("detail"));
+    }
+    for (failure, code) in [
+        (Failure::Closed, ErrorCode::Closed),
+        (Failure::Full("STREAMS_MAX"), ErrorCode::QueueFull),
+        (Failure::NoDirectory, ErrorCode::PermissionDenied),
+        (Failure::ClientsOutOfRange, ErrorCode::Unsupported),
+        (
+            Failure::Net(poll_loop::NetError::Refused),
+            ErrorCode::NetworkError,
+        ),
+    ] {
+        assert_eq!(nym_error(&failure).code, code, "{failure:?}");
+    }
+}
+
+#[cfg(feature = "nym")]
+#[test]
+fn workers_share_a_nym_client_exactly_when_their_settings_are_equal() {
+    use anon_rpc::{NymConfig, NymCover, vectors::same_nym_client};
+
+    let root = std::env::temp_dir().join(format!("anon-rpc-nym-keys-{}", std::process::id()));
+    let config = || NymConfig {
+        state_dir: root.join("state"),
+        cache_dir: root.join("cache"),
+        ..NymConfig::default()
+    };
+    let moved = NymConfig {
+        cache_dir: root.join("other"),
+        ..config()
+    };
+    let fewer = NymConfig {
+        max_clients: 1,
+        ..config()
+    };
+    let reduced = NymConfig {
+        cover: NymCover::Reduced,
+        ..config()
+    };
+    assert!(!same_nym_client(config(), reduced).unwrap(), "the cover");
+    assert!(same_nym_client(config(), config()).unwrap(), "equal");
+    assert!(!same_nym_client(config(), moved).unwrap(), "the directory");
+    assert!(!same_nym_client(config(), fewer).unwrap(), "the limit");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(feature = "nox")]
+#[test]
+fn every_nox_failure_has_a_code_and_names_its_kind() {
+    use anon_rpc::vectors::nox_error;
+    use anon_rpc_nox_native::{Failure, Kind};
+
+    for &kind in Kind::ALL {
+        let error = nox_error(&Failure::Nox {
+            kind,
+            detail: "detail".into(),
+        });
+        let code = match kind {
+            Kind::ClientLimit => ErrorCode::QueueFull,
+            _ => ErrorCode::NetworkError,
+        };
+        assert_eq!(error.code, code, "{kind:?}");
+        assert_eq!(error.kind.as_deref(), Some(kind.name()));
+        assert!(!error.obsolete && !error.corrupted());
+        assert!(error.message.contains("detail"));
+    }
+    for (failure, code) in [
+        (Failure::Closed, ErrorCode::Closed),
+        (Failure::Full("STREAMS_MAX"), ErrorCode::QueueFull),
+        (Failure::NoDirectory, ErrorCode::PermissionDenied),
+        (Failure::ClientsOutOfRange, ErrorCode::Unsupported),
+        (
+            Failure::Net(poll_loop::NetError::Refused),
+            ErrorCode::NetworkError,
+        ),
+    ] {
+        assert_eq!(nox_error(&failure).code, code, "{failure:?}");
+    }
+}
+
+#[cfg(feature = "nox")]
+#[test]
+fn workers_share_a_nox_client_exactly_when_their_settings_are_equal() {
+    use anon_rpc::{NoxConfig, vectors::same_nox_client};
+
+    let root = std::env::temp_dir().join(format!("anon-rpc-nox-keys-{}", std::process::id()));
+    let config = || NoxConfig {
+        state_dir: root.join("state"),
+        cache_dir: root.join("cache"),
+        ..NoxConfig::default()
+    };
+    let moved = NoxConfig {
+        cache_dir: root.join("other"),
+        ..config()
+    };
+    let fewer = NoxConfig {
+        max_clients: 1,
+        ..config()
+    };
+    assert!(same_nox_client(config(), config()).unwrap(), "equal");
+    assert!(!same_nox_client(config(), moved).unwrap(), "the directory");
+    assert!(!same_nox_client(config(), fewer).unwrap(), "the limit");
+    let _ = std::fs::remove_dir_all(&root);
+}

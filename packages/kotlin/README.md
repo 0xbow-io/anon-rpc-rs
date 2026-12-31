@@ -1,6 +1,6 @@
 # anon-rpc for Kotlin
 
-Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): start it with `AnonRpcWorker.tor(...)`, optionally call `ready()`, fetch, pull logs, and `close()`. The worker sends every request over a native Tor client in your process, from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
+Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): start it with `AnonRpcWorker.tor(...)`, optionally call `ready()`, fetch, pull logs, and `close()`. The worker sends every request over a native Tor client in your process, or a native [Nym or Nox](#nym-and-nox) client, from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
 Worker bundles, which a specifier address names, run only in the browser harnesses, so this package has no address or bundle constructor.
 
@@ -115,7 +115,7 @@ dependencies {
 
 A worker's route can stop carrying calls without the worker failing. Two types start workers and replace them:
 
-- `AnonRpcWorker.replacing(start, callTimeoutMillis, readyTimeoutMillis)` starts a worker as an `AnonRpcWorker.Start` describes (`Tor` or `Direct`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
+- `AnonRpcWorker.replacing(start, callTimeoutMillis, readyTimeoutMillis)` starts a worker as an `AnonRpcWorker.Start` describes (`Tor`, `Nym`, `Nox` or `Direct`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start, maxWorkers, spare, idleCloseMillis, callTimeoutMillis, readyTimeoutMillis)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. `pool.group(key, idleCloseMillis, callTimeoutMillis)` replaces the pool's values for one group, for example one that downloads large files. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
 Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
@@ -137,6 +137,19 @@ Failures are `AnonRpcException` errors. `AnonRpcException` extends `IOException`
 `TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Workers in one process on the same pair of directories share one Tor client, which closes with the last of them, and each still builds its own circuits and connections. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Canceling a coroutine takes effect at once. One thread at a time waits on the library's completion queue for every pending call and body read. When no thread waits, a `fetch`, `fetchBuffered` or body read on `Dispatchers.IO` waits on its caller's thread until its answer arrives. One on `Dispatchers.Default` waits there for at most 5 ms. An answer that arrives in that time reaches the caller without a thread hop. Every other wait goes to a daemon thread, `anon-rpc-completions`. New waits go to it as long as it runs. It ends once no wait is left. When the last wait to end was slow, it stays a second longer. A slow wait took more than 5 ms, or came from another dispatcher, such as the main thread's. So slow calls, such as those over Tor, share one thread and don't block a pool thread. Calls on other dispatchers never block them. A streamed upload writes from a thread of its own.
+
+## Nym and Nox
+
+`AnonRpcWorker.nym(...)` and `AnonRpcWorker.nox(...)` each start a worker over another network, with the same methods as a Tor worker:
+
+```kotlin
+val nym = AnonRpcWorker.nym(NymConfig.default(context))
+val nox = AnonRpcWorker.nox(NoxConfig.default(context))
+```
+
+Nox is a demo network of 10 nodes that one team runs, so that team could link your calls to your IP address. Use it to try the network, not to protect anyone.
+
+`NymConfig` and `NoxConfig` take `stateDir`, `cacheDir` and `maxClients`, and `NymConfig` also takes `cover`. By default, each network keeps its state and cache in directories of its own, beside the Tor client's. `AnonRpcWorker.Start` has `Nym` and `Nox` for replacing workers and pools. [The crate's README](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#nym-and-nox) describes the options, the defaults, and how isolation and failures differ from Tor. A failed call carries its kind as `nymKind` or `noxKind` in the error's details, and `isTorExitFailure` is false for it.
 
 ## Testing without Tor
 

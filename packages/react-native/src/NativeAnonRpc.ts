@@ -13,7 +13,11 @@ import { TurboModuleRegistry } from "react-native";
 export interface Spec extends TurboModule {
   /** A Tor worker from `TorInit` JSON. */
   createTor(workerId: number, initJson: string): string | null;
-  /** A worker without Tor, as the Swift and Kotlin `AnonRpcWorker.direct()`: for tests only. */
+  /** A Nym worker from `NymInit` JSON. */
+  createNym(workerId: number, initJson: string): string | null;
+  /** A worker over the Nox demo network from `NoxInit` JSON. */
+  createNox(workerId: number, initJson: string): string | null;
+  /** A worker without a private network, as the Swift and Kotlin `AnonRpcWorker.direct()`: for tests only. */
   createDirect(workerId: number): string | null;
   /** A replacing worker (SPEC §5.1) from `ReplacingInit` JSON. */
   createReplacing(workerId: number, initJson: string): string | null;

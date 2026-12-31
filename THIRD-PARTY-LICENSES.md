@@ -9,14 +9,21 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | Crate | Version | License |
 | --- | --- | --- |
 | aead-ciphers | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| aes-gcm-siv-aead | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | anon-rpc | 0.5.0-beta.1 | MIT |
 | anon-rpc-c-abi | 0.5.0-beta.1 | MIT |
 | anon-rpc-catalog | 0.5.0-beta.1 | MIT |
 | anon-rpc-node | 0.5.0-beta.1 | MIT |
+| anon-rpc-nox | 0.5.0-beta.1 | MIT |
+| anon-rpc-nox-native | 0.5.0-beta.1 | MIT |
+| anon-rpc-nym | 0.5.0-beta.1 | MIT |
+| anon-rpc-nym-native | 0.5.0-beta.1 | MIT |
 | anon-rpc-specifier | 0.5.0-beta.1 | MIT |
 | anon-rpc-tor | 0.5.0-beta.1 | MIT |
 | anon-rpc-tor-native | 0.5.0-beta.1 | MIT |
 | anon-rpc-wire | 0.5.0-beta.1 | MIT |
+| blake2-hash | 0.1.0-alpha.0 | MIT |
+| blake3-hash | 0.1.0-alpha.0 | MIT |
 | channel | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ct-base64 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ct-choice | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
@@ -39,6 +46,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | provisional-aes-gcm | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-chacha20-poly1305 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-ed25519 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| provisional-hkdf | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-json | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-ml-kem | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | provisional-node-api | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
@@ -47,9 +55,11 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | rsa-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | sha1-digest | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | sha2-hmac | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| tcpip-client | 0.1.0-alpha.0 | MIT |
 | tls-client | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | tls-client-floor | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | tls-stream | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
+| websocket-client | 0.1.0-alpha.0 | MIT |
 | x509-verify | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | zstd-decoder | 0.1.0-beta.1 | MIT OR Apache-2.0 |
 
@@ -57,7 +67,7 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 
 ### MIT License
 
-Used by: aead-ciphers 0.1.0-alpha.0, channel 0.1.0-alpha.0, ct-base64 0.1.0-alpha.0, ct-choice 0.1.0-alpha.0, ct-hex 0.1.0-alpha.0, ct-wipe 0.1.0-alpha.0, ecc-25519 0.1.0-alpha.0, ecc-ecdsa 0.1.0-alpha.0, ecc-field 0.1.0-alpha.0, ecc-k256 0.1.0-alpha.0, ecc-p256 0.1.0-alpha.0, ecc-p384 0.1.0-alpha.0, http-url 0.1.0-alpha.0, http1 0.1.0-alpha.0, http2 0.1.0-alpha.0, inflate-decoder 0.1.0-alpha.0, keccak-kmac 0.1.0-alpha.0, ml-dsa-verify 0.1.0-alpha.0, platform-dirs 0.1.0-alpha.0, poll-loop 0.1.0-alpha.0, provisional-aes-gcm 0.1.0-alpha.0, provisional-chacha20-poly1305 0.1.0-alpha.0, provisional-ed25519 0.1.0-alpha.0, provisional-json 0.1.0-alpha.0, provisional-ml-kem 0.1.0-alpha.0, provisional-node-api 0.1.0-alpha.0, provisional-os-entropy 0.1.0-alpha.0, provisional-x25519 0.1.0-alpha.0, rsa-verify 0.1.0-alpha.0, sha1-digest 0.1.0-alpha.0, sha2-hmac 0.1.0-alpha.0, tls-client 0.1.0-alpha.0, tls-client-floor 0.1.0-alpha.0, tls-stream 0.1.0-alpha.0, x509-verify 0.1.0-alpha.0.
+Used by: aead-ciphers 0.1.0-alpha.0, aes-gcm-siv-aead 0.1.0-alpha.0, blake2-hash 0.1.0-alpha.0, blake3-hash 0.1.0-alpha.0, channel 0.1.0-alpha.0, ct-base64 0.1.0-alpha.0, ct-choice 0.1.0-alpha.0, ct-hex 0.1.0-alpha.0, ct-wipe 0.1.0-alpha.0, ecc-25519 0.1.0-alpha.0, ecc-ecdsa 0.1.0-alpha.0, ecc-field 0.1.0-alpha.0, ecc-k256 0.1.0-alpha.0, ecc-p256 0.1.0-alpha.0, ecc-p384 0.1.0-alpha.0, http-url 0.1.0-alpha.0, http1 0.1.0-alpha.0, http2 0.1.0-alpha.0, inflate-decoder 0.1.0-alpha.0, keccak-kmac 0.1.0-alpha.0, ml-dsa-verify 0.1.0-alpha.0, platform-dirs 0.1.0-alpha.0, poll-loop 0.1.0-alpha.0, provisional-aes-gcm 0.1.0-alpha.0, provisional-chacha20-poly1305 0.1.0-alpha.0, provisional-ed25519 0.1.0-alpha.0, provisional-hkdf 0.1.0-alpha.0, provisional-json 0.1.0-alpha.0, provisional-ml-kem 0.1.0-alpha.0, provisional-node-api 0.1.0-alpha.0, provisional-os-entropy 0.1.0-alpha.0, provisional-x25519 0.1.0-alpha.0, rsa-verify 0.1.0-alpha.0, sha1-digest 0.1.0-alpha.0, sha2-hmac 0.1.0-alpha.0, tcpip-client 0.1.0-alpha.0, tls-client 0.1.0-alpha.0, tls-client-floor 0.1.0-alpha.0, tls-stream 0.1.0-alpha.0, websocket-client 0.1.0-alpha.0, x509-verify 0.1.0-alpha.0.
 
 ```text
 MIT License
@@ -85,7 +95,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: anon-rpc 0.5.0-beta.1, anon-rpc-c-abi 0.5.0-beta.1, anon-rpc-catalog 0.5.0-beta.1, anon-rpc-node 0.5.0-beta.1, anon-rpc-specifier 0.5.0-beta.1, anon-rpc-tor 0.5.0-beta.1, anon-rpc-tor-native 0.5.0-beta.1, anon-rpc-wire 0.5.0-beta.1.
+Used by: anon-rpc 0.5.0-beta.1, anon-rpc-c-abi 0.5.0-beta.1, anon-rpc-catalog 0.5.0-beta.1, anon-rpc-node 0.5.0-beta.1, anon-rpc-nox 0.5.0-beta.1, anon-rpc-nox-native 0.5.0-beta.1, anon-rpc-nym 0.5.0-beta.1, anon-rpc-nym-native 0.5.0-beta.1, anon-rpc-specifier 0.5.0-beta.1, anon-rpc-tor 0.5.0-beta.1, anon-rpc-tor-native 0.5.0-beta.1, anon-rpc-wire 0.5.0-beta.1.
 
 ```text
 MIT License

@@ -91,6 +91,8 @@ const EXPORTS: &[CAbiExport] = {
         export("anon_rpc_init_check", Check, Borrows),
         export("anon_rpc_buffer_free", Buffer, FreesBuffer),
         export("anon_rpc_functions", Functions, Borrows),
+        export("anon_rpc_worker_nym", JsonCreate, CreatesHandles),
+        export("anon_rpc_worker_nox", JsonCreate, CreatesHandles),
     ]
 };
 

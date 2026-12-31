@@ -83,6 +83,45 @@ pub struct TorInit {
     pub cache_root: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NymCover {
+    Full,
+    Reduced,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NymInit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_clients: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<NymCover>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoxInit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_clients: Option<f64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkerSettings {
@@ -133,6 +172,10 @@ pub struct WorkerStart {
     pub bundle: Option<WorkerSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nym: Option<NymInit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nox: Option<NoxInit>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

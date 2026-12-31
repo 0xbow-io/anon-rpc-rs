@@ -39,6 +39,8 @@ pub struct AnonRpcFunctions {
     pub pool_free: unsafe extern "C" fn(u64) -> AnonRpcStatus,
     pub init_check: unsafe extern "C" fn(u32, *const u8, usize, *mut AnonRpcBuffer) -> AnonRpcStatus,
     pub buffer_free: unsafe extern "C" fn(AnonRpcBuffer),
+    pub worker_nym: unsafe extern "C" fn(*const u8, usize, *mut u64, *mut AnonRpcBuffer) -> AnonRpcStatus,
+    pub worker_nox: unsafe extern "C" fn(*const u8, usize, *mut u64, *mut AnonRpcBuffer) -> AnonRpcStatus,
 }
 
 #[rustfmt::skip]
@@ -78,6 +80,8 @@ static FUNCTIONS: AnonRpcFunctions = AnonRpcFunctions {
     pool_free: super::anon_rpc_pool_free,
     init_check: super::anon_rpc_init_check,
     buffer_free: super::anon_rpc_buffer_free,
+    worker_nym: super::anon_rpc_worker_nym,
+    worker_nox: super::anon_rpc_worker_nox,
 };
 
 #[unsafe(no_mangle)]

@@ -27,6 +27,8 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
 [features]
+nox = ["anon-rpc/nox"]
+nym = ["anon-rpc/nym"]
 tor = ["anon-rpc/tor"]
 
 [dependencies]

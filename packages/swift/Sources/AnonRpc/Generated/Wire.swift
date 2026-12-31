@@ -374,6 +374,176 @@ extension TorInit {
     }
 }
 
+/// How much cover traffic a Nym client sends while it is open.
+public enum NymCover: String, CaseIterable, Sendable {
+    /// The rate the Nym network recommends, whether or not a call is running.
+    case full
+    /// A lower rate that saves battery and data, and hides less about when calls run.
+    case reduced
+}
+
+extension NymCover {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        guard let raw = json as? String, let value = NymCover(rawValue: raw) else {
+            throw Wire.invalid("NymCover")
+        }
+        self = value
+    }
+
+    @_spi(AnonRpcWire) public func json() -> Any {
+        rawValue
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "NymCover"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
+/// The configuration of `anon_rpc_worker_nym`.
+@_spi(AnonRpcWire) public struct NymInit: Sendable {
+    /// Persistent state, such as the chosen gateway; by default `anon-rpc/nym-state` under
+    /// `data_root`.
+    public var stateDir: String?
+    /// The verified network directory, which can be downloaded again; by default
+    /// `anon-rpc/nym-cache` under `cache_root`.
+    public var cacheDir: String?
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's local data
+    /// directory when absent.
+    public var dataRoot: String?
+    /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+    /// directory when absent.
+    public var cacheRoot: String?
+    /// The most clients open at once, one for each isolation key: a whole number, at least 1, or
+    /// the call fails with `unsupported`. At the limit a new key closes the client that has been
+    /// idle longest. The network's own limit when absent.
+    public var maxClients: Double?
+    /// How much cover traffic each client sends; `full` when absent.
+    public var cover: NymCover?
+
+    public init(stateDir: String? = nil, cacheDir: String? = nil, dataRoot: String? = nil, cacheRoot: String? = nil, maxClients: Double? = nil, cover: NymCover? = nil) {
+        self.stateDir = stateDir
+        self.cacheDir = cacheDir
+        self.dataRoot = dataRoot
+        self.cacheRoot = cacheRoot
+        self.maxClients = maxClients
+        self.cover = cover
+    }
+}
+
+extension NymInit {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "NymInit", fields: ["state_dir", "cache_dir", "data_root", "cache_root", "max_clients", "cover"])
+        self.stateDir = try Wire.present(object["state_dir"]).map { try Wire.string($0, "NymInit") }
+        self.cacheDir = try Wire.present(object["cache_dir"]).map { try Wire.string($0, "NymInit") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "NymInit") }
+        self.cacheRoot = try Wire.present(object["cache_root"]).map { try Wire.string($0, "NymInit") }
+        self.maxClients = try Wire.present(object["max_clients"]).map { try Wire.number($0, "NymInit") }
+        self.cover = try Wire.present(object["cover"]).map { try NymCover(json: $0) }
+    }
+
+    @_spi(AnonRpcWire) public func json() throws -> Any {
+        var object: [String: Any] = [:]
+        if let stateDir {
+            object["state_dir"] = stateDir
+        }
+        if let cacheDir {
+            object["cache_dir"] = cacheDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
+        }
+        if let cacheRoot {
+            object["cache_root"] = cacheRoot
+        }
+        if let maxClients {
+            object["max_clients"] = try Wire.finite(maxClients)
+        }
+        if let cover {
+            object["cover"] = cover.json()
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "NymInit"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
+/// The configuration of `anon_rpc_worker_nox`. Nox is a demo network: a testnet of few nodes that
+/// one team runs.
+@_spi(AnonRpcWire) public struct NoxInit: Sendable {
+    /// Persistent state; by default `anon-rpc/nox-state` under `data_root`.
+    public var stateDir: String?
+    /// The network directory, which can be downloaded again; by default `anon-rpc/nox-cache` under
+    /// `cache_root`.
+    public var cacheDir: String?
+    /// The app's data directory, which anon-rpc keeps its files under; the platform's local data
+    /// directory when absent.
+    public var dataRoot: String?
+    /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+    /// directory when absent.
+    public var cacheRoot: String?
+    /// The most clients open at once, one for each isolation key: a whole number, at least 1, or
+    /// the call fails with `unsupported`. At the limit a new key closes the client that has been
+    /// idle longest. The network's own limit when absent.
+    public var maxClients: Double?
+
+    public init(stateDir: String? = nil, cacheDir: String? = nil, dataRoot: String? = nil, cacheRoot: String? = nil, maxClients: Double? = nil) {
+        self.stateDir = stateDir
+        self.cacheDir = cacheDir
+        self.dataRoot = dataRoot
+        self.cacheRoot = cacheRoot
+        self.maxClients = maxClients
+    }
+}
+
+extension NoxInit {
+    @_spi(AnonRpcWire) public init(json: Any) throws {
+        let object = try Wire.object(json, "NoxInit", fields: ["state_dir", "cache_dir", "data_root", "cache_root", "max_clients"])
+        self.stateDir = try Wire.present(object["state_dir"]).map { try Wire.string($0, "NoxInit") }
+        self.cacheDir = try Wire.present(object["cache_dir"]).map { try Wire.string($0, "NoxInit") }
+        self.dataRoot = try Wire.present(object["data_root"]).map { try Wire.string($0, "NoxInit") }
+        self.cacheRoot = try Wire.present(object["cache_root"]).map { try Wire.string($0, "NoxInit") }
+        self.maxClients = try Wire.present(object["max_clients"]).map { try Wire.number($0, "NoxInit") }
+    }
+
+    @_spi(AnonRpcWire) public func json() throws -> Any {
+        var object: [String: Any] = [:]
+        if let stateDir {
+            object["state_dir"] = stateDir
+        }
+        if let cacheDir {
+            object["cache_dir"] = cacheDir
+        }
+        if let dataRoot {
+            object["data_root"] = dataRoot
+        }
+        if let cacheRoot {
+            object["cache_root"] = cacheRoot
+        }
+        if let maxClients {
+            object["max_clients"] = try Wire.finite(maxClients)
+        }
+        return object
+    }
+
+    @_spi(AnonRpcWire) public init(wire data: Data) throws {
+        try self.init(json: Wire.parse(data, "NoxInit"))
+    }
+
+    @_spi(AnonRpcWire) public func wire() throws -> Data {
+        try Wire.render(json())
+    }
+}
+
 /// The settings of a worker started from bundle bytes, which only a browser lane runs.
 @_spi(AnonRpcWire) public struct WorkerSettings: Sendable {
     /// Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`.
@@ -525,25 +695,33 @@ extension SpecifierInit {
     /// When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every
     /// call goes straight from this device.
     public var direct: Bool?
+    /// Start each worker over a native Nym client, as `anon_rpc_worker_nym`.
+    public var nym: NymInit?
+    /// Start each worker over a native client of the Nox demo network, as `anon_rpc_worker_nox`.
+    public var nox: NoxInit?
 
-    public init(tor: TorInit? = nil, specifier: SpecifierInit? = nil, bundle: WorkerSettings? = nil, direct: Bool? = nil) {
+    public init(tor: TorInit? = nil, specifier: SpecifierInit? = nil, bundle: WorkerSettings? = nil, direct: Bool? = nil, nym: NymInit? = nil, nox: NoxInit? = nil) {
         self.tor = tor
         self.specifier = specifier
         self.bundle = bundle
         self.direct = direct
+        self.nym = nym
+        self.nox = nox
     }
 }
 
 extension WorkerStart {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "WorkerStart", fields: ["tor", "specifier", "bundle", "direct"])
+        let object = try Wire.object(json, "WorkerStart", fields: ["tor", "specifier", "bundle", "direct", "nym", "nox"])
         self.tor = try Wire.present(object["tor"]).map { try TorInit(json: $0) }
         self.specifier = try Wire.present(object["specifier"]).map { try SpecifierInit(json: $0) }
         self.bundle = try Wire.present(object["bundle"]).map { try WorkerSettings(json: $0) }
         self.direct = try Wire.present(object["direct"]).map { try Wire.bool($0, "WorkerStart") }
+        self.nym = try Wire.present(object["nym"]).map { try NymInit(json: $0) }
+        self.nox = try Wire.present(object["nox"]).map { try NoxInit(json: $0) }
     }
 
-    @_spi(AnonRpcWire) public func json() -> Any {
+    @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
         if let tor {
             object["tor"] = tor.json()
@@ -556,6 +734,12 @@ extension WorkerStart {
         }
         if let direct {
             object["direct"] = direct
+        }
+        if let nym {
+            object["nym"] = try nym.json()
+        }
+        if let nox {
+            object["nox"] = try nox.json()
         }
         return object
     }
@@ -602,7 +786,7 @@ extension ReplacingInit {
 
     @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
-        object["start"] = start.json()
+        object["start"] = try start.json()
         if let callTimeoutMs {
             object["call_timeout_ms"] = try Wire.finite(callTimeoutMs)
         }
@@ -670,7 +854,7 @@ extension PoolInit {
 
     @_spi(AnonRpcWire) public func json() throws -> Any {
         var object: [String: Any] = [:]
-        object["start"] = start.json()
+        object["start"] = try start.json()
         object["max_workers"] = try Wire.finite(maxWorkers)
         if let spare {
             object["spare"] = try Wire.finite(spare)
@@ -1133,7 +1317,8 @@ extension RpcCall {
     public var message: String
     /// The code an embedded worker failed with, intact, when it gave one.
     public var workerCode: String?
-    /// The failure's other properties (§8), a plain object, such as `torKind`, when it has any.
+    /// The failure's other properties (§8), a plain object, such as `torKind`, `nymKind` or
+    /// `noxKind`, when it has any.
     public var details: AnonRpcValue?
 
     public init(code: String, message: String, workerCode: String? = nil, details: AnonRpcValue? = nil) {
@@ -1314,6 +1499,9 @@ extension Wire {
         case "LogArg": return try LogArg(json: json).json()
         case "LogEntry": return try LogEntry(json: json).json()
         case "TorInit": return try TorInit(json: json).json()
+        case "NymCover": return try NymCover(json: json).json()
+        case "NymInit": return try NymInit(json: json).json()
+        case "NoxInit": return try NoxInit(json: json).json()
         case "WorkerSettings": return try WorkerSettings(json: json).json()
         case "SpecifierInit": return try SpecifierInit(json: json).json()
         case "WorkerStart": return try WorkerStart(json: json).json()

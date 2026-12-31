@@ -2,7 +2,7 @@ use std::{sync::Arc, task};
 
 use channel::{mpsc, oneshot};
 use http_url::{Host, ParseError, Url};
-use poll_loop::Net;
+use poll_loop::{Net, NetError};
 use tls_stream::{Negotiated, TlsConfig, TlsError};
 
 use crate::{
@@ -25,6 +25,7 @@ pub(crate) const ISOLATION_KEY_BYTES_MAX: usize = 256;
 pub(crate) const SPANS_MAX: u32 = 256;
 pub(crate) const RESENDS_MAX: u32 = 1;
 pub(crate) const JOINS_MAX: u32 = 2;
+pub(crate) const HANDSHAKES_MAX: u32 = 2;
 
 #[derive(Clone)]
 pub(crate) struct Route {
@@ -496,12 +497,12 @@ async fn lead(
     let leading = match leading.offer(&context.shelf, &origin) {
         Offer::Both(leading) => leading,
         Offer::Alone(lone) => {
-            let mut conn = secure(context, origin, opened).await?;
+            let mut conn = secure(context, route, origin, url, opened).await?;
             conn.lone = Some(lone);
             return Ok(Way::H1(conn));
         }
     };
-    let (joined, way) = match negotiate(context, origin.clone(), opened).await {
+    let (joined, way) = match negotiate(context, route, origin.clone(), url, opened).await {
         Ok(Chosen::Http2(tls)) => {
             let (mux, task) = start_mux(context, route.network.name(), &origin, tls);
             (Joined::Http2(mux), Ok(Way::H2(Drive::Own(task))))
@@ -644,25 +645,19 @@ async fn connect(
             origin,
         ));
     }
-    secure(context, origin, opened).await
+    secure(context, route, origin, url, opened).await
 }
 
-async fn secure(context: &Context, origin: Origin, opened: Opened) -> Result<Box<Conn>, Error> {
-    let Opened {
-        network,
-        stream,
-        host,
-        started_ms,
-    } = opened;
-    let memo = Box::new(context.shelf.memo(origin.clone()));
-    let (stream, answered) = stall::watched(stream);
-    let handshake = tls_stream::connect_known(&context.tls, &host, stream, &context.net, memo);
-    let handshake = stall::heavy(handshake, &context.net);
-    let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
-    let tls = handshaken
-        .ok_or_else(|| stall::stalled(network))?
-        .map_err(|error| tls_error(network, &error))?;
-    context.span(Phase::Tls, started_ms);
+async fn secure(
+    context: &Context,
+    route: &Route,
+    origin: Origin,
+    url: &Url,
+    opened: Opened,
+) -> Result<Box<Conn>, Error> {
+    let (negotiated, started_ms) =
+        handshake(context, route, &origin, url, opened, Hello::Http1).await?;
+    let (Negotiated::Http1(tls) | Negotiated::Http2(tls)) = negotiated;
     Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
 }
 
@@ -673,28 +668,79 @@ enum Chosen {
     Http1(Box<Conn>),
 }
 
-async fn negotiate(context: &Context, origin: Origin, opened: Opened) -> Result<Chosen, Error> {
-    let Opened {
-        network,
-        stream,
-        host,
-        started_ms,
-    } = opened;
-    let memo = Box::new(context.shelf.memo(origin.clone()));
-    let (stream, answered) = stall::watched(stream);
-    let handshake = tls_stream::connect_negotiated(&context.tls, &host, stream, &context.net, memo);
-    let handshake = stall::heavy(handshake, &context.net);
-    let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
-    let negotiated = handshaken
-        .ok_or_else(|| stall::stalled(network))?
-        .map_err(|error| tls_error(network, &error))?;
-    context.span(Phase::Tls, started_ms);
+async fn negotiate(
+    context: &Context,
+    route: &Route,
+    origin: Origin,
+    url: &Url,
+    opened: Opened,
+) -> Result<Chosen, Error> {
+    let (negotiated, started_ms) =
+        handshake(context, route, &origin, url, opened, Hello::Http1AndH2).await?;
     Ok(match negotiated {
         Negotiated::Http2(tls) => Chosen::Http2(Box::new(tls)),
         Negotiated::Http1(tls) => {
             Chosen::Http1(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
         }
     })
+}
+
+#[derive(Clone, Copy)]
+enum Hello {
+    Http1,
+    Http1AndH2,
+}
+
+async fn handshake(
+    context: &Context,
+    route: &Route,
+    origin: &Origin,
+    url: &Url,
+    mut opened: Opened,
+    hello: Hello,
+) -> Result<(Negotiated<Box<dyn poll_loop::ByteStream>>, u64), Error> {
+    let mut handshakes = 1;
+    // Bound: each turn makes one handshake, and at most HANDSHAKES_MAX run.
+    loop {
+        let (network, started_ms) = (opened.network, opened.started_ms);
+        let error = match shake(context, origin, opened, hello).await? {
+            Ok(negotiated) => {
+                context.span(Phase::Tls, started_ms);
+                return Ok((negotiated, started_ms));
+            }
+            Err(error) => error,
+        };
+        let redial = matches!(error, TlsError::Net(NetError::Reset))
+            && network.redials_lost_handshakes()
+            && !sim_canary!("nym-handshake-lost-once-fails-the-call");
+        if !redial || handshakes == HANDSHAKES_MAX {
+            return Err(tls_error(network, &error));
+        }
+        handshakes += 1;
+        opened = open_stream(context, route, origin, url).await?;
+    }
+}
+
+async fn shake(
+    context: &Context,
+    origin: &Origin,
+    opened: Opened,
+    hello: Hello,
+) -> Result<Result<Negotiated<Box<dyn poll_loop::ByteStream>>, TlsError>, Error> {
+    let (tls, net, host) = (&context.tls, &context.net, &opened.host);
+    let memo = Box::new(context.shelf.memo(origin.clone()));
+    let (stream, answered) = stall::watched(opened.stream);
+    let handshake = async {
+        match hello {
+            Hello::Http1 => tls_stream::connect_known(tls, host, stream, net, memo)
+                .await
+                .map(Negotiated::Http1),
+            Hello::Http1AndH2 => tls_stream::connect_negotiated(tls, host, stream, net, memo).await,
+        }
+    };
+    stall::unless_stalled(stall::heavy(handshake, net), answered, net)
+        .await
+        .ok_or_else(|| stall::stalled(opened.network))
 }
 
 fn redirected(

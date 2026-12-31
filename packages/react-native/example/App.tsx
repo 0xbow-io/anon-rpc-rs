@@ -128,8 +128,29 @@ const cases: [string, () => Promise<string>][] = [
   ],
 ];
 
-/** The cases that need the live Tor network, which run when `check.mjs` is live. */
+/** The cases that need the live Tor, Nym and Nox networks, which run when `check.mjs` is live. */
 const liveCases: [string, () => Promise<string>][] = [
+  ...(["nym", "nox"] as const).map((network): [string, () => Promise<string>] => [
+    `native ${network} reads mainnet's chain ID`,
+    async () => {
+      const worker = AnonRpcWorker[network]();
+      try {
+        const started = Date.now();
+        await worker.ready;
+        const ready = Date.now();
+        const response = await worker.fetch("https://ethereum-rpc.publicnode.com", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+        });
+        const { result } = (await response.json()) as { result: unknown };
+        if (result !== "0x1") throw new Error(`eth_chainId: ${String(result)}`);
+        return `ready in ${ready - started} ms, answered in ${Date.now() - ready} ms`;
+      } finally {
+        worker.close();
+      }
+    },
+  ]),
   [
     "native Tor answers IsTor",
     async () => {

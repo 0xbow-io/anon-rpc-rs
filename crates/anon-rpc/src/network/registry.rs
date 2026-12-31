@@ -86,6 +86,7 @@ impl<K: Ord + Clone, A: Ord> Registry<K, A> {
         }
     }
 
+    #[cfg(feature = "tor")]
     pub(crate) fn is_obsolete(&self) -> bool {
         self.table
             .lock()
@@ -93,6 +94,7 @@ impl<K: Ord + Clone, A: Ord> Registry<K, A> {
             .obsolete
     }
 
+    #[cfg(feature = "tor")]
     pub(crate) fn obsolete(&self) {
         self.table
             .lock()

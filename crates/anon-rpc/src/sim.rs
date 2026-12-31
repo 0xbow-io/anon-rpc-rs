@@ -12,6 +12,10 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "nym-handshake-lost-once-fails-the-call",
+        sentence: "A call over Nym fails when the server resets its first TLS handshake.",
+    },
+    Canary {
         name: "tls-stall-answer-unheard",
         sentence: "A Tor stream that reads CONNECTED during the handshake never starts the handshake bound.",
     },

@@ -11,6 +11,10 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, Net};
 use tls_stream::TlsConfig;
 
+#[cfg(feature = "nox")]
+use crate::NoxConfig;
+#[cfg(feature = "nym")]
+use crate::NymConfig;
 #[cfg(feature = "tor")]
 use crate::TorConfig;
 use crate::{
@@ -153,6 +157,64 @@ impl AnonRpcWorker {
             Ok(roots) => AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots),
             Err(error) => AnonRpcWorker::failed(error),
         }
+    }
+
+    #[cfg(feature = "nym")]
+    pub fn nym(config: NymConfig) -> AnonRpcWorker {
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::nym_with_roots(config, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
+    #[cfg(feature = "nym")]
+    pub fn nym_with_roots(config: NymConfig, roots: &TlsRoots) -> AnonRpcWorker {
+        let tls = Arc::clone(&roots.0);
+        AnonRpcWorker::on_runtime("anon-rpc-nym-worker", (true, false), roots, move |net| {
+            Box::pin(async move { crate::network::nym_client(&net, &tls, config) })
+        })
+    }
+
+    #[cfg(feature = "nym")]
+    #[doc(hidden)]
+    pub fn nym_on(config: NymConfig, net: &Arc<dyn Net>) -> AnonRpcWorker {
+        let roots = match TlsRoots::mozilla() {
+            Ok(roots) => roots,
+            Err(error) => return AnonRpcWorker::failed(error),
+        };
+        let (joined, tls) = (net.clone(), Arc::clone(&roots.0));
+        let client: ClientStart =
+            Box::pin(async move { crate::network::nym_client(&joined, &tls, config) });
+        AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots)
+    }
+
+    #[cfg(feature = "nox")]
+    pub fn nox(config: NoxConfig) -> AnonRpcWorker {
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::nox_with_roots(config, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
+    #[cfg(feature = "nox")]
+    pub fn nox_with_roots(config: NoxConfig, roots: &TlsRoots) -> AnonRpcWorker {
+        let tls = Arc::clone(&roots.0);
+        AnonRpcWorker::on_runtime("anon-rpc-nox-worker", (true, false), roots, move |net| {
+            Box::pin(async move { crate::network::nox_client(&net, &tls, config) })
+        })
+    }
+
+    #[cfg(feature = "nox")]
+    #[doc(hidden)]
+    pub fn nox_on(config: NoxConfig, net: &Arc<dyn Net>) -> AnonRpcWorker {
+        let roots = match TlsRoots::mozilla() {
+            Ok(roots) => roots,
+            Err(error) => return AnonRpcWorker::failed(error),
+        };
+        let (joined, tls) = (net.clone(), Arc::clone(&roots.0));
+        let client: ClientStart =
+            Box::pin(async move { crate::network::nox_client(&joined, &tls, config) });
+        AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots)
     }
 
     #[doc(hidden)]

@@ -485,7 +485,7 @@
         }
       },
       "error": "unsupported",
-      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+      "message": "this build runs no worker bundles: start with tor, nym, nox or direct, or run the bundle in a browser lane"
     },
     {
       "name": "a specifier start: an expected worker hash that is too short",
@@ -496,7 +496,7 @@
         }
       },
       "error": "unsupported",
-      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+      "message": "this build runs no worker bundles: start with tor, nym, nox or direct, or run the bundle in a browser lane"
     },
     {
       "name": "a specifier start: an expected worker hash without 0x",
@@ -507,7 +507,7 @@
         }
       },
       "error": "unsupported",
-      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+      "message": "this build runs no worker bundles: start with tor, nym, nox or direct, or run the bundle in a browser lane"
     },
     {
       "name": "a specifier start: a chain id and a worker hash",
@@ -519,7 +519,7 @@
         }
       },
       "error": "unsupported",
-      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+      "message": "this build runs no worker bundles: start with tor, nym, nox or direct, or run the bundle in a browser lane"
     },
     {
       "name": "a bundle start: a storage directory left out goes under the data root",
@@ -529,7 +529,7 @@
         }
       },
       "error": "unsupported",
-      "message": "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane"
+      "message": "this build runs no worker bundles: start with tor, nym, nox or direct, or run the bundle in a browser lane"
     },
     {
       "name": "a direct start beside a Tor start",
@@ -538,7 +538,7 @@
         "direct": true
       },
       "error": "unsupported",
-      "message": "start names exactly one of tor, specifier, bundle and direct"
+      "message": "start names exactly one of tor, nym, nox, specifier, bundle and direct"
     },
     {
       "name": "a direct start of false names no start",
@@ -546,7 +546,7 @@
         "direct": false
       },
       "error": "unsupported",
-      "message": "start names exactly one of tor, specifier, bundle and direct"
+      "message": "start names exactly one of tor, nym, nox, specifier, bundle and direct"
     }
   ]
 }

@@ -100,6 +100,14 @@ public final class AnonRpcBridge: NSObject, @unchecked Sendable {
         create(id, logged: true) { try .tor(wire: TorInit(wire: Data(initJson.utf8))) }
     }
 
+    @objc public func createNym(_ id: Int, initJson: String) -> String? {
+        create(id, logged: true) { try .nym(wire: NymInit(wire: Data(initJson.utf8))) }
+    }
+
+    @objc public func createNox(_ id: Int, initJson: String) -> String? {
+        create(id, logged: true) { try .nox(wire: NoxInit(wire: Data(initJson.utf8))) }
+    }
+
     @objc public func createDirect(_ id: Int) -> String? {
         create(id, logged: true) { try .direct() }
     }

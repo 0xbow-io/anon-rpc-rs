@@ -49,4 +49,6 @@ internal object Native {
     external fun poolGroup(pool: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun poolClose(pool: Long): Int
     external fun poolFree(pool: Long): Int
+    external fun workerNym(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
+    external fun workerNox(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
 }

@@ -26,7 +26,7 @@ final _groupPools = Expando<WorkerPool>();
 /// body is.
 final _bodyWorkers = Expando<AnonRpcWorker>();
 
-/// An anon-rpc worker: a `fetch` served by a native Tor client.
+/// An anon-rpc worker: a `fetch` served by a native Tor, Nym or Nox client.
 ///
 /// The constructors return at once. A malformed init, such as a negative
 /// deadline, throws [ErrorCode.unsupported] from the constructor, as in the
@@ -45,19 +45,46 @@ class AnonRpcWorker {
   AnonRpcWorker.tor({String? stateDirectory, String? cacheDirectory}) {
     final start = AnonRpcWorkerStart.tor(stateDirectory: stateDirectory, cacheDirectory: cacheDirectory);
     _check(ANON_RPC_INIT_TOR, start._document().tor!.toJson());
-    _start(() async {
-      final init = (await start._rooted()).tor!;
-      final out = calloc<Uint64>();
-      try {
-        withBytes(renderWire(init.toJson()), (pointer, length) {
-          checked((error) => abi.anon_rpc_worker_tor(pointer, length, out, error));
-        });
-        return out.value;
-      } finally {
-        calloc.free(out);
-      }
-    });
+    _startNetwork(() async => (await start._rooted()).tor!.toJson(), abi.anon_rpc_worker_tor);
   }
+
+  /// Start a worker over a native Nym client, which begins connecting in the
+  /// background. Its state lives in [stateDirectory] and its verified
+  /// directory in [cacheDirectory], by default `anon-rpc/nym-state` and
+  /// `anon-rpc/nym-cache` beside the Tor client's. At most [maxClients]
+  /// clients are open at once, one for each isolation key: at the limit a new
+  /// key closes the client that has been idle longest, and waits when none is
+  /// idle. [cover] is how much cover traffic each open client sends,
+  /// [NymCover.full] by default.
+  AnonRpcWorker.nym({String? stateDirectory, String? cacheDirectory, int? maxClients, NymCover? cover}) {
+    final start = AnonRpcWorkerStart.nym(
+      stateDirectory: stateDirectory,
+      cacheDirectory: cacheDirectory,
+      maxClients: maxClients,
+      cover: cover,
+    );
+    _check(ANON_RPC_INIT_NYM, start._document().nym!.toJson());
+    _startNetwork(() async => (await start._rooted()).nym!.toJson(), abi.anon_rpc_worker_nym);
+  }
+
+  /// Start a worker over a native client of the Nox demo network, a testnet of
+  /// a few nodes that one team runs. Don't rely on it for privacy. Its
+  /// parameters are those of [AnonRpcWorker.nym], with `nox-state` and
+  /// `nox-cache` as the directories.
+  AnonRpcWorker.nox({String? stateDirectory, String? cacheDirectory, int? maxClients}) {
+    final start = AnonRpcWorkerStart.nox(
+      stateDirectory: stateDirectory,
+      cacheDirectory: cacheDirectory,
+      maxClients: maxClients,
+    );
+    _check(ANON_RPC_INIT_NOX, start._document().nox!.toJson());
+    _startNetwork(() async => (await start._rooted()).nox!.toJson(), abi.anon_rpc_worker_nox);
+  }
+
+  void _startNetwork(
+    Future<Object?> Function() init,
+    int Function(Pointer<Uint8>, int, Pointer<Uint64>, Pointer<AnonRpcBuffer>) create,
+  ) => _start(() async => _create(await init(), create));
 
   /// Start a worker that sends every request straight from this device,
   /// without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests`
@@ -321,6 +348,43 @@ class AnonRpcWorkerStart {
     stateDirectory == null,
     cacheDirectory == null,
   );
+
+  /// As [AnonRpcWorker.nym].
+  factory AnonRpcWorkerStart.nym({
+    String? stateDirectory,
+    String? cacheDirectory,
+    int? maxClients,
+    NymCover? cover,
+  }) => AnonRpcWorkerStart._(
+    ({dataRoot, cacheRoot}) => WorkerStart(
+      nym: NymInit(
+        stateDir: stateDirectory,
+        cacheDir: cacheDirectory,
+        dataRoot: dataRoot,
+        cacheRoot: cacheRoot,
+        maxClients: maxClients?.toDouble(),
+        cover: cover,
+      ),
+    ),
+    stateDirectory == null,
+    cacheDirectory == null,
+  );
+
+  /// As [AnonRpcWorker.nox], over a demo network.
+  factory AnonRpcWorkerStart.nox({String? stateDirectory, String? cacheDirectory, int? maxClients}) =>
+      AnonRpcWorkerStart._(
+        ({dataRoot, cacheRoot}) => WorkerStart(
+          nox: NoxInit(
+            stateDir: stateDirectory,
+            cacheDir: cacheDirectory,
+            dataRoot: dataRoot,
+            cacheRoot: cacheRoot,
+            maxClients: maxClients?.toDouble(),
+          ),
+        ),
+        stateDirectory == null,
+        cacheDirectory == null,
+      );
 
   /// As [AnonRpcWorker.direct]: for tests only.
   factory AnonRpcWorkerStart.direct() =>

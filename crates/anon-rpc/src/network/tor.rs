@@ -1,6 +1,5 @@
 use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
+    path::PathBuf,
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -10,8 +9,7 @@ use anon_rpc_tor_native::{Config, Dirs, Event, Failure};
 use poll_loop::{BoxFuture, ByteStream, Net};
 
 use super::{
-    Events, Name, Network, NetworkError, Notes, SharedClient, Source, registry::Registry,
-    retire_current,
+    Events, Name, Network, NetworkError, Notes, SharedClient, Source, dirs, retire_current,
 };
 use crate::{Error, ErrorCode, LogEntry, body::Stream};
 
@@ -146,63 +144,7 @@ pub fn failure_error(failure: &Failure) -> Error {
     super::classify(tor_error(failure))
 }
 
-static CLIENTS: Registry<TorConfig, Identity> = Registry::new(Name::Tor);
-
-type Identity = [(u64, u64); 2];
-
-#[cfg(unix)]
-fn identity(config: &TorConfig) -> Option<Identity> {
-    use std::os::unix::fs::MetadataExt;
-    let of = |dir: &Path| {
-        std::fs::metadata(dir)
-            .ok()
-            .filter(std::fs::Metadata::is_dir)
-            .map(|found| (found.dev(), found.ino()))
-    };
-    Some([of(&config.state_dir)?, of(&config.cache_dir)?])
-}
-
-#[cfg(not(unix))]
-fn identity(_config: &TorConfig) -> Option<Identity> {
-    None
-}
-
-impl TorConfig {
-    fn key(&self) -> TorConfig {
-        TorConfig {
-            state_dir: canonical(&self.state_dir),
-            cache_dir: canonical(&self.cache_dir),
-        }
-    }
-}
-
-fn canonical(dir: &Path) -> PathBuf {
-    let absolute = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let mut missing = Vec::new();
-    // Bound: each turn moves one component up the path, which has finitely many.
-    for found in absolute.ancestors() {
-        if let Ok(resolved) = found.canonicalize() {
-            return lexical(resolved, missing.iter().rev());
-        }
-        if let Some(name) = found.file_name() {
-            missing.push(name.to_owned());
-        } else if found.parent().is_some() {
-            missing.push(OsString::from(".."));
-        }
-    }
-    absolute
-}
-
-fn lexical<'a>(mut path: PathBuf, rest: impl Iterator<Item = &'a OsString>) -> PathBuf {
-    for name in rest {
-        if name == ".." {
-            path.pop();
-        } else {
-            path.push(name);
-        }
-    }
-    path
-}
+static CLIENTS: dirs::Clients = dirs::Clients::new(Name::Tor);
 
 struct NativeSource {
     net: Arc<dyn Net>,
@@ -249,19 +191,16 @@ pub(crate) fn client(
     net: &Arc<dyn Net>,
     config: TorConfig,
 ) -> Result<(SharedClient, Vec<String>), Error> {
-    crate::paths::check([config.state_dir.as_path(), config.cache_dir.as_path()])?;
-    let named = identity(&config);
-    if let Some(found) = named.as_ref()
-        && let Some(shared) = CLIENTS.aliased(found, identity)?
-    {
-        return Ok((shared, Vec::new()));
-    }
-    let shared = CLIENTS.client(config.key(), named, || {
+    let dirs = dirs::Dirs {
+        state_dir: config.state_dir,
+        cache_dir: config.cache_dir,
+    };
+    let shared = dirs::shared(&CLIENTS, dirs, (), |dirs| {
         let source = NativeSource {
             net: net.clone(),
             dirs: Dirs {
-                state_dir: config.state_dir,
-                cache_dir: config.cache_dir,
+                state_dir: dirs.state_dir,
+                cache_dir: dirs.cache_dir,
             },
             base: None,
         };
@@ -272,12 +211,7 @@ pub(crate) fn client(
 
 #[cfg(feature = "test-route")]
 pub fn same_tor_client(first: TorConfig, second: TorConfig) -> Result<bool, Error> {
-    let config = poll_loop::RuntimeConfig {
-        name: "anon-rpc-client-vectors".to_owned(),
-    };
-    let runtime = poll_loop::Runtime::start(config)
-        .map_err(|_| Error::new(ErrorCode::InternalError, "cannot start a network thread"))?;
-    let net: Arc<dyn Net> = Arc::new(runtime);
+    let net = super::vector_net()?;
     let (first, _) = client(&net, first)?;
     let (second, _) = client(&net, second)?;
     Ok(Arc::ptr_eq(&first.mailbox, &second.mailbox))

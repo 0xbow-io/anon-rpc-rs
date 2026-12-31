@@ -325,6 +325,154 @@ fun TorInit.Companion.fromWire(bytes: ByteArray): TorInit = fromJson(Wire.parse(
 @AnonRpcWireApi
 fun TorInit.toWire(): ByteArray = Wire.render(toJson())
 
+/** How much cover traffic a Nym client sends while it is open. */
+enum class NymCover(internal val wire: String) {
+    /** The rate the Nym network recommends, whether or not a call is running. */
+    FULL("full"),
+
+    /** A lower rate that saves battery and data, and hides less about when calls run. */
+    REDUCED("reduced");
+
+    companion object
+}
+
+@AnonRpcWireApi
+fun NymCover.Companion.fromJson(json: Any?): NymCover =
+    NymCover.entries.firstOrNull { it.wire == json } ?: throw Wire.invalid("NymCover")
+
+@AnonRpcWireApi
+fun NymCover.toJson(): Any = wire
+
+@AnonRpcWireApi
+fun NymCover.Companion.fromWire(bytes: ByteArray): NymCover = fromJson(Wire.parse(bytes, "NymCover"))
+
+@AnonRpcWireApi
+fun NymCover.toWire(): ByteArray = Wire.render(toJson())
+
+/** The configuration of `anon_rpc_worker_nym`. */
+@AnonRpcWireApi
+data class NymInit(
+    /**
+     * Persistent state, such as the chosen gateway; by default `anon-rpc/nym-state` under
+     * `data_root`.
+     */
+    val stateDir: String? = null,
+    /**
+     * The verified network directory, which can be downloaded again; by default
+     * `anon-rpc/nym-cache` under `cache_root`.
+     */
+    val cacheDir: String? = null,
+    /**
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
+     */
+    val dataRoot: String? = null,
+    /**
+     * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+     * directory when absent.
+     */
+    val cacheRoot: String? = null,
+    /**
+     * The most clients open at once, one for each isolation key: a whole number, at least 1, or the
+     * call fails with `unsupported`. At the limit a new key closes the client that has been idle
+     * longest. The network's own limit when absent.
+     */
+    val maxClients: Double? = null,
+    /** How much cover traffic each client sends; `full` when absent. */
+    val cover: NymCover? = null,
+) {
+    companion object
+}
+
+@AnonRpcWireApi
+fun NymInit.Companion.fromJson(json: Any?): NymInit {
+    val o = Wire.obj(json, "NymInit", setOf("state_dir", "cache_dir", "data_root", "cache_root", "max_clients", "cover"))
+    return NymInit(
+        stateDir = Wire.present(o, "state_dir")?.let { Wire.string(it, "NymInit") },
+        cacheDir = Wire.present(o, "cache_dir")?.let { Wire.string(it, "NymInit") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "NymInit") },
+        cacheRoot = Wire.present(o, "cache_root")?.let { Wire.string(it, "NymInit") },
+        maxClients = Wire.present(o, "max_clients")?.let { Wire.number(it, "NymInit") },
+        cover = Wire.present(o, "cover")?.let { NymCover.fromJson(it) },
+    )
+}
+
+@AnonRpcWireApi
+fun NymInit.toJson(): JSONObject = JSONObject().also { o ->
+    stateDir?.let { o.put("state_dir", it) }
+    cacheDir?.let { o.put("cache_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
+    cacheRoot?.let { o.put("cache_root", it) }
+    maxClients?.let { o.put("max_clients", Wire.finite(it)) }
+    cover?.let { o.put("cover", it.toJson()) }
+}
+
+@AnonRpcWireApi
+fun NymInit.Companion.fromWire(bytes: ByteArray): NymInit = fromJson(Wire.parse(bytes, "NymInit"))
+
+@AnonRpcWireApi
+fun NymInit.toWire(): ByteArray = Wire.render(toJson())
+
+/**
+ * The configuration of `anon_rpc_worker_nox`. Nox is a demo network: a testnet of few nodes that
+ * one team runs.
+ */
+@AnonRpcWireApi
+data class NoxInit(
+    /** Persistent state; by default `anon-rpc/nox-state` under `data_root`. */
+    val stateDir: String? = null,
+    /**
+     * The network directory, which can be downloaded again; by default `anon-rpc/nox-cache` under
+     * `cache_root`.
+     */
+    val cacheDir: String? = null,
+    /**
+     * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+     * directory when absent.
+     */
+    val dataRoot: String? = null,
+    /**
+     * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache
+     * directory when absent.
+     */
+    val cacheRoot: String? = null,
+    /**
+     * The most clients open at once, one for each isolation key: a whole number, at least 1, or the
+     * call fails with `unsupported`. At the limit a new key closes the client that has been idle
+     * longest. The network's own limit when absent.
+     */
+    val maxClients: Double? = null,
+) {
+    companion object
+}
+
+@AnonRpcWireApi
+fun NoxInit.Companion.fromJson(json: Any?): NoxInit {
+    val o = Wire.obj(json, "NoxInit", setOf("state_dir", "cache_dir", "data_root", "cache_root", "max_clients"))
+    return NoxInit(
+        stateDir = Wire.present(o, "state_dir")?.let { Wire.string(it, "NoxInit") },
+        cacheDir = Wire.present(o, "cache_dir")?.let { Wire.string(it, "NoxInit") },
+        dataRoot = Wire.present(o, "data_root")?.let { Wire.string(it, "NoxInit") },
+        cacheRoot = Wire.present(o, "cache_root")?.let { Wire.string(it, "NoxInit") },
+        maxClients = Wire.present(o, "max_clients")?.let { Wire.number(it, "NoxInit") },
+    )
+}
+
+@AnonRpcWireApi
+fun NoxInit.toJson(): JSONObject = JSONObject().also { o ->
+    stateDir?.let { o.put("state_dir", it) }
+    cacheDir?.let { o.put("cache_dir", it) }
+    dataRoot?.let { o.put("data_root", it) }
+    cacheRoot?.let { o.put("cache_root", it) }
+    maxClients?.let { o.put("max_clients", Wire.finite(it)) }
+}
+
+@AnonRpcWireApi
+fun NoxInit.Companion.fromWire(bytes: ByteArray): NoxInit = fromJson(Wire.parse(bytes, "NoxInit"))
+
+@AnonRpcWireApi
+fun NoxInit.toWire(): ByteArray = Wire.render(toJson())
+
 /** The settings of a worker started from bundle bytes, which only a browser lane runs. */
 @AnonRpcWireApi
 data class WorkerSettings(
@@ -465,18 +613,24 @@ data class WorkerStart(
      * call goes straight from this device.
      */
     val direct: Boolean? = null,
+    /** Start each worker over a native Nym client, as `anon_rpc_worker_nym`. */
+    val nym: NymInit? = null,
+    /** Start each worker over a native client of the Nox demo network, as `anon_rpc_worker_nox`. */
+    val nox: NoxInit? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun WorkerStart.Companion.fromJson(json: Any?): WorkerStart {
-    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle", "direct"))
+    val o = Wire.obj(json, "WorkerStart", setOf("tor", "specifier", "bundle", "direct", "nym", "nox"))
     return WorkerStart(
         tor = Wire.present(o, "tor")?.let { TorInit.fromJson(it) },
         specifier = Wire.present(o, "specifier")?.let { SpecifierInit.fromJson(it) },
         bundle = Wire.present(o, "bundle")?.let { WorkerSettings.fromJson(it) },
         direct = Wire.present(o, "direct")?.let { Wire.bool(it, "WorkerStart") },
+        nym = Wire.present(o, "nym")?.let { NymInit.fromJson(it) },
+        nox = Wire.present(o, "nox")?.let { NoxInit.fromJson(it) },
     )
 }
 
@@ -486,6 +640,8 @@ fun WorkerStart.toJson(): JSONObject = JSONObject().also { o ->
     specifier?.let { o.put("specifier", it.toJson()) }
     bundle?.let { o.put("bundle", it.toJson()) }
     direct?.let { o.put("direct", it) }
+    nym?.let { o.put("nym", it.toJson()) }
+    nox?.let { o.put("nox", it.toJson()) }
 }
 
 @AnonRpcWireApi
@@ -981,7 +1137,10 @@ data class Failure(
     val message: String,
     /** The code an embedded worker failed with, intact, when it gave one. */
     val workerCode: String? = null,
-    /** The failure's other properties (§8), a plain object, such as `torKind`, when it has any. */
+    /**
+     * The failure's other properties (§8), a plain object, such as `torKind`, `nymKind` or
+     * `noxKind`, when it has any.
+     */
     val details: AnonRpcValue? = null,
 ) {
     companion object
@@ -1131,6 +1290,9 @@ internal fun Wire.roundTrip(name: String, json: Any?): Any = when (name) {
     "LogArg" -> LogArg.fromJson(json).toJson()
     "LogEntry" -> LogEntry.fromJson(json).toJson()
     "TorInit" -> TorInit.fromJson(json).toJson()
+    "NymCover" -> NymCover.fromJson(json).toJson()
+    "NymInit" -> NymInit.fromJson(json).toJson()
+    "NoxInit" -> NoxInit.fromJson(json).toJson()
     "WorkerSettings" -> WorkerSettings.fromJson(json).toJson()
     "SpecifierInit" -> SpecifierInit.fromJson(json).toJson()
     "WorkerStart" -> WorkerStart.fromJson(json).toJson()

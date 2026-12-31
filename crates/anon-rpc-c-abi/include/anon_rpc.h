@@ -75,6 +75,10 @@
 
 #define ANON_RPC_INIT_POOL 4
 
+#define ANON_RPC_INIT_NYM 5
+
+#define ANON_RPC_INIT_NOX 6
+
 typedef int32_t AnonRpcStatus;
 
 typedef struct AnonRpcBuffer {
@@ -117,6 +121,8 @@ typedef struct AnonRpcFunctions {
   AnonRpcStatus (*pool_free)(uint64_t);
   AnonRpcStatus (*init_check)(uint32_t, const uint8_t *, size_t, struct AnonRpcBuffer *);
   void (*buffer_free)(struct AnonRpcBuffer);
+  AnonRpcStatus (*worker_nym)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_nox)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
 } AnonRpcFunctions;
 
 #define ANON_RPC_STATUS_OK 0
@@ -173,6 +179,24 @@ AnonRpcStatus anon_rpc_worker_replacing(const uint8_t *init,
                                         size_t init_len,
                                         uint64_t *out_worker,
                                         struct AnonRpcBuffer *out_error);
+
+// # Safety
+//
+// `config` is null or valid for reads of `config_len` bytes; `out_worker`
+// is valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_worker_nym(const uint8_t *config,
+                                  size_t config_len,
+                                  uint64_t *out_worker,
+                                  struct AnonRpcBuffer *out_error);
+
+// # Safety
+//
+// `config` is null or valid for reads of `config_len` bytes; `out_worker`
+// is valid for writes; `out_error` is null or valid for writes.
+AnonRpcStatus anon_rpc_worker_nox(const uint8_t *config,
+                                  size_t config_len,
+                                  uint64_t *out_worker,
+                                  struct AnonRpcBuffer *out_error);
 
 // # Safety
 //

@@ -65,7 +65,7 @@ const ENTRIES: KnownWorker[] = [
   },
   {
     id: "nox",
-    label: "Nox: fetch over a Sphinx mixnet",
+    label: "Nox (demo): fetch over a Sphinx mixnet",
     kind: "network",
     specifier: "0x35133267A8F7EC35046a83DCA0f4Ca8A6e1b7A9A",
     specifierChainId: 11155111,

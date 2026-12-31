@@ -8,14 +8,18 @@ pub enum Name {
     Nox,
 }
 
-pub(crate) const KIND_FIELDS: [&str; 3] = ["torKind", "nymKind", "noxKind"];
+const NETWORKS: [Name; 3] = [Name::Tor, Name::Nym, Name::Nox];
+
+pub(crate) fn is_kind_field(name: &str) -> bool {
+    NETWORKS.iter().any(|network| network.kind_field() == name)
+}
 
 impl Name {
     pub const fn label(self) -> &'static str {
         match self {
             Name::Direct | Name::Tor => "Tor",
             Name::Nym => "Nym",
-            Name::Nox => "Nox",
+            Name::Nox => "Nox (demo)",
         }
     }
 
@@ -43,6 +47,10 @@ impl Name {
 
     pub(crate) const fn offers_http2(self) -> bool {
         !matches!(self, Name::Nox)
+    }
+
+    pub(crate) const fn redials_lost_handshakes(self) -> bool {
+        matches!(self, Name::Nym)
     }
 
     pub(crate) fn with_kind(self, error: Error, kind: &str) -> Error {

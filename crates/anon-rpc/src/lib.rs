@@ -65,8 +65,12 @@ pub use error::{Error, ErrorCode};
 pub use host::HostLoop;
 pub use log::{LogArg, LogEntry, LogLevel};
 pub use message::{Headers, Method, Parts, Redirect, Request, RequestFields, Response};
+#[cfg(feature = "nox")]
+pub use network::NoxConfig;
 #[cfg(feature = "tor")]
 pub use network::TorConfig;
+#[cfg(feature = "nym")]
+pub use network::{NymConfig, NymCover};
 #[doc(hidden)]
 pub use poll_loop::Net;
 pub use pool::{GroupOptions, WorkerPool, WorkerPoolOptions};
@@ -84,6 +88,10 @@ pub mod vectors {
     };
     #[cfg(feature = "tor")]
     pub use crate::network::{failure_error, same_tor_client, tor_error};
+    #[cfg(feature = "nox")]
+    pub use crate::network::{nox_error, same_nox_client};
+    #[cfg(feature = "nym")]
+    pub use crate::network::{nym_error, same_nym_client};
     pub use crate::policy::is_global;
     pub use crate::replacing::{Outcome, RouteHealth, host_of};
 }

@@ -40,7 +40,9 @@ final class Exports {
         anon_rpc_pool_close = table.pool_close.asFunction<int Function(int)>(),
         anon_rpc_pool_free = table.pool_free.asFunction<int Function(int)>(),
         anon_rpc_init_check = table.init_check.asFunction<int Function(int, ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<b.AnonRpcBuffer>)>(),
-        anon_rpc_buffer_free = table.buffer_free.asFunction<void Function(b.AnonRpcBuffer)>();
+        anon_rpc_buffer_free = table.buffer_free.asFunction<void Function(b.AnonRpcBuffer)>(),
+        anon_rpc_worker_nym = table.worker_nym.asFunction<int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint64>, ffi.Pointer<b.AnonRpcBuffer>)>(),
+        anon_rpc_worker_nox = table.worker_nox.asFunction<int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint64>, ffi.Pointer<b.AnonRpcBuffer>)>();
 
   final int Function() anon_rpc_abi_version;
   final int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint64>, ffi.Pointer<b.AnonRpcBuffer>) anon_rpc_worker_tor;
@@ -74,6 +76,8 @@ final class Exports {
   final int Function(int) anon_rpc_pool_free;
   final int Function(int, ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<b.AnonRpcBuffer>) anon_rpc_init_check;
   final void Function(b.AnonRpcBuffer) anon_rpc_buffer_free;
+  final int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint64>, ffi.Pointer<b.AnonRpcBuffer>) anon_rpc_worker_nym;
+  final int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Uint64>, ffi.Pointer<b.AnonRpcBuffer>) anon_rpc_worker_nox;
 }
 
 /// The exports of the linked library. Throws a [StateError] when the

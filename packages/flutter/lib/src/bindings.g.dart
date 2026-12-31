@@ -272,6 +272,36 @@ external int anon_rpc_worker_fetch_buffered(
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_worker_free(int worker);
 
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_worker_nox(
+  ffi.Pointer<ffi.Uint8> config,
+  int config_len,
+  ffi.Pointer<ffi.Uint64> out_worker,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_worker_nym(
+  ffi.Pointer<ffi.Uint8> config,
+  int config_len,
+  ffi.Pointer<ffi.Uint64> out_worker,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<ffi.Uint64>)>()
 external int anon_rpc_worker_ready(
   int worker,
@@ -315,6 +345,10 @@ const int ANON_RPC_BODY_BYTES = 1;
 const int ANON_RPC_BODY_NONE = 0;
 
 const int ANON_RPC_BODY_STREAM = 2;
+
+const int ANON_RPC_INIT_NOX = 6;
+
+const int ANON_RPC_INIT_NYM = 5;
 
 const int ANON_RPC_INIT_POOL = 4;
 
@@ -620,6 +654,30 @@ final class AnonRpcFunctions extends ffi.Struct {
   external ffi.Pointer<ffi.NativeFunction<ffi.Void Function(AnonRpcBuffer)>>
   buffer_free;
 
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  worker_nym;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      AnonRpcStatus Function(
+        ffi.Pointer<ffi.Uint8>,
+        ffi.Size,
+        ffi.Pointer<ffi.Uint64>,
+        ffi.Pointer<AnonRpcBuffer>,
+      )
+    >
+  >
+  worker_nox;
+
   static ffi.Pointer<AnonRpcFunctions> $allocate(
     ffi.Allocator $allocator, {
     required int size,
@@ -842,6 +900,28 @@ final class AnonRpcFunctions extends ffi.Struct {
     init_check,
     required ffi.Pointer<ffi.NativeFunction<ffi.Void Function(AnonRpcBuffer)>>
     buffer_free,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    worker_nym,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        AnonRpcStatus Function(
+          ffi.Pointer<ffi.Uint8>,
+          ffi.Size,
+          ffi.Pointer<ffi.Uint64>,
+          ffi.Pointer<AnonRpcBuffer>,
+        )
+      >
+    >
+    worker_nox,
   }) => $allocator<AnonRpcFunctions>()
     ..ref.size = size
     ..ref.version = version
@@ -876,7 +956,9 @@ final class AnonRpcFunctions extends ffi.Struct {
     ..ref.pool_close = pool_close
     ..ref.pool_free = pool_free
     ..ref.init_check = init_check
-    ..ref.buffer_free = buffer_free;
+    ..ref.buffer_free = buffer_free
+    ..ref.worker_nym = worker_nym
+    ..ref.worker_nox = worker_nox;
 }
 
 typedef AnonRpcStatus = ffi.Int32;
