@@ -21,7 +21,6 @@ channel = { path = "../../channel/crates/channel" }
 poll-loop = { path = "../../poll-loop/crates/poll-loop" }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tls-client = { path = "../../tls/crates/tls-client" }
-tls-client-floor = { path = "../../tls/crates/tls-client-floor" }
 tls-stream = { path = "../crates/tls-stream" }
 webpki-roots = "=1.0.12"
 x509-verify = { path = "../../x509/crates/x509-verify" }

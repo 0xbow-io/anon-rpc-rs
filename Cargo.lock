@@ -113,7 +113,6 @@ dependencies = [
  "anon-rpc-tor-sim",
  "channel",
  "ecc-field",
- "http1",
  "platform-dirs",
  "poll-loop",
  "sha2-hmac",
@@ -135,7 +134,6 @@ dependencies = [
  "provisional-x25519",
  "sha1-digest",
  "sha2-hmac",
- "zstd-decoder",
 ]
 
 [[package]]
@@ -469,7 +467,6 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "ecc-field",
  "poll-loop",
- "sha2-hmac",
  "tls-client",
  "tls-client-floor",
  "x509-verify",

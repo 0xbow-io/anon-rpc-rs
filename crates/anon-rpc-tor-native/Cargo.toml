@@ -21,7 +21,6 @@ tls-client-floor = { path = "../../libs/tls/crates/tls-client-floor", version = 
 
 [dev-dependencies]
 anon-rpc-tor-sim = { path = "../anon-rpc-tor-sim" }
-http1 = { path = "../../libs/http1/crates/http1" }
 sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac" }
 tls-stream = { path = "../../libs/tls-stream/crates/tls-stream" }
 
