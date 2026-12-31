@@ -15,7 +15,7 @@ use std::{
 
 use anon_rpc::{
     AnonRpcWorker, Body, ErrorCode, Request, RequestFields, Stream, TlsRoots, Value,
-    vectors::{Events, NoEvents, Tor, TorError},
+    vectors::{Events, NoEvents, Name, Network, NetworkError},
 };
 use channel::mpsc;
 use h2::{Reason, RecvStream, server::SendResponse};
@@ -1305,15 +1305,19 @@ struct SimTor {
     muted: Arc<Mutex<bool>>,
 }
 
-impl Tor for SimTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for SimTor {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(SimTor {
             net: Arc::clone(&self.net),
             muted: Arc::clone(&self.muted),
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -1325,7 +1329,7 @@ impl Tor for SimTor {
         &self,
         _host: String,
         port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let net = Arc::clone(&self.net);
         let mute = port == PORT_BASE + MUTE_ORIGIN
             && !std::mem::replace(&mut *self.muted.lock().unwrap(), true);
@@ -1334,7 +1338,7 @@ impl Tor for SimTor {
             let inner = net
                 .connect(SocketAddr::new(SERVER, port))
                 .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))?;
+                .map_err(|error| NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string()))?;
             let chunk = WRITE_BYTES_MIN + draw(&*net, WRITE_BYTES_SPREAD);
             let mute_at_ms = mute.then(|| net.now_ms() + MUTE_AFTER_MS);
             Ok(Box::new(Throttled {

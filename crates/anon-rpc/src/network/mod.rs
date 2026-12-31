@@ -1,8 +1,9 @@
-#[cfg(feature = "tor")]
-mod native;
+mod name;
 #[cfg(any(feature = "tor", feature = "test-route"))]
 mod registry;
 mod seam;
+#[cfg(feature = "tor")]
+mod tor;
 
 use std::{
     future::poll_fn,
@@ -14,15 +15,17 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 
 #[cfg(feature = "tor")]
-pub use native::TorConfig;
+pub use tor::TorConfig;
 #[cfg(feature = "tor")]
-pub(crate) use native::client as native_client;
+pub(crate) use tor::client as tor_client;
 #[cfg(all(feature = "tor", feature = "test-route"))]
-pub use native::{failure_error, same_tor_client, tor_error};
+pub use tor::{failure_error, same_tor_client, tor_error};
 
-pub use seam::{Events, NoEvents, Notes, Tor, TorError};
+pub(crate) use name::KIND_FIELDS;
+pub use name::Name;
+pub use seam::{Events, Network, NetworkError, NoEvents, Notes};
 
-use crate::{Error, ErrorCode, Value, policy::is_global};
+use crate::{Error, ErrorCode, policy::is_global};
 
 pub(crate) const CLIENT_MAILBOX_MAX: u32 = 64;
 #[cfg(not(feature = "sim"))]
@@ -35,15 +38,19 @@ pub(crate) struct Plain {
     pub(crate) allow_private: bool,
 }
 
-impl Tor for Plain {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for Plain {
+    fn name(&self) -> Name {
+        Name::Direct
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(Plain {
             net: self.net.clone(),
             allow_private: self.allow_private,
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -51,7 +58,11 @@ impl Tor for Plain {
         Box::pin(NoEvents)
     }
 
-    fn connect(&self, host: String, port: u16) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    fn connect(
+        &self,
+        host: String,
+        port: u16,
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let net = self.net.clone();
         let allow_private = self.allow_private;
         Box::pin(async move { plain_connect(&*net, &host, port, allow_private).await })
@@ -63,8 +74,9 @@ async fn plain_connect(
     host: &str,
     port: u16,
     allow_private: bool,
-) -> Result<Box<dyn ByteStream>, TorError> {
-    let network = |message: String| TorError::new(ErrorCode::NetworkError, message);
+) -> Result<Box<dyn ByteStream>, NetworkError> {
+    let network =
+        |message: String| NetworkError::new(Name::Direct, ErrorCode::NetworkError, message);
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let addresses: Vec<SocketAddr> = net
         .resolve(host, port)
@@ -80,7 +92,8 @@ async fn plain_connect(
             Err(error) => failure = Some(network(connect_message(error))),
         }
     }
-    Err(failure.unwrap_or(TorError::new(
+    Err(failure.unwrap_or(NetworkError::new(
+        Name::Direct,
         ErrorCode::PermissionDenied,
         "the destination is not on a globally routable address, and private networks are not allowed",
     )))
@@ -94,43 +107,41 @@ fn connect_message(error: NetError) -> String {
     }
 }
 
-pub(crate) fn classify(error: TorError) -> Error {
+pub(crate) fn classify(error: NetworkError) -> Error {
     let failure = Error::new(error.code, error.message);
     match error.kind {
-        Some(kind) => failure.with_details(vec![("torKind".into(), Value::String(kind))]),
+        Some(kind) => error.network.with_kind(failure, &kind),
         None => failure,
     }
 }
 
-pub(crate) fn obsolete_tor_error() -> TorError {
-    TorError {
+pub(crate) fn obsolete_network_error(network: Name) -> NetworkError {
+    NetworkError {
         obsolete: true,
-        ..TorError::new(
+        ..NetworkError::new(
+            network,
             ErrorCode::Unsupported,
-            "the Tor network called this version obsolete",
+            format!(
+                "the {} network called this version obsolete",
+                network.label()
+            ),
         )
     }
 }
 
-pub(crate) fn obsolete_error() -> Error {
-    Error::new(
-        ErrorCode::Unsupported,
-        "the Tor network no longer supports this version of the Tor client; update anon-rpc",
-    )
-}
-
 #[derive(Clone)]
 pub(crate) struct SharedClient {
+    pub(super) name: Name,
     pub(super) mailbox: Arc<mpsc::Sender<ClientCommand>>,
 }
 
 pub(crate) struct Current {
-    pub(crate) tor: Arc<dyn Tor>,
+    pub(crate) network: Arc<dyn Network>,
     pub(crate) generation: u64,
 }
 
 pub(crate) enum ClientCommand {
-    Tor(Weak<()>, oneshot::Sender<Result<Current, TorError>>),
+    Network(Weak<()>, oneshot::Sender<Result<Current, NetworkError>>),
     Recover(u64, oneshot::Sender<Option<Vec<String>>>),
     Retire(u64, Weak<()>, oneshot::Sender<()>),
     Gone(u64, oneshot::Sender<bool>),
@@ -140,32 +151,37 @@ pub(crate) enum ClientCommand {
 }
 
 pub(crate) trait Source: Send + 'static {
-    fn create(&mut self) -> Result<Arc<dyn Tor>, TorError>;
+    fn create(&mut self) -> Result<Arc<dyn Network>, NetworkError>;
 
-    fn recover(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<Option<Vec<String>>>;
+    fn recover(&mut self, current: &mut Option<Arc<dyn Network>>)
+    -> BoxFuture<Option<Vec<String>>>;
 
-    fn retire(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()>;
+    fn retire(&mut self, current: &mut Option<Arc<dyn Network>>) -> BoxFuture<()>;
 
     fn obsolete(&mut self);
 }
 
-struct Fixed;
+struct Fixed(Name);
 
 impl Source for Fixed {
-    fn create(&mut self) -> Result<Arc<dyn Tor>, TorError> {
-        Err(TorError::new(
+    fn create(&mut self) -> Result<Arc<dyn Network>, NetworkError> {
+        Err(NetworkError::new(
+            self.0,
             ErrorCode::InternalError,
             "a fixed client is never emptied",
         ))
     }
 
-    fn recover(&mut self, _current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<Option<Vec<String>>> {
+    fn recover(
+        &mut self,
+        _current: &mut Option<Arc<dyn Network>>,
+    ) -> BoxFuture<Option<Vec<String>>> {
         Box::pin(std::future::ready(None))
     }
 
-    fn retire(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()> {
+    fn retire(&mut self, current: &mut Option<Arc<dyn Network>>) -> BoxFuture<()> {
         match current {
-            Some(tor) => tor.close(),
+            Some(network) => network.close(),
             None => Box::pin(std::future::ready(())),
         }
     }
@@ -174,15 +190,16 @@ impl Source for Fixed {
 }
 
 #[cfg(any(feature = "tor", feature = "test-route"))]
-pub(crate) fn retire_current(current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()> {
+pub(crate) fn retire_current(current: &mut Option<Arc<dyn Network>>) -> BoxFuture<()> {
     match current.take() {
-        Some(tor) => tor.close(),
+        Some(network) => network.close(),
         None => Box::pin(std::future::ready(())),
     }
 }
 
 struct ClientActor<S> {
-    tor: Option<Arc<dyn Tor>>,
+    name: Name,
+    network: Option<Arc<dyn Network>>,
     source: S,
     generation: u64,
     workers: Vec<(Weak<()>, mpsc::Sender<Error>)>,
@@ -190,20 +207,25 @@ struct ClientActor<S> {
 }
 
 impl SharedClient {
-    pub(crate) fn fixed(tor: Arc<dyn Tor>, net: &dyn Net) -> Result<SharedClient, Error> {
-        let (client, actor) = SharedClient::actor(Some(tor), Fixed);
+    pub(crate) fn fixed(network: Arc<dyn Network>, net: &dyn Net) -> Result<SharedClient, Error> {
+        let (client, actor) = {
+            let name = network.name();
+            SharedClient::actor(name, Some(network), Fixed(name))
+        };
         net.spawn(actor)
             .map_err(|_| Error::new(ErrorCode::QueueFull, "the network loop is full"))?;
         Ok(client)
     }
 
     pub(crate) fn actor<S: Source>(
-        tor: Option<Arc<dyn Tor>>,
+        name: Name,
+        network: Option<Arc<dyn Network>>,
         source: S,
     ) -> (SharedClient, BoxFuture<()>) {
         let (mailbox, commands) = mpsc::channel(CLIENT_MAILBOX_MAX);
         let actor = ClientActor {
-            tor,
+            name,
+            network,
             source,
             generation: 0,
             workers: Vec::new(),
@@ -211,6 +233,7 @@ impl SharedClient {
         };
         (
             SharedClient {
+                name,
                 mailbox: Arc::new(mailbox),
             },
             Box::pin(actor.run(commands)),
@@ -218,8 +241,12 @@ impl SharedClient {
     }
 
     #[cfg(any(feature = "tor", feature = "test-route"))]
-    pub(crate) fn spawned<S: Source>(source: S, net: &dyn Net) -> Result<SharedClient, Error> {
-        let (client, actor) = SharedClient::actor(None, source);
+    pub(crate) fn spawned<S: Source>(
+        name: Name,
+        source: S,
+        net: &dyn Net,
+    ) -> Result<SharedClient, Error> {
+        let (client, actor) = SharedClient::actor(name, None, source);
         net.spawn(actor)
             .map_err(|_| Error::new(ErrorCode::QueueFull, "the network loop is full"))?;
         Ok(client)
@@ -241,11 +268,14 @@ impl SharedClient {
         let _ = self.ask(ClientCommand::Leave).await;
     }
 
-    pub(crate) async fn tor(&self, presence: &Arc<()>) -> Result<Current, TorError> {
+    pub(crate) async fn network(&self, presence: &Arc<()>) -> Result<Current, NetworkError> {
         let presence = Arc::downgrade(presence);
-        self.ask(|reply| ClientCommand::Tor(presence, reply))
+        self.ask(|reply| ClientCommand::Network(presence, reply))
             .await
-            .unwrap_or_else(|| Err(TorError::new(ErrorCode::Closed, "the Tor client ended")))
+            .unwrap_or_else(|| {
+                let message = format!("the {} client ended", self.name.label());
+                Err(NetworkError::new(self.name, ErrorCode::Closed, message))
+            })
     }
 
     pub(crate) async fn recover(&self, generation: u64) -> Option<Vec<String>> {
@@ -267,13 +297,13 @@ impl SharedClient {
             .await;
     }
 
-    pub(crate) async fn error(&self, error: TorError) -> Error {
+    pub(crate) async fn error(&self, error: NetworkError) -> Error {
         if !error.obsolete {
             return classify(error);
         }
         self.ask(ClientCommand::Obsolete)
             .await
-            .unwrap_or_else(obsolete_error)
+            .unwrap_or_else(|| self.name.obsolete())
     }
 }
 
@@ -282,7 +312,7 @@ impl<S: Source> ClientActor<S> {
         // Bound: each turn takes one command, and the loop ends when every handle is gone.
         while let Some(command) = commands.recv().await {
             match command {
-                ClientCommand::Tor(presence, reply) => {
+                ClientCommand::Network(presence, reply) => {
                     self.drop_ended().await;
                     let _ = reply.send(self.current(&presence));
                 }
@@ -313,35 +343,33 @@ impl<S: Source> ClientActor<S> {
     }
 
     async fn drop_ended(&mut self) {
-        let ended = self.tor.as_ref().is_some_and(|tor| tor.ended());
+        let ended = self.network.as_ref().is_some_and(|network| network.ended());
         if ended && !sim_canary!("client-keeps-an-ended-driver") {
             self.retire().await;
         }
     }
 
-    fn current(&mut self, presence: &Weak<()>) -> Result<Current, TorError> {
+    fn current(&mut self, presence: &Weak<()>) -> Result<Current, NetworkError> {
         if self.obsolete.is_some() {
-            return Err(obsolete_tor_error());
+            return Err(obsolete_network_error(self.name));
         }
         let registered = self
             .workers
             .iter()
             .any(|(worker, _)| worker.ptr_eq(presence));
         if !registered && !sim_canary!("register-drops-past-the-bound") {
-            return Err(TorError::new(
-                ErrorCode::QueueFull,
-                "too many workers share this Tor client",
-            ));
+            let message = format!("too many workers share this {} client", self.name.label());
+            return Err(NetworkError::new(self.name, ErrorCode::QueueFull, message));
         }
-        let tor = if let Some(tor) = &self.tor {
-            tor.clone()
+        let network = if let Some(network) = &self.network {
+            network.clone()
         } else {
-            let tor = self.source.create()?;
-            self.tor = Some(tor.clone());
-            tor
+            let network = self.source.create()?;
+            self.network = Some(network.clone());
+            network
         };
         Ok(Current {
-            tor,
+            network,
             generation: self.generation,
         })
     }
@@ -351,12 +379,12 @@ impl<S: Source> ClientActor<S> {
             return Some(Vec::new());
         }
         self.generation += 1;
-        self.source.recover(&mut self.tor).await
+        self.source.recover(&mut self.network).await
     }
 
     async fn retire(&mut self) {
         self.generation += 1;
-        self.source.retire(&mut self.tor).await;
+        self.source.retire(&mut self.network).await;
     }
 
     fn held_only_by(&mut self, presence: &Weak<()>) -> bool {
@@ -394,7 +422,7 @@ impl<S: Source> ClientActor<S> {
             return error.clone();
         }
         self.source.obsolete();
-        let error = self.obsolete.insert(obsolete_error()).clone();
+        let error = self.obsolete.insert(self.name.obsolete()).clone();
         for (_, closer) in &self.workers {
             offer(closer, error.clone());
         }
@@ -406,13 +434,13 @@ pub(crate) fn offer<T>(sender: &mpsc::Sender<T>, value: T) {
     let _ = sender.try_send(&mut Some(value));
 }
 
-pub(crate) async fn next_event(events: &mut Events) -> Option<Result<String, TorError>> {
+pub(crate) async fn next_event(events: &mut Events) -> Option<Result<String, NetworkError>> {
     poll_fn(|cx| events.as_mut().poll_next(cx)).await
 }
 
 #[cfg(feature = "test-route")]
 pub trait Clients: Send + Sync + 'static {
-    fn start(&self, pair: u32) -> Result<Arc<dyn Tor>, TorError>;
+    fn start(&self, pair: u32) -> Result<Arc<dyn Network>, NetworkError>;
 
     fn move_aside(&self, pair: u32) -> Option<Vec<String>>;
 
@@ -432,7 +460,7 @@ pub struct SharedClients {
 impl SharedClients {
     pub fn new(clients: Arc<dyn Clients>) -> SharedClients {
         SharedClients {
-            registry: Arc::new(registry::Registry::new()),
+            registry: Arc::new(registry::Registry::new(Name::Tor)),
             clients,
         }
     }
@@ -452,7 +480,7 @@ impl SharedClients {
                 clients: self.clients.clone(),
                 registry: self.registry.clone(),
             };
-            SharedClient::spawned(source, net)
+            SharedClient::spawned(Name::Tor, source, net)
         })
     }
 }
@@ -466,21 +494,24 @@ struct PairSource {
 
 #[cfg(feature = "test-route")]
 impl Source for PairSource {
-    fn create(&mut self) -> Result<Arc<dyn Tor>, TorError> {
+    fn create(&mut self) -> Result<Arc<dyn Network>, NetworkError> {
         if self.registry.is_obsolete() && !sim_canary!("registry-forgets-the-obsolete-version") {
-            return Err(obsolete_tor_error());
+            return Err(obsolete_network_error(Name::Tor));
         }
         self.clients.start(self.pair)
     }
 
-    fn recover(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<Option<Vec<String>>> {
+    fn recover(
+        &mut self,
+        current: &mut Option<Arc<dyn Network>>,
+    ) -> BoxFuture<Option<Vec<String>>> {
         let moves = current
             .as_ref()
             .and_then(|_| self.clients.move_aside(self.pair));
         Box::pin(std::future::ready(moves))
     }
 
-    fn retire(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()> {
+    fn retire(&mut self, current: &mut Option<Arc<dyn Network>>) -> BoxFuture<()> {
         retire_current(current)
     }
 

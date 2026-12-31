@@ -10,7 +10,8 @@ use anon_rpc_tor_native::{Config, Dirs, Event, Failure};
 use poll_loop::{BoxFuture, ByteStream, Net};
 
 use super::{
-    Events, Notes, SharedClient, Source, Tor, TorError, registry::Registry, retire_current,
+    Events, Name, Network, NetworkError, Notes, SharedClient, Source, registry::Registry,
+    retire_current,
 };
 use crate::{Error, ErrorCode, LogEntry, body::Stream};
 
@@ -29,12 +30,16 @@ impl Default for TorConfig {
     }
 }
 
-impl Tor for anon_rpc_tor_native::Tor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for anon_rpc_tor_native::Tor {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(anon_rpc_tor_native::Tor::isolated(self))
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         let bootstrap = anon_rpc_tor_native::Tor::bootstrap(self);
         Box::pin(async move { bootstrap.await.map_err(|failure| tor_error(&failure)) })
     }
@@ -43,7 +48,11 @@ impl Tor for anon_rpc_tor_native::Tor {
         Box::pin(Statuses(self.events()))
     }
 
-    fn connect(&self, host: String, port: u16) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    fn connect(
+        &self,
+        host: String,
+        port: u16,
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let connect = anon_rpc_tor_native::Tor::connect(self, &host, port);
         Box::pin(async move {
             let stream = connect.await.map_err(|failure| tor_error(&failure))?;
@@ -51,7 +60,7 @@ impl Tor for anon_rpc_tor_native::Tor {
         })
     }
 
-    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+    fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         let waiting = anon_rpc_tor_native::Tor::boot_waiting(self);
         Box::pin(async move { waiting.await.map(|failure| tor_error(&failure)) })
     }
@@ -72,7 +81,7 @@ impl Tor for anon_rpc_tor_native::Tor {
 struct Statuses(anon_rpc_tor_native::Events);
 
 impl Stream for Statuses {
-    type Item = Result<String, TorError>;
+    type Item = Result<String, NetworkError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         // Bound: each turn takes one queued event, and the queue holds EVENTS_QUEUE_MAX.
@@ -115,7 +124,7 @@ impl Stream for Spans {
     }
 }
 
-pub fn tor_error(failure: &Failure) -> TorError {
+pub fn tor_error(failure: &Failure) -> NetworkError {
     let code = match failure {
         Failure::Closed => ErrorCode::Closed,
         Failure::Full(_) => ErrorCode::QueueFull,
@@ -123,7 +132,8 @@ pub fn tor_error(failure: &Failure) -> TorError {
         Failure::Tor { .. } if failure.is_storage() => ErrorCode::PermissionDenied,
         Failure::Tor { .. } | Failure::Net(_) => ErrorCode::NetworkError,
     };
-    TorError {
+    NetworkError {
+        network: Name::Tor,
         code,
         message: failure.to_string(),
         obsolete: failure.is_obsolete(),
@@ -136,7 +146,7 @@ pub fn failure_error(failure: &Failure) -> Error {
     super::classify(tor_error(failure))
 }
 
-static CLIENTS: Registry<TorConfig, Identity> = Registry::new();
+static CLIENTS: Registry<TorConfig, Identity> = Registry::new(Name::Tor);
 
 type Identity = [(u64, u64); 2];
 
@@ -201,9 +211,9 @@ struct NativeSource {
 }
 
 impl Source for NativeSource {
-    fn create(&mut self) -> Result<Arc<dyn Tor>, TorError> {
+    fn create(&mut self) -> Result<Arc<dyn Network>, NetworkError> {
         if CLIENTS.is_obsolete() {
-            return Err(super::obsolete_tor_error());
+            return Err(super::obsolete_network_error(Name::Tor));
         }
         let tor = anon_rpc_tor_native::Tor::start(
             self.net.clone(),
@@ -215,14 +225,17 @@ impl Source for NativeSource {
         Ok(Arc::new(tor))
     }
 
-    fn recover(&mut self, _current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<Option<Vec<String>>> {
+    fn recover(
+        &mut self,
+        _current: &mut Option<Arc<dyn Network>>,
+    ) -> BoxFuture<Option<Vec<String>>> {
         match &self.base {
             Some(base) => base.recover(),
             None => Box::pin(std::future::ready(None)),
         }
     }
 
-    fn retire(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()> {
+    fn retire(&mut self, current: &mut Option<Arc<dyn Network>>) -> BoxFuture<()> {
         self.base = None;
         retire_current(current)
     }
@@ -252,7 +265,7 @@ pub(crate) fn client(
             },
             base: None,
         };
-        SharedClient::spawned(source, &**net)
+        SharedClient::spawned(Name::Tor, source, &**net)
     })?;
     Ok((shared, Vec::new()))
 }

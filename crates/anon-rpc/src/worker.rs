@@ -19,11 +19,11 @@ use crate::{
     fetch::{self, Caller, Inner, Route, Span, Term, Ticket, Trip},
     host::HostLoop,
     log::{Logs, Retained, Taker},
+    network::{Network, NetworkError, Notes, Plain, SharedClient, next_event, offer},
     parked::Parked,
     pool::Group,
     replacing::Replacing,
     shelf::Shelf,
-    tor::{Notes, Plain, SharedClient, Tor, TorError, next_event, offer},
 };
 
 pub(crate) const MAILBOX_MAX: u32 = 64;
@@ -89,7 +89,7 @@ pub(crate) enum Command {
     Resume(Box<Trip>, TicketReply),
     Log(Taker),
     Ended(oneshot::Sender<bool>),
-    Booting(oneshot::Sender<Option<Arc<dyn Tor>>>),
+    Booting(oneshot::Sender<Option<Arc<dyn Network>>>),
     #[cfg(feature = "test-route")]
     Keys(oneshot::Sender<Vec<String>>),
 }
@@ -139,7 +139,7 @@ impl AnonRpcWorker {
     #[cfg(feature = "tor")]
     pub fn tor_with_roots(config: TorConfig, roots: &TlsRoots) -> AnonRpcWorker {
         AnonRpcWorker::on_runtime("anon-rpc-tor-worker", (true, false), roots, move |net| {
-            Box::pin(async move { crate::tor::native_client(&net, config) })
+            Box::pin(async move { crate::network::tor_client(&net, config) })
         })
     }
 
@@ -148,7 +148,7 @@ impl AnonRpcWorker {
     pub fn tor_on(config: TorConfig, net: &Arc<dyn Net>) -> AnonRpcWorker {
         let joined = net.clone();
         let client: ClientStart =
-            Box::pin(async move { crate::tor::native_client(&joined, config) });
+            Box::pin(async move { crate::network::tor_client(&joined, config) });
         match TlsRoots::mozilla() {
             Ok(roots) => AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots),
             Err(error) => AnonRpcWorker::failed(error),
@@ -176,10 +176,10 @@ impl AnonRpcWorker {
 
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
-    pub fn parked_for_tests(tor: Arc<dyn Tor>, net: &Arc<dyn Net>) -> AnonRpcWorker {
+    pub fn parked_for_tests(network: Arc<dyn Network>, net: &Arc<dyn Net>) -> AnonRpcWorker {
         let joined = net.clone();
         let client: ClientStart =
-            Box::pin(async move { Ok((SharedClient::fixed(tor, &*joined)?, Vec::new())) });
+            Box::pin(async move { Ok((SharedClient::fixed(network, &*joined)?, Vec::new())) });
         match TlsRoots::mozilla() {
             Ok(roots) => {
                 AnonRpcWorker::spawn_parked(net, Home::Joined, client, (true, true), &roots)
@@ -191,7 +191,7 @@ impl AnonRpcWorker {
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
     pub fn for_tests(
-        tor: Arc<dyn Tor>,
+        network: Arc<dyn Network>,
         net: Option<Arc<dyn Net>>,
         roots: Option<&TlsRoots>,
     ) -> AnonRpcWorker {
@@ -215,7 +215,7 @@ impl AnonRpcWorker {
             Ok(roots) => roots,
             Err(error) => return AnonRpcWorker::failed(error),
         };
-        let shared = SharedClient::fixed(tor, &*net);
+        let shared = SharedClient::fixed(network, &*net);
         let client: ClientStart = Box::pin(async move { Ok((shared?, Vec::new())) });
         AnonRpcWorker::spawn(&net, home, client, true, &roots)
     }
@@ -223,7 +223,7 @@ impl AnonRpcWorker {
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
     pub fn shared_for_tests(
-        clients: &crate::tor::SharedClients,
+        clients: &crate::network::SharedClients,
         pair: u32,
         net: &Arc<dyn Net>,
     ) -> AnonRpcWorker {
@@ -443,12 +443,12 @@ impl AnonRpcWorker {
         }
     }
 
-    pub(crate) async fn boot_waiting(&self) -> Option<TorError> {
+    pub(crate) async fn boot_waiting(&self) -> Option<NetworkError> {
         let Handle::Own(own) = &*self.handle else {
             return None;
         };
-        let tor = own.ask(Command::Booting).await.ok().flatten()?;
-        tor.boot_waiting().await
+        let network = own.ask(Command::Booting).await.ok().flatten()?;
+        network.boot_waiting().await
     }
 
     pub(crate) async fn has_ended(&self) -> bool {
@@ -593,7 +593,7 @@ async fn boot(
 struct Lease {
     client: SharedClient,
     presence: Arc<()>,
-    booting: Option<(Arc<dyn Tor>, u64)>,
+    booting: Option<(Arc<dyn Network>, u64)>,
 }
 
 impl Lease {
@@ -622,7 +622,7 @@ fn drain_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>, cx: &mut Context<
 }
 
 async fn forward_notes(notes: &mut Notes, inner: &mut mpsc::Sender<Inner>) {
-    // Bound: each turn forwards one note, and the loop ends when the Tor client closes.
+    // Bound: each turn forwards one note, and the loop ends when the client closes.
     while let Some(note) = poll_fn(|cx| notes.as_mut().poll_next(cx)).await {
         if inner.send(Inner::Note(note)).await.is_err() {
             return;
@@ -652,26 +652,26 @@ async fn bootstrap(
     let (mut recovered, mut restarted) = (false, false);
     // Bound: a recovery and a restart each run once, so the loop turns at most three times.
     loop {
-        let (base, generation) = match client.tor(&lease.presence).await {
-            Ok(current) => (current.tor, current.generation),
+        let (base, generation) = match client.network(&lease.presence).await {
+            Ok(current) => (current.network, current.generation),
             Err(error) => return Err(client.error(error).await),
         };
-        let tor = if sim_canary!("worker-shares-the-client-isolation") {
+        let network = if sim_canary!("worker-shares-the-client-isolation") {
             base.clone()
         } else {
             base.isolated()
         };
         lease.booting = Some((base, generation));
-        let _ = inner.send(Inner::Booting(tor.clone())).await;
-        let mut notes = tor.notes();
-        let error = match bootstrap_tor(&tor, &mut notes, inner).await {
+        let _ = inner.send(Inner::Booting(network.clone())).await;
+        let mut notes = network.notes();
+        let error = match bootstrap_network(&network, &mut notes, inner).await {
             Ok(()) => {
                 lease.booting = None;
-                return Ok((Route { tor, client }, notes));
+                return Ok((Route { network, client }, notes));
             }
             Err(error) => error,
         };
-        drop(tor);
+        drop(network);
         if !error.obsolete && !restarted && client.gone(generation).await {
             restarted = true;
             continue;
@@ -692,13 +692,14 @@ async fn bootstrap(
     }
 }
 
-async fn bootstrap_tor(
-    tor: &Arc<dyn Tor>,
+async fn bootstrap_network(
+    network: &Arc<dyn Network>,
     notes: &mut Notes,
     inner: &mut mpsc::Sender<Inner>,
-) -> Result<(), TorError> {
-    let mut events = tor.bootstrap_events();
-    let mut bootstrap = pin!(tor.bootstrap());
+) -> Result<(), NetworkError> {
+    let label = network.name().label();
+    let mut events = network.bootstrap_events();
+    let mut bootstrap = pin!(network.bootstrap());
     let mut last: Option<String> = None;
     for _ in 0..BOOTSTRAP_EVENTS_MAX {
         let mut next = pin!(next_event(&mut events));
@@ -715,7 +716,7 @@ async fn bootstrap_tor(
             Step::Event(Some(status)) => {
                 let status = status?;
                 if last.as_ref() != Some(&status) {
-                    let entry = LogEntry::info(format!("Tor bootstrap: {status}"));
+                    let entry = LogEntry::info(format!("{label} bootstrap: {status}"));
                     let _ = inner.send(Inner::Note(entry)).await;
                     last = Some(status);
                 }
@@ -727,8 +728,8 @@ async fn bootstrap_tor(
 }
 
 enum Step {
-    Done(Result<(), TorError>),
-    Event(Option<Result<String, TorError>>),
+    Done(Result<(), NetworkError>),
+    Event(Option<Result<String, NetworkError>>),
 }
 
 struct Channels {
@@ -780,8 +781,8 @@ struct Worker {
     waiters: Vec<oneshot::Sender<Result<(), Error>>>,
     pending: Vec<(Box<Trip>, TicketReply)>,
     logs: Logs,
-    keys: BTreeMap<String, Arc<dyn Tor>>,
-    booting: Option<Arc<dyn Tor>>,
+    keys: BTreeMap<String, Arc<dyn Network>>,
+    booting: Option<Arc<dyn Network>>,
     terms: Vec<Term>,
     lazy_terms: mpsc::Receiver<Term>,
 }
@@ -830,7 +831,9 @@ impl Worker {
                 Ok(route) => self.booted(route),
                 Err(error) => self.close(error),
             },
-            Inner::Booting(tor) if matches!(self.state, State::Booting) => self.booting = Some(tor),
+            Inner::Booting(network) if matches!(self.state, State::Booting) => {
+                self.booting = Some(network);
+            }
             Inner::Booting(_) => {}
             Inner::Note(entry) => self.logs.push(entry),
             Inner::Span(phase, elapsed_ms) => {
@@ -868,12 +871,13 @@ impl Worker {
             return;
         }
         self.booting = None;
+        let label = route.network.name().label();
         self.context.base.set(route.clone());
         self.state = State::Ready(route);
         for waiter in self.waiters.drain(..) {
             let _ = waiter.send(Ok(()));
         }
-        self.logs.push(LogEntry::info("Tor is ready"));
+        self.logs.push(LogEntry::info(format!("{label} is ready")));
         for (trip, reply) in std::mem::take(&mut self.pending) {
             self.resume(trip, reply);
         }
@@ -969,13 +973,13 @@ impl Worker {
             self.keys.clear();
             self.context.shelf.forget_keyed();
         }
-        let tor = self
+        let network = self
             .keys
             .entry(key)
-            .or_insert_with(|| base.tor.isolated())
+            .or_insert_with(|| base.network.isolated())
             .clone();
         Some(Route {
-            tor,
+            network,
             client: base.client.clone(),
         })
     }

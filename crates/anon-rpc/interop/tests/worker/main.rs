@@ -25,7 +25,7 @@ use std::{
 use anon_rpc::{
     AnonRpcWorker, ErrorCode, LogArg, LogEntry, LogLevel, Request, RequestFields, Response, Stream,
     TlsRoots, Value,
-    vectors::{Events, Tor, TorError},
+    vectors::{Events, Name, Network, NetworkError},
 };
 use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
 use hyper::{
@@ -46,11 +46,11 @@ pub fn network() -> Arc<dyn Net> {
     Arc::new(poll_loop::Runtime::start(config).unwrap())
 }
 
-pub fn tor_error(message: &str) -> TorError {
-    TorError::new(ErrorCode::NetworkError, message)
+pub fn tor_error(message: &str) -> NetworkError {
+    NetworkError::new(Name::Tor, ErrorCode::NetworkError, message)
 }
 
-pub async fn dial(net: &Arc<dyn Net>, port: u16) -> Result<Box<dyn ByteStream>, TorError> {
+pub async fn dial(net: &Arc<dyn Net>, port: u16) -> Result<Box<dyn ByteStream>, NetworkError> {
     net.connect(SocketAddr::from(([127, 0, 0, 1], port)))
         .await
         .map_err(|error| tor_error(&error.to_string()))
@@ -61,15 +61,15 @@ pub struct Fake {
 }
 
 struct FakeState {
-    bootstrap: watch::Sender<Option<Result<(), TorError>>>,
+    bootstrap: watch::Sender<Option<Result<(), NetworkError>>>,
     knobs: Mutex<Knobs>,
     net: Arc<dyn Net>,
 }
 
 #[derive(Default)]
 struct Knobs {
-    refuse: Option<TorError>,
-    events: Vec<Result<String, TorError>>,
+    refuse: Option<NetworkError>,
+    events: Vec<Result<String, NetworkError>>,
     open_after_events: bool,
     resets: u32,
     isolations: u32,
@@ -119,19 +119,19 @@ impl Fake {
         AnonRpcWorker::for_tests(tor, Some(self.state.net.clone()), Some(roots))
     }
 
-    pub fn open(&self, outcome: Result<(), TorError>) {
+    pub fn open(&self, outcome: Result<(), NetworkError>) {
         self.state.bootstrap.send_replace(Some(outcome));
     }
 
-    pub fn refuse(&self, error: TorError) {
+    pub fn refuse(&self, error: NetworkError) {
         self.state.knobs.lock().unwrap().refuse = Some(error);
     }
 
-    pub fn report(&self, events: Vec<Result<String, TorError>>) {
+    pub fn report(&self, events: Vec<Result<String, NetworkError>>) {
         self.state.knobs.lock().unwrap().events = events;
     }
 
-    pub fn report_then_open(&self, events: Vec<Result<String, TorError>>) {
+    pub fn report_then_open(&self, events: Vec<Result<String, NetworkError>>) {
         let mut knobs = self.state.knobs.lock().unwrap();
         knobs.events = events;
         knobs.open_after_events = true;
@@ -147,12 +147,12 @@ impl Fake {
 }
 
 struct Listed {
-    events: std::vec::IntoIter<Result<String, TorError>>,
+    events: std::vec::IntoIter<Result<String, NetworkError>>,
     then_open: Option<Arc<FakeState>>,
 }
 
 impl Stream for Listed {
-    type Item = Result<String, TorError>;
+    type Item = Result<String, NetworkError>;
 
     fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
@@ -166,13 +166,17 @@ impl Stream for Listed {
     }
 }
 
-impl Tor for FakeTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for FakeTor {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         self.0.knobs.lock().unwrap().isolations += 1;
         Arc::new(FakeTor(self.0.clone()))
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         let mut outcome = self.0.bootstrap.subscribe();
         Box::pin(async move {
             let opened = outcome.wait_for(Option::is_some).await.unwrap().clone();
@@ -192,7 +196,7 @@ impl Tor for FakeTor {
         &self,
         _host: String,
         port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let state = self.0.clone();
         Box::pin(async move {
             let refused = {

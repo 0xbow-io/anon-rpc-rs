@@ -8,8 +8,8 @@ use poll_loop::{BoxFuture, Net};
 
 use crate::{
     AnonRpcWorker, Error, ErrorCode, Request, Response,
+    network::offer,
     replacing::{Replacing, Starter},
-    tor::offer,
 };
 
 pub(crate) const POOL_MAILBOX_MAX: u32 = 256;

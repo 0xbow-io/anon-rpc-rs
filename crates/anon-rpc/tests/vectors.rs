@@ -314,3 +314,45 @@ fn workers_share_a_tor_client_exactly_when_their_directories_resolve_alike() {
     assert!(same_tor_client(near, far).unwrap(), "a relative path");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[cfg(feature = "tor")]
+const TOR_ERRORS: &str = include_str!("../src/tests/fixtures/tor-errors.json");
+
+#[cfg(feature = "tor")]
+#[test]
+fn tor_failures_keep_the_errors_captured_before_other_networks() {
+    use anon_rpc::vectors::failure_error;
+    use anon_rpc_tor::kind::Kind;
+    use anon_rpc_tor_native::Failure;
+
+    let mut failures: Vec<Failure> = Kind::ALL
+        .iter()
+        .map(|&kind| Failure::Tor {
+            kind,
+            detail: "detail".into(),
+        })
+        .collect();
+    failures.extend([
+        Failure::Closed,
+        Failure::Full("STREAMS_MAX"),
+        Failure::NoDirectory,
+        Failure::Net(poll_loop::NetError::Refused),
+        Failure::Net(poll_loop::NetError::Timeout),
+    ]);
+    let actual: Vec<String> = failures
+        .iter()
+        .map(|failure| {
+            let error = failure_error(failure);
+            let code = error.code().as_str();
+            format!("{code}|{error}|{:?}", error.details())
+        })
+        .collect();
+    let fixture: Value = json::from_str(TOR_ERRORS).unwrap();
+    let expected: Vec<&str> = fixture
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row.as_str().unwrap())
+        .collect();
+    assert_eq!(actual, expected);
+}

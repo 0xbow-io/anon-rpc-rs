@@ -6,19 +6,22 @@ use std::{
 
 use poll_loop::{BoxFuture, ByteStream};
 
+use super::Name;
 use crate::{ErrorCode, LogEntry, body::Stream};
 
 #[derive(Clone, Debug)]
-pub struct TorError {
+pub struct NetworkError {
+    pub network: Name,
     pub code: ErrorCode,
     pub message: String,
     pub obsolete: bool,
     pub kind: Option<String>,
 }
 
-impl TorError {
-    pub fn new(code: ErrorCode, message: impl Into<String>) -> TorError {
-        TorError {
+impl NetworkError {
+    pub fn new(network: Name, code: ErrorCode, message: impl Into<String>) -> NetworkError {
+        NetworkError {
+            network,
             code,
             message: message.into(),
             obsolete: false,
@@ -31,20 +34,26 @@ impl TorError {
     }
 }
 
-pub type Events = Pin<Box<dyn Stream<Item = Result<String, TorError>> + Send>>;
+pub type Events = Pin<Box<dyn Stream<Item = Result<String, NetworkError>> + Send>>;
 
 pub type Notes = Pin<Box<dyn Stream<Item = LogEntry> + Send>>;
 
-pub trait Tor: Send + Sync + 'static {
-    fn isolated(&self) -> Arc<dyn Tor>;
+pub trait Network: Send + Sync + 'static {
+    fn name(&self) -> Name;
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>>;
+    fn isolated(&self) -> Arc<dyn Network>;
+
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>>;
 
     fn bootstrap_events(&self) -> Events;
 
-    fn connect(&self, host: String, port: u16) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>>;
+    fn connect(
+        &self,
+        host: String,
+        port: u16,
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>>;
 
-    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+    fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         Box::pin(async { None })
     }
 
@@ -64,7 +73,7 @@ pub trait Tor: Send + Sync + 'static {
 pub struct NoEvents;
 
 impl Stream for NoEvents {
-    type Item = Result<String, TorError>;
+    type Item = Result<String, NetworkError>;
 
     fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(None)

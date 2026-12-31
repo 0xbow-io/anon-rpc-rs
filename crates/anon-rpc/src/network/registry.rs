@@ -11,12 +11,15 @@ use std::{
 
 use channel::mpsc;
 
-use super::{ClientCommand, SharedClient, obsolete_error};
+use super::{ClientCommand, Name, SharedClient};
 use crate::{Error, ErrorCode};
 
 pub(crate) const CLIENT_KEYS_MAX: usize = 64;
 
-pub(crate) struct Registry<K, A = ()>(Mutex<Table<K, A>>);
+pub(crate) struct Registry<K, A = ()> {
+    name: Name,
+    table: Mutex<Table<K, A>>,
+}
 
 struct Table<K, A> {
     clients: BTreeMap<K, Weak<mpsc::Sender<ClientCommand>>>,
@@ -39,12 +42,15 @@ fn open(mailbox: &mpsc::Sender<ClientCommand>) -> bool {
 }
 
 impl<K: Ord + Clone, A: Ord> Registry<K, A> {
-    pub(crate) const fn new() -> Registry<K, A> {
-        Registry(Mutex::new(Table {
-            clients: BTreeMap::new(),
-            aliases: BTreeMap::new(),
-            obsolete: false,
-        }))
+    pub(crate) const fn new(name: Name) -> Registry<K, A> {
+        Registry {
+            name,
+            table: Mutex::new(Table {
+                clients: BTreeMap::new(),
+                aliases: BTreeMap::new(),
+                obsolete: false,
+            }),
+        }
     }
 
     pub(crate) fn aliased(
@@ -52,9 +58,9 @@ impl<K: Ord + Clone, A: Ord> Registry<K, A> {
         alias: &A,
         identity: impl FnOnce(&K) -> Option<A>,
     ) -> Result<Option<SharedClient>, Error> {
-        let table = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
         if table.obsolete && !sim_canary!("registry-forgets-the-obsolete-version") {
-            return Err(obsolete_error());
+            return Err(self.name.obsolete());
         }
         let Some(key) = table.aliases.get(alias).cloned() else {
             return Ok(None);
@@ -64,24 +70,31 @@ impl<K: Ord + Clone, A: Ord> Registry<K, A> {
         };
         drop(table);
         if identity(&key).as_ref() == Some(alias) || sim_canary!("registry-trusts-a-stale-alias") {
-            return Ok(Some(SharedClient { mailbox }));
+            return Ok(Some(self.shared(mailbox)));
         }
-        let mut table = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
         if table.aliases.get(alias) == Some(&key) {
             table.aliases.remove(alias);
         }
         Ok(None)
     }
 
+    fn shared(&self, mailbox: Arc<mpsc::Sender<ClientCommand>>) -> SharedClient {
+        SharedClient {
+            name: self.name,
+            mailbox,
+        }
+    }
+
     pub(crate) fn is_obsolete(&self) -> bool {
-        self.0
+        self.table
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .obsolete
     }
 
     pub(crate) fn obsolete(&self) {
-        self.0
+        self.table
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .obsolete = true;
@@ -93,15 +106,15 @@ impl<K: Ord + Clone, A: Ord> Registry<K, A> {
         alias: Option<A>,
         start: impl FnOnce() -> Result<SharedClient, Error>,
     ) -> Result<SharedClient, Error> {
-        let mut table = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
         if table.obsolete && !sim_canary!("registry-forgets-the-obsolete-version") {
-            return Err(obsolete_error());
+            return Err(self.name.obsolete());
         }
         if let Some(mailbox) = table.live(&key) {
             if let Some(alias) = alias {
                 table.remember(alias, key);
             }
-            return Ok(SharedClient { mailbox });
+            return Ok(self.shared(mailbox));
         }
         table
             .clients
@@ -109,7 +122,10 @@ impl<K: Ord + Clone, A: Ord> Registry<K, A> {
         if table.clients.len() >= CLIENT_KEYS_MAX && !table.clients.contains_key(&key) {
             return Err(Error::new(
                 ErrorCode::QueueFull,
-                "too many pairs of Tor directories are in use in this process",
+                format!(
+                    "too many pairs of {} directories are in use in this process",
+                    self.name.label()
+                ),
             ));
         }
         let client = start()?;

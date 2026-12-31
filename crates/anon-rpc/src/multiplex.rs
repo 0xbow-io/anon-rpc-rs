@@ -17,6 +17,7 @@ use crate::{
     body::Stream,
     client,
     fetch::{Origin, Trip},
+    network::Name,
     shelf::Shelf,
     stall::HANDSHAKE_STALL_MS,
     worker::IDLE_AGE_MS,
@@ -138,6 +139,7 @@ impl Mux {
 }
 
 pub(crate) struct Started {
+    pub(crate) network: Name,
     pub(crate) origin: Origin,
     pub(crate) tls: Box<Tls>,
     pub(crate) terms: mpsc::Sender<oneshot::Sender<Error>>,
@@ -154,6 +156,7 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
     let (handing, term) = oneshot::channel();
     let task = Box::new(Task {
         net: Arc::clone(net),
+        network: started.network,
         origin: started.origin,
         tls: started.tls,
         owner: Owner::Call,
@@ -271,14 +274,14 @@ fn gone() -> Error {
     Error::new(ErrorCode::NetworkError, "HTTP/2: the connection closed")
 }
 
-fn lost(error: NetError) -> Error {
+fn lost(network: Name, error: NetError) -> Error {
     let kind = match error {
         NetError::Failed(kind) if !sim_canary!("mux-unsent-loss-unnamed") => Some(kind),
         _ => None,
     };
     let error = client::net_error(error);
     match kind {
-        Some(kind) => client::tor_kind(error, kind),
+        Some(kind) => network.with_kind(error, kind),
         None => error,
     }
 }
@@ -332,6 +335,7 @@ enum Outcome {
 }
 
 pub(crate) struct Task {
+    network: Name,
     net: Arc<dyn Net>,
     origin: Origin,
     tls: Box<Tls>,
@@ -748,7 +752,7 @@ impl Task {
             match self.tls.poll_write(cx, rest) {
                 Poll::Pending => return progress,
                 Poll::Ready(Err(error)) => {
-                    self.stop_writing(lost(error));
+                    self.stop_writing(lost(self.network, error));
                     return true;
                 }
                 Poll::Ready(Ok(0)) => {
@@ -820,7 +824,7 @@ impl Task {
         };
         let read = match read {
             Poll::Pending => return Ok(false),
-            Poll::Ready(Err(error)) => return Err(lost(error)),
+            Poll::Ready(Err(error)) => return Err(lost(self.network, error)),
             Poll::Ready(Ok(0)) => return Err(gone()),
             Poll::Ready(Ok(read)) => read,
         };
@@ -883,7 +887,7 @@ impl Task {
             return None;
         }
         if self.pinged {
-            return Some(crate::stall::stalled_connection());
+            return Some(crate::stall::stalled_connection(self.network));
         }
         if let Some(connection) = self.connection.as_mut() {
             self.pinged = connection.ping(PING_PAYLOAD, &mut self.out);
@@ -1269,7 +1273,7 @@ fn fail_slot(mut slot: Slot, error: &Error) {
     let error = if sim_canary!("mux-stall-invites-a-resend") {
         error.clone()
     } else {
-        error.without_tor_kind()
+        error.without_network_kind()
     };
     let error = &error;
     if slot.ended && !sim_canary!("mux-drops-a-received-body") {

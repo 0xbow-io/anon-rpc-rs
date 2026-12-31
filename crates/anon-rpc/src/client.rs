@@ -12,7 +12,7 @@ use poll_loop::{BoxFuture, ByteStream, NetError};
 use tls_stream::TlsStream;
 
 use crate::{
-    Body, Error, ErrorCode, Headers, Value,
+    Body, Error, ErrorCode, Headers,
     body::Stream,
     fetch::Origin,
     shelf::{Lone, Shelf},
@@ -858,10 +858,6 @@ pub(crate) fn net_error(error: NetError) -> Error {
         NetError::Shutdown => Error::closed(),
         other => Error::new(ErrorCode::NetworkError, format!("HTTP: {other:?}")),
     }
-}
-
-pub(crate) fn tor_kind(error: Error, kind: &str) -> Error {
-    error.with_details(vec![("torKind".into(), Value::String(kind.into()))])
 }
 
 fn head_error(error: http1::HeadError) -> Error {

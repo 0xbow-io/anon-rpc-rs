@@ -20,7 +20,7 @@ use std::{
 use anon_rpc::{
     AnonRpcWorker, ErrorCode, GroupOptions, HostLoop, ReplacingOptions, Request, Stream as _,
     WorkerPool, WorkerPoolOptions,
-    vectors::{Clients, Events, NoEvents, SharedClients, Tor, TorError},
+    vectors::{Clients, Events, Name, Network, NetworkError, NoEvents, SharedClients},
 };
 use anon_rpc_catalog::{
     TOR_EXIT_FAILURE_KINDS,
@@ -550,8 +550,12 @@ struct SimTor {
     closed: Arc<AtomicUsize>,
 }
 
-impl Tor for SimTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for SimTor {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(SimTor {
             net: self.net.clone(),
             address: self.address,
@@ -562,14 +566,16 @@ impl Tor for SimTor {
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         let route = self.route;
         Box::pin(async move {
             match route {
                 Route::Stuck | Route::Waiting(_) | Route::Unread => {
                     std::future::pending::<()>().await;
                 }
-                Route::Refused => return Err(TorError::new(REFUSED_CODE, "refused")),
+                Route::Refused => {
+                    return Err(NetworkError::new(Name::Tor, REFUSED_CODE, "refused"));
+                }
                 Route::Ok | Route::Fail | Route::Hang => {}
             }
             Ok(())
@@ -580,7 +586,7 @@ impl Tor for SimTor {
         Box::pin(NoEvents)
     }
 
-    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+    fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         let route = self.route;
         Box::pin(async move {
             if route == Route::Unread {
@@ -589,9 +595,9 @@ impl Tor for SimTor {
             let Route::Waiting(kind) = route else {
                 return None;
             };
-            Some(TorError {
+            Some(NetworkError {
                 kind: Some(kind.into()),
-                ..TorError::new(ErrorCode::NetworkError, wait_reason(kind))
+                ..NetworkError::new(Name::Tor, ErrorCode::NetworkError, wait_reason(kind))
             })
         })
     }
@@ -600,7 +606,7 @@ impl Tor for SimTor {
         &self,
         host: String,
         _port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let (net, address) = (self.net.clone(), self.address);
         let route = if host == DEAD_HOST {
             Route::Fail
@@ -625,15 +631,15 @@ impl Tor for SimTor {
                 }) as Box<dyn ByteStream>);
             }
             match route {
-                Route::Fail => Err(TorError {
+                Route::Fail => Err(NetworkError {
                     kind: Some("RemoteStreamError".into()),
-                    ..TorError::new(ErrorCode::NetworkError, "no route")
+                    ..NetworkError::new(Name::Tor, ErrorCode::NetworkError, "no route")
                 }),
                 Route::Hang => std::future::pending().await,
                 Route::Ok | Route::Stuck | Route::Waiting(_) | Route::Unread | Route::Refused => {
-                    net.connect(address)
-                        .await
-                        .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+                    net.connect(address).await.map_err(|error| {
+                        NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string())
+                    })
                 }
             }
         })
@@ -4289,8 +4295,12 @@ impl Weather {
     }
 }
 
-fn blocked() -> TorError {
-    TorError::new(ErrorCode::NetworkError, "the directory is blocked")
+fn blocked() -> NetworkError {
+    NetworkError::new(
+        Name::Tor,
+        ErrorCode::NetworkError,
+        "the directory is blocked",
+    )
 }
 
 impl Ledger {
@@ -4333,12 +4343,20 @@ struct PairTor {
     ledger: Shared,
 }
 
-fn ended_error() -> TorError {
-    TorError::new(ErrorCode::Closed, "the Tor client's driver ended")
+fn ended_error() -> NetworkError {
+    NetworkError::new(
+        Name::Tor,
+        ErrorCode::Closed,
+        "the Tor client's driver ended",
+    )
 }
 
-impl Tor for PairTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for PairTor {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(PairTor {
             net: self.net.clone(),
             pair: self.pair,
@@ -4350,7 +4368,7 @@ impl Tor for PairTor {
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         let (net, closed, ledger) = (self.net.clone(), self.closed.clone(), self.ledger.clone());
         let ended = self.ended.clone();
         let (corrupt, weather) = {
@@ -4369,19 +4387,27 @@ impl Tor for PairTor {
                 return Err(ended_error());
             }
             if corrupt {
-                return Err(TorError {
+                return Err(NetworkError {
                     kind: Some("PersistentStateCorrupted".into()),
-                    ..TorError::new(ErrorCode::PermissionDenied, "corrupt state")
+                    ..NetworkError::new(Name::Tor, ErrorCode::PermissionDenied, "corrupt state")
                 });
             }
             if closed.load(Ordering::SeqCst) {
                 ledger.lock().unwrap().booted_on_closed += 1;
-                return Err(TorError::new(ErrorCode::Closed, "the Tor client ended"));
+                return Err(NetworkError::new(
+                    Name::Tor,
+                    ErrorCode::Closed,
+                    "the Tor client ended",
+                ));
             }
             if weather.obsolete(net.now_ms()) {
-                return Err(TorError {
+                return Err(NetworkError {
                     obsolete: true,
-                    ..TorError::new(ErrorCode::Unsupported, "the version is obsolete")
+                    ..NetworkError::new(
+                        Name::Tor,
+                        ErrorCode::Unsupported,
+                        "the version is obsolete",
+                    )
                 });
             }
             if weather.out(net.now_ms()) {
@@ -4391,7 +4417,7 @@ impl Tor for PairTor {
         })
     }
 
-    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+    fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         let out = self.ledger.lock().unwrap().weather.out(self.net.now_ms());
         Box::pin(std::future::ready(out.then(blocked)))
     }
@@ -4404,7 +4430,7 @@ impl Tor for PairTor {
         &self,
         host: String,
         _port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let (net, closed) = (self.net.clone(), self.closed.clone());
         let (isolation, ended) = (self.isolation, self.ended.load(Ordering::SeqCst));
         let out = self.ledger.lock().unwrap().weather.out(net.now_ms());
@@ -4413,26 +4439,35 @@ impl Tor for PairTor {
                 return Err(ended_error());
             }
             if closed.load(Ordering::SeqCst) {
-                return Err(TorError::new(ErrorCode::Closed, "the Tor client ended"));
+                return Err(NetworkError::new(
+                    Name::Tor,
+                    ErrorCode::Closed,
+                    "the Tor client ended",
+                ));
             }
             if out {
-                return Err(TorError::new(ErrorCode::NetworkError, "no relay answers"));
+                return Err(NetworkError::new(
+                    Name::Tor,
+                    ErrorCode::NetworkError,
+                    "no relay answers",
+                ));
             }
             if host == DEAD_HOST {
-                return Err(TorError {
+                return Err(NetworkError {
                     kind: Some("RemoteStreamError".into()),
-                    ..TorError::new(ErrorCode::NetworkError, "no route")
+                    ..NetworkError::new(Name::Tor, ErrorCode::NetworkError, "no route")
                 });
             }
             if isolation >= SHARED_ISOLATIONS_MAX {
-                return Err(TorError::new(
+                return Err(NetworkError::new(
+                    Name::Tor,
                     ErrorCode::InternalError,
                     "ran out of isolations",
                 ));
             }
-            net.connect(address(isolation))
-                .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+            net.connect(address(isolation)).await.map_err(|error| {
+                NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string())
+            })
         })
     }
 
@@ -4470,7 +4505,7 @@ struct PairClients {
 }
 
 impl Clients for PairClients {
-    fn start(&self, pair: u32) -> Result<Arc<dyn Tor>, TorError> {
+    fn start(&self, pair: u32) -> Result<Arc<dyn Network>, NetworkError> {
         let mut ledger = self.ledger.lock().unwrap();
         ledger.starts_tried += 1;
         if ledger.panic_start == Some(ledger.starts_tried) {

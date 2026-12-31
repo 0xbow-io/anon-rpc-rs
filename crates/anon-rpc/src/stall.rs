@@ -9,12 +9,9 @@ use std::{
 use channel::oneshot;
 use poll_loop::{ByteStream, Net, NetError};
 
-use crate::{Error, ErrorCode, client};
+use crate::{Error, ErrorCode, network::Name};
 
 pub(crate) const HANDSHAKE_STALL_MS: u64 = 30_000;
-
-const STALL_KIND: &str = "RemoteNetworkTimeout";
-const CLOSED_KIND: &str = "RemoteStreamClosed";
 
 struct Watched {
     inner: Box<dyn ByteStream>,
@@ -111,30 +108,30 @@ pub(crate) async fn unless_stalled<T>(
     .await
 }
 
-pub(crate) fn lost(failure: Error, error: &NetError, over_tor: bool) -> Error {
+pub(crate) fn lost(network: Name, failure: Error, error: &NetError) -> Error {
     let kind = match error {
-        NetError::Failed(kind) => *kind,
-        NetError::Io(io::ErrorKind::UnexpectedEof) if over_tor => CLOSED_KIND,
-        _ => return failure,
+        NetError::Failed(kind) => Some(*kind),
+        NetError::Io(io::ErrorKind::UnexpectedEof) => network.closed_kind(),
+        _ => None,
     };
-    if sim_canary!("tls-loss-unnamed") {
-        return failure;
+    match kind {
+        Some(kind) if !sim_canary!("tls-loss-unnamed") => network.with_kind(failure, kind),
+        _ => failure,
     }
-    client::tor_kind(failure, kind)
 }
 
-pub(crate) fn stalled() -> Error {
+pub(crate) fn stalled(network: Name) -> Error {
     let error = Error::new(
         ErrorCode::Timeout,
         "TLS: the handshake did not finish in time after the exit connected",
     );
-    client::tor_kind(error, STALL_KIND)
+    network.with_kind(error, network.stall_kind())
 }
 
-pub(crate) fn stalled_connection() -> Error {
+pub(crate) fn stalled_connection(network: Name) -> Error {
     let error = Error::new(
         ErrorCode::Timeout,
         "HTTP/2: the connection did not answer a ping in time",
     );
-    client::tor_kind(error, STALL_KIND)
+    network.with_kind(error, network.stall_kind())
 }
