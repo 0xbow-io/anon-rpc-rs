@@ -103,13 +103,23 @@ impl<'a> Batch<'a> {
 
 pub fn parse_reply_id(text: &[u8]) -> Option<[u8; DELIVERY_ID_LEN]> {
     let hex = text.strip_prefix(REPLY_PREFIX)?;
-    if !hex
-        .iter()
-        .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
-    {
+    if !lower_hex(hex) {
         return None;
     }
     decode_hex(hex)
+}
+
+fn lower_hex(hex: &[u8]) -> bool {
+    let mut lower = true;
+    let mut at = 0;
+    // Bound: one turn for each byte of `hex`.
+    while at < hex.len() {
+        if let Some(digit) = hex.get(at) {
+            lower &= matches!(digit, b'0'..=b'9' | b'a'..=b'f');
+        }
+        at += 1;
+    }
+    lower
 }
 
 pub fn decode_hex<const N: usize>(hex: &[u8]) -> Option<[u8; N]> {
@@ -117,10 +127,19 @@ pub fn decode_hex<const N: usize>(hex: &[u8]) -> Option<[u8; N]> {
         return None;
     }
     let mut out = [0u8; N];
-    for (byte, [high, low]) in out.iter_mut().zip(hex.as_chunks::<2>().0) {
-        *byte = (nibble(*high)? << 4) | nibble(*low)?;
+    let mut valid = true;
+    let mut at = 0;
+    // Bound: one turn for each of the `N` bytes.
+    while at < N {
+        let high = hex.get(2 * at).and_then(|digit| nibble(*digit));
+        let low = hex.get(2 * at + 1).and_then(|digit| nibble(*digit));
+        match (high, low, out.get_mut(at)) {
+            (Some(high), Some(low), Some(byte)) => *byte = (high << 4) | low,
+            _ => valid = false,
+        }
+        at += 1;
     }
-    Some(out)
+    valid.then_some(out)
 }
 
 fn nibble(digit: u8) -> Option<u8> {

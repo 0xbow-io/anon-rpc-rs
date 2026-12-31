@@ -1,7 +1,10 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::bincode::{DecodeError, Reader, Writer};
+use crate::bincode::{
+    DecodeError, PAYLOAD_VERSION, Reader, Writer, put_bool, put_bytes, put_u8, put_u16, put_u32,
+    put_u64,
+};
 use crate::surb::Surb;
 
 pub const TUNNEL_ID_LEN: usize = 16;
@@ -77,13 +80,19 @@ impl RejectCode {
         )
     }
 
+    #[expect(
+        clippy::manual_map,
+        reason = "Aeneas has no model of Option::copied; the match extracts"
+    )]
     fn of_index(index: u32) -> Option<RejectCode> {
-        RejectCode::ALL.get(usize::try_from(index).ok()?).copied()
+        match RejectCode::ALL.get(usize::try_from(index).ok()?) {
+            Some(code) => Some(*code),
+            None => None,
+        }
     }
 
     fn index(self) -> u32 {
-        let at = RejectCode::ALL.iter().position(|code| *code == self);
-        at.and_then(|at| u32::try_from(at).ok()).unwrap_or(0)
+        self as u32
     }
 }
 
@@ -105,25 +114,31 @@ impl TunnelRequest<'_> {
     }
 
     pub fn encode(&self, out: &mut Vec<u8>) {
-        let mut writer = Writer::versioned(out);
-        writer
-            .u32(SERVICE_TUNNEL_V1)
-            .raw_bytes(&self.tunnel_id)
-            .u32(self.seq);
-        match self.open {
-            Some((host, port)) => {
-                writer.u8(1).bytes(host.as_bytes()).u16(port);
-            }
-            None => {
-                writer.u8(0);
-            }
-        }
-        writer
-            .u64(self.ack_offset)
-            .bytes(self.data)
-            .bool(self.close)
-            .u32(self.hold_ms);
+        encode_request(self.clone(), out);
     }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Aeneas cannot translate this body over a borrowed request"
+)]
+fn encode_request(request: TunnelRequest<'_>, out: &mut Vec<u8>) {
+    put_u8(out, PAYLOAD_VERSION);
+    put_u32(out, SERVICE_TUNNEL_V1);
+    out.extend_from_slice(&request.tunnel_id);
+    put_u32(out, request.seq);
+    match request.open {
+        Some((host, port)) => {
+            put_u8(out, 1);
+            put_bytes(out, host.as_bytes());
+            put_u16(out, port);
+        }
+        None => put_u8(out, 0),
+    }
+    put_u64(out, request.ack_offset);
+    put_bytes(out, request.data);
+    put_bool(out, request.close);
+    put_u32(out, request.hold_ms);
 }
 
 pub const fn anonymous_request_len(inner_len: usize, surbs_len: usize) -> usize {
@@ -148,14 +163,13 @@ pub fn encode_forward_fragment(
     data: &[u8],
     out: &mut Vec<u8>,
 ) {
-    let mut writer = Writer::versioned(out);
-    writer
-        .u32(RELAYER_FRAGMENT)
-        .u64(message_id)
-        .u32(total)
-        .u32(sequence)
-        .bytes(data)
-        .u8(0);
+    put_u8(out, PAYLOAD_VERSION);
+    put_u32(out, RELAYER_FRAGMENT);
+    put_u64(out, message_id);
+    put_u32(out, total);
+    put_u32(out, sequence);
+    put_bytes(out, data);
+    put_u8(out, 0);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,7 +279,11 @@ pub fn decode_tunnel_reply(bytes: &[u8]) -> Result<TunnelReply<'_>, DecodeError>
 }
 
 pub fn encode_tunnel_reply(reply: &TunnelReply<'_>, out: &mut Vec<u8>) {
-    let mut writer = Writer::versioned(out);
+    encode_reply(reply.clone(), out);
+}
+
+fn encode_reply(reply: TunnelReply<'_>, out: &mut Vec<u8>) {
+    put_u8(out, PAYLOAD_VERSION);
     match reply {
         TunnelReply::Data {
             seq,
@@ -273,15 +291,24 @@ pub fn encode_tunnel_reply(reply: &TunnelReply<'_>, out: &mut Vec<u8>) {
             data,
             fin,
         } => {
-            writer.u32(0).u32(*seq).u64(*offset).bytes(data);
+            put_u32(out, 0);
+            put_u32(out, seq);
+            put_u64(out, offset);
+            put_bytes(out, data);
             match fin {
-                None => writer.u8(0),
-                Some(fin) => writer.u8(1).u32(match fin {
-                    Fin::Eof => 0,
-                    Fin::NeedSurbs => 1,
-                    Fin::Expired => 2,
-                }),
-            };
+                None => put_u8(out, 0),
+                Some(fin) => {
+                    put_u8(out, 1);
+                    put_u32(
+                        out,
+                        match fin {
+                            Fin::Eof => 0,
+                            Fin::NeedSurbs => 1,
+                            Fin::Expired => 2,
+                        },
+                    );
+                }
+            }
         }
         TunnelReply::Rejected {
             seq,
@@ -289,26 +316,24 @@ pub fn encode_tunnel_reply(reply: &TunnelReply<'_>, out: &mut Vec<u8>) {
             retryable,
             detail,
         } => {
-            writer
-                .u32(1)
-                .u32(*seq)
-                .u32(code.index())
-                .bool(*retryable)
-                .bytes(detail.as_bytes());
+            put_u32(out, 1);
+            put_u32(out, seq);
+            put_u32(out, code.index());
+            put_bool(out, retryable);
+            put_bytes(out, detail.as_bytes());
         }
     }
 }
 
 pub fn encode_service_response(request_id: u64, message_id: u64, data: &[u8], out: &mut Vec<u8>) {
-    let mut writer = Writer::versioned(out);
-    writer
-        .u32(RELAYER_SERVICE_RESPONSE)
-        .u64(request_id)
-        .u64(message_id)
-        .u32(1)
-        .u32(0)
-        .bytes(data)
-        .u8(0);
+    put_u8(out, PAYLOAD_VERSION);
+    put_u32(out, RELAYER_SERVICE_RESPONSE);
+    put_u64(out, request_id);
+    put_u64(out, message_id);
+    put_u32(out, 1);
+    put_u32(out, 0);
+    put_bytes(out, data);
+    put_u8(out, 0);
 }
 
 #[cfg(feature = "node")]
@@ -334,15 +359,9 @@ pub fn decode_padded_relayer(body: &[u8], max: usize) -> Result<Relayer<'_>, Dec
             let count = reader.u64()?;
             let count = usize::try_from(count).map_err(|_| DecodeError::Length)?;
             let surbs = reader.rest();
-            let mut used = 0;
-            // Bound: each turn consumes one encoded SURB of at least its header's length.
-            for _ in 0..count {
-                let rest = surbs.get(used..).ok_or(DecodeError::Short)?;
-                let (_, len) = Surb::decode(rest).ok_or(DecodeError::Short)?;
-                used += len;
-            }
+            let used = surbs_len(surbs, count)?;
             let (surbs, padding) = surbs.split_at(used);
-            if padding.iter().any(|byte| *byte != 0) {
+            if !crate::bincode::all_zero(padding) {
                 return Err(DecodeError::Trailing);
             }
             Ok(Relayer::AnonymousRequest {
@@ -358,6 +377,31 @@ pub fn decode_padded_relayer(body: &[u8], max: usize) -> Result<Relayer<'_>, Dec
         }
         _ => Err(DecodeError::Tag),
     }
+}
+
+#[cfg(feature = "node")]
+fn surbs_len(surbs: &[u8], count: usize) -> Result<usize, DecodeError> {
+    let mut used = 0;
+    let mut taken = 0;
+    let mut short = false;
+    // Bound: each turn consumes one encoded SURB of at least its header's length.
+    while taken < count && !short {
+        let mut len = None;
+        if let Some(rest) = surbs.get(used..)
+            && let Some((_, found)) = Surb::decode(rest)
+        {
+            len = Some(found);
+        }
+        match len {
+            Some(len) => used += len,
+            None => short = true,
+        }
+        taken += 1;
+    }
+    if short {
+        return Err(DecodeError::Short);
+    }
+    Ok(used)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

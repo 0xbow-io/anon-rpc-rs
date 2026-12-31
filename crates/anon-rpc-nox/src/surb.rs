@@ -125,12 +125,19 @@ fn reply_tag(keys: &LionessKeys, message: &[u8]) -> [u8; TAG_LEN] {
 fn unpadded_len(body: &[u8]) -> Option<usize> {
     let mut marker = usize::MAX;
     let mut dirty = 0u8;
-    for (at, byte) in body.iter().enumerate() {
-        let is_marker = u8::from(*byte == PAD_MARKER);
+    let mut at = 0;
+    // Bound: one turn for each byte of `body`.
+    while at < body.len() {
+        let mut byte = 0;
+        if let Some(found) = body.get(at) {
+            byte = *found;
+        }
+        let is_marker = u8::from(byte == PAD_MARKER);
         let mask = 0u8.wrapping_sub(is_marker);
         let wide = usize::from(is_marker).wrapping_neg();
         marker = (at & wide) | (marker & !wide);
-        dirty = (dirty & !mask) | ((u8::from(*byte != 0)) & !mask);
+        dirty = (dirty & !mask) | ((u8::from(byte != 0)) & !mask);
+        at += 1;
     }
     (marker != usize::MAX && dirty == 0).then_some(marker)
 }

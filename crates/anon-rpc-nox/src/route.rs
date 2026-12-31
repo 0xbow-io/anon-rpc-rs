@@ -49,51 +49,63 @@ pub fn usable(node: &Node, layer: u8) -> bool {
         && (layer != LAYER_ENTRY || node.member.ingress_host().is_some())
 }
 
-fn pick(nodes: &[Node], layer: u8, avoid: &Avoid, rng: &mut Drbg) -> Option<usize> {
-    let choices: Vec<usize> = nodes
-        .iter()
-        .enumerate()
-        .filter(|(_, node)| usable(node, layer) && !avoid.contains(&node.member.address))
-        .map(|(at, _)| at)
-        .collect();
-    let count = u64::try_from(choices.len())
-        .ok()
-        .filter(|count| *count > 0)?;
-    let at = usize::try_from(rng.below(count)).ok()?;
-    choices.get(at).copied()
+#[expect(
+    clippy::manual_map,
+    reason = "Aeneas has no model of Option::copied; the match extracts"
+)]
+fn pick(nodes: &[Node], layer: u8, avoid: &Avoid, random: &mut Drbg) -> Option<usize> {
+    let mut choices = Vec::new();
+    let mut at = 0;
+    // Bound: one turn for each node of the directory.
+    while at < nodes.len() {
+        if let Some(node) = nodes.get(at)
+            && usable(node, layer)
+            && !avoid.contains(&node.member.address)
+        {
+            choices.push(at);
+        }
+        at += 1;
+    }
+    if choices.is_empty() {
+        return None;
+    }
+    let count = u64::try_from(choices.len()).ok()?;
+    let at = usize::try_from(random.below(count)).ok()?;
+    match choices.get(at) {
+        Some(at) => Some(*at),
+        None => None,
+    }
 }
 
-pub fn choose_exit(nodes: &[Node], avoid: &Avoid, rng: &mut Drbg) -> Result<usize, Error> {
-    pick(nodes, LAYER_EXIT, avoid, rng)
-        .or_else(|| pick(nodes, LAYER_EXIT, &Avoid::default(), rng))
-        .ok_or(Error::new(
-            Kind::ExitUnavailable,
-            "no tunnel exit is online in the directory",
-        ))
+fn pick_or_any(nodes: &[Node], layer: u8, avoid: &Avoid, random: &mut Drbg) -> Option<usize> {
+    match pick(nodes, layer, avoid, random) {
+        Some(at) => Some(at),
+        None => pick(nodes, layer, &Avoid::default(), random),
+    }
+}
+
+pub fn choose_exit(nodes: &[Node], avoid: &Avoid, random: &mut Drbg) -> Result<usize, Error> {
+    pick_or_any(nodes, LAYER_EXIT, avoid, random).ok_or(Error::new(
+        Kind::ExitUnavailable,
+        "no tunnel exit is online in the directory",
+    ))
 }
 
 pub fn choose_gateway(
     nodes: &[Node],
     exit: usize,
     avoid: &Avoid,
-    rng: &mut Drbg,
+    random: &mut Drbg,
 ) -> Result<Route, Error> {
-    let none = Avoid::default();
-    let entry = pick(nodes, LAYER_ENTRY, avoid, rng)
-        .or_else(|| pick(nodes, LAYER_ENTRY, &none, rng))
-        .ok_or(Error::new(
-            Kind::GatewayUnavailable,
-            "no entry gateway is online in the directory",
-        ))?;
-    let mix = pick(nodes, LAYER_MIX, avoid, rng)
-        .or_else(|| pick(nodes, LAYER_MIX, &none, rng))
-        .ok_or(Error::new(
-            Kind::DirectoryStale,
-            "no mix is online in the directory",
-        ))?;
-    let mix_back = pick(nodes, LAYER_MIX, avoid, rng)
-        .or_else(|| pick(nodes, LAYER_MIX, &none, rng))
-        .unwrap_or(mix);
+    let entry = pick_or_any(nodes, LAYER_ENTRY, avoid, random).ok_or(Error::new(
+        Kind::GatewayUnavailable,
+        "no entry gateway is online in the directory",
+    ))?;
+    let mix = pick_or_any(nodes, LAYER_MIX, avoid, random).ok_or(Error::new(
+        Kind::DirectoryStale,
+        "no mix is online in the directory",
+    ))?;
+    let mix_back = pick_or_any(nodes, LAYER_MIX, avoid, random).unwrap_or(mix);
     Ok(Route {
         entry,
         mix,

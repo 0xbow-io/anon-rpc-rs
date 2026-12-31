@@ -21,7 +21,7 @@ pub struct Writer<'a> {
 
 impl<'a> Writer<'a> {
     pub fn versioned(out: &'a mut Vec<u8>) -> Writer<'a> {
-        out.push(PAYLOAD_VERSION);
+        put_u8(out, PAYLOAD_VERSION);
         Writer { out }
     }
 
@@ -30,36 +30,38 @@ impl<'a> Writer<'a> {
     }
 
     pub fn u8(&mut self, value: u8) -> &mut Self {
-        self.out.push(value);
+        put_u8(self.out, value);
         self
     }
 
     pub fn bool(&mut self, value: bool) -> &mut Self {
-        self.u8(u8::from(value))
+        put_bool(self.out, value);
+        self
     }
 
     pub fn u16(&mut self, value: u16) -> &mut Self {
-        self.out.extend_from_slice(&value.to_le_bytes());
+        put_u16(self.out, value);
         self
     }
 
     pub fn u32(&mut self, value: u32) -> &mut Self {
-        self.out.extend_from_slice(&value.to_le_bytes());
+        put_u32(self.out, value);
         self
     }
 
     pub fn u64(&mut self, value: u64) -> &mut Self {
-        self.out.extend_from_slice(&value.to_le_bytes());
+        put_u64(self.out, value);
         self
     }
 
     pub fn len(&mut self, len: usize) -> &mut Self {
-        self.u64(len as u64)
+        put_len(self.out, len);
+        self
     }
 
     pub fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
-        self.len(bytes.len());
-        self.raw_bytes(bytes)
+        put_bytes(self.out, bytes);
+        self
     }
 
     pub fn raw_bytes(&mut self, bytes: &[u8]) -> &mut Self {
@@ -70,6 +72,48 @@ impl<'a> Writer<'a> {
     pub fn out(&mut self) -> &mut Vec<u8> {
         self.out
     }
+}
+
+pub(crate) fn put_u8(out: &mut Vec<u8>, value: u8) {
+    out.push(value);
+}
+
+pub(crate) fn put_bool(out: &mut Vec<u8>, value: bool) {
+    out.push(u8::from(value));
+}
+
+pub(crate) fn put_u16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+pub(crate) fn put_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+pub(crate) fn put_u64(out: &mut Vec<u8>, value: u64) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+pub(crate) fn put_len(out: &mut Vec<u8>, len: usize) {
+    put_u64(out, len as u64);
+}
+
+pub(crate) fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put_len(out, bytes.len());
+    out.extend_from_slice(bytes);
+}
+
+pub(crate) fn all_zero(bytes: &[u8]) -> bool {
+    let mut seen = 0u8;
+    let mut at = 0;
+    // Bound: one turn for each byte of `bytes`.
+    while at < bytes.len() {
+        if let Some(byte) = bytes.get(at) {
+            seen |= *byte;
+        }
+        at += 1;
+    }
+    seen == 0
 }
 
 pub struct Reader<'a> {
@@ -177,7 +221,7 @@ impl<'a> Reader<'a> {
     }
 
     pub fn finish_zero_padded(&self) -> Result<(), DecodeError> {
-        if self.rest.iter().all(|byte| *byte == 0) {
+        if all_zero(self.rest) {
             Ok(())
         } else {
             Err(DecodeError::Trailing)

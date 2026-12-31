@@ -7,6 +7,8 @@ use crate::kind::{Error, Kind};
 use crate::payload::{Fin, RejectCode, TUNNEL_ID_LEN, TunnelReply};
 use ecc_field::dit;
 
+mod receive;
+
 pub const SURBS_MIN: u32 = 2;
 pub const SURBS_MAX: u32 = 16;
 pub const HOLD_MS: u32 = 15_000;
@@ -478,39 +480,13 @@ impl Tunnel {
     }
 
     fn place(&mut self, offset: u64, data: &[u8]) {
-        if data.is_empty() {
-            return;
-        }
-        if offset > self.delivered {
-            let duplicate = self.held.iter().any(|(at, _)| *at == offset);
-            if !duplicate && self.held.len() < HELD_MAX {
-                self.held.push((offset, data.to_vec()));
-            }
-            return;
-        }
-        self.accept(offset, data);
-        // Bound: each turn removes one held part, at most `HELD_MAX`.
-        while let Some(at) = self.held.iter().position(|(at, _)| *at <= self.delivered) {
-            let (offset, part) = self.held.swap_remove(at);
-            self.accept(offset, &part);
-        }
-    }
-
-    fn accept(&mut self, offset: u64, data: &[u8]) {
-        let end = offset.saturating_add(data.len() as u64);
-        if end <= self.delivered || sim_canary!("tunnel-skips-offsets") {
-            if sim_canary!("tunnel-skips-offsets") {
-                self.inbox.extend(data.iter().copied());
-                self.delivered = self.delivered.max(end);
-            }
-            return;
-        }
-        let skip = usize::try_from(self.delivered - offset).unwrap_or(usize::MAX);
-        let fresh = data.get(skip..).unwrap_or_default();
-        let room = INBOX_MAX.saturating_sub(self.inbox.len());
-        let take = fresh.len().min(room);
-        self.inbox.extend(fresh.iter().take(take).copied());
-        self.delivered += take as u64;
+        receive::place(
+            &mut self.delivered,
+            &mut self.inbox,
+            &mut self.held,
+            offset,
+            data,
+        );
     }
 
     pub fn teardown(&mut self) -> Option<Exchange> {

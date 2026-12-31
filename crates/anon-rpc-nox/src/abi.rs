@@ -1,6 +1,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::bincode::all_zero;
 use crate::primitives::keccak256;
 
 pub const WORD: usize = 32;
@@ -47,7 +48,7 @@ fn word(data: &[u8], at: usize) -> Result<&[u8; WORD], AbiError> {
 }
 
 pub fn word_u64(word: &[u8; WORD]) -> Result<u64, AbiError> {
-    if word[..WORD - 8].iter().any(|byte| *byte != 0) {
+    if !all_zero(&word[..WORD - 8]) {
         return Err(AbiError::TooLarge);
     }
     let mut low = [0u8; 8];
@@ -80,7 +81,7 @@ fn dynamic_string(data: &[u8], head: &[u8; WORD]) -> Result<String, AbiError> {
     let padding = data
         .get(start + len..start + padded)
         .ok_or(AbiError::Short)?;
-    if padding.iter().any(|byte| *byte != 0) {
+    if !all_zero(padding) {
         return Err(AbiError::NotCanonical);
     }
     let text = core::str::from_utf8(bytes).map_err(|_| AbiError::Utf8)?;
@@ -165,23 +166,17 @@ pub fn decimal_u256(word: &[u8; WORD]) -> String {
 }
 
 pub fn is_zero(word: &[u8; WORD]) -> bool {
-    word.iter().all(|byte| *byte == 0)
+    all_zero(word)
 }
 
 pub fn encode_profile(profile: &Profile) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&profile.sphinx_key);
-    let strings = [&profile.url, &profile.ingress_url, &profile.metadata_url];
     let mut tail = Vec::new();
     let mut offset = PROFILE_WORDS * WORD;
-    for text in strings {
-        push_u64(&mut out, offset as u64);
-        push_u64(&mut tail, text.len() as u64);
-        tail.extend_from_slice(text.as_bytes());
-        let padded = text.len().div_ceil(WORD) * WORD;
-        tail.resize(tail.len() + padded - text.len(), 0);
-        offset += WORD + padded;
-    }
+    offset = push_string(&mut out, &mut tail, offset, &profile.url);
+    offset = push_string(&mut out, &mut tail, offset, &profile.ingress_url);
+    push_string(&mut out, &mut tail, offset, &profile.metadata_url);
     out.extend_from_slice(&profile.stake);
     push_u64(&mut out, 0);
     push_u64(&mut out, u64::from(profile.registered));
@@ -189,6 +184,15 @@ pub fn encode_profile(profile: &Profile) -> Vec<u8> {
     push_u64(&mut out, u64::from(profile.frozen));
     out.extend_from_slice(&tail);
     out
+}
+
+fn push_string(out: &mut Vec<u8>, tail: &mut Vec<u8>, offset: usize, text: &str) -> usize {
+    push_u64(out, offset as u64);
+    push_u64(tail, text.len() as u64);
+    tail.extend_from_slice(text.as_bytes());
+    let padded = text.len().div_ceil(WORD) * WORD;
+    tail.resize(tail.len() + padded - text.len(), 0);
+    offset + WORD + padded
 }
 
 pub fn push_u64(out: &mut Vec<u8>, value: u64) {

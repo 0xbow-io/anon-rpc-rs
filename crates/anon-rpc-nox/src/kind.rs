@@ -44,8 +44,8 @@ pub struct Error {
 }
 
 impl Error {
-    pub const fn new(kind: Kind, detail: &'static str) -> Error {
-        Error { kind, detail }
+    pub const fn new(of: Kind, detail: &'static str) -> Error {
+        Error { kind: of, detail }
     }
 }
 

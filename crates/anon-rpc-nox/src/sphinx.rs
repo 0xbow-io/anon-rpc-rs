@@ -262,7 +262,9 @@ fn filler(secrets: &Secrets) -> ([u8; ROUTING_LEN], usize) {
     let mut filler = [0u8; ROUTING_LEN];
     let mut len = 0;
     let relays = secrets.len().saturating_sub(1);
-    for hop in 0..relays {
+    let mut hop = 0;
+    // Bound: one turn for each relay of at most `HOPS_MAX` hops.
+    while hop < relays {
         let Some(shared) = secrets.get(hop) else {
             break;
         };
@@ -275,6 +277,7 @@ fn filler(secrets: &Secrets) -> ([u8; ROUTING_LEN], usize) {
         copy_into(filler.get_mut(len..grown), tail);
         len = grown;
         stream.wipe();
+        hop += 1;
     }
     if let (true, Some(last)) = (len > 0, secrets.last()) {
         let mut stream = [0u8; ROUTING_LEN];
@@ -287,8 +290,13 @@ fn filler(secrets: &Secrets) -> ([u8; ROUTING_LEN], usize) {
 
 fn xor_into(target: Option<&mut [u8]>, source: Option<&[u8]>) {
     if let (Some(target), Some(source)) = (target, source) {
-        for (t, s) in target.iter_mut().zip(source) {
-            *t ^= s;
+        let mut at = 0;
+        // Bound: one turn for each byte of the shorter of the two.
+        while at < target.len() && at < source.len() {
+            if let (Some(t), Some(s)) = (target.get_mut(at), source.get(at)) {
+                *t ^= s;
+            }
+            at += 1;
         }
     }
 }
@@ -307,11 +315,11 @@ pub enum FinalFill {
     Zero,
 }
 
-fn final_routing(
+fn final_routing<E: Entropy + ?Sized>(
     filler: &[u8],
     v2: bool,
     fill: FinalFill,
-    entropy: &mut dyn Entropy,
+    entropy: &mut E,
 ) -> [u8; ROUTING_LEN] {
     let mut routing = [0u8; ROUTING_LEN];
     routing[0] = HOP_FINAL;
@@ -325,7 +333,7 @@ fn final_routing(
     {
         entropy.fill(padding);
     }
-    copy_into(routing.get_mut(filler_start..), Some(filler));
+    copy_into(routing.get_mut(filler_start..ROUTING_LEN), Some(filler));
     routing
 }
 
@@ -340,10 +348,10 @@ fn relay_routing(
     routing[1] = u8::try_from(next.len()).map_err(|_| SphinxError::AddressTooLong)?;
     routing[2..ADDRESS_AT].copy_from_slice(next_mac);
     let end = ADDRESS_AT + next.len();
-    let address = routing
-        .get_mut(ADDRESS_AT..end)
-        .ok_or(SphinxError::AddressTooLong)?;
-    address.copy_from_slice(next);
+    match routing.get_mut(ADDRESS_AT..end) {
+        Some(address) => address.copy_from_slice(next),
+        None => return Err(SphinxError::AddressTooLong),
+    }
     if v2 {
         routing[RELAY_FLAG_AT] = REPLY_V2_FLAG;
     }
