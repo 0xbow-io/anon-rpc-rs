@@ -42,7 +42,7 @@ export function Demo() {
                 Bootstrap RPC URL
               </span>
             </label>
-            <input id="bootstrap" placeholder="https://ethereum-rpc.publicnode.com" spellCheck={false} />
+            <input id="bootstrap" placeholder="https://public-eth.nownodes.io" spellCheck={false} />
           </div>
           <div className="field">
             <label htmlFor="worker-rpc">
@@ -51,7 +51,7 @@ export function Demo() {
               </span>
             </label>
             <div className="row">
-              <input id="worker-rpc" placeholder="https://ethereum-rpc.publicnode.com" spellCheck={false} />
+              <input id="worker-rpc" placeholder="https://public-eth.nownodes.io" spellCheck={false} />
               <button id="copy" type="button" className="ghost" title="Copy the bootstrap URL here">
                 Use same
               </button>

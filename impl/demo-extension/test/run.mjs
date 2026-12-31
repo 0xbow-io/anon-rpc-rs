@@ -231,7 +231,7 @@ const errors = [];
 // The first entry of the popup's PUBLIC_RPCS list. The prefill probe asks each
 // in order for eth_chainId and takes the first that answers as mainnet, so
 // answering this one makes the probe deterministic.
-const FIRST_PUBLIC_RPC = "https://ethereum-rpc.publicnode.com";
+const FIRST_PUBLIC_RPC = "https://public-eth.nownodes.io";
 let probeHits = 0;
 
 /**

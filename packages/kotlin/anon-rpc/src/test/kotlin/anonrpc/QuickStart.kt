@@ -13,7 +13,7 @@ suspend fun quickStart(context: Context) {
     // A standard request, routed over Tor.
     val response = worker.fetch(
         AnonRpcRequest(
-            url = "https://ethereum-rpc.publicnode.com",
+            url = "https://public-eth.nownodes.io",
             method = "POST",
             headers = listOf("content-type" to "application/json"),
             body = AnonRpcRequest.Body.Bytes(

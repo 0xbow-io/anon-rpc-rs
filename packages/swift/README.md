@@ -57,7 +57,7 @@ let worker = try AnonRpcWorker.tor()
 // try await worker.ready()
 
 // A standard URLRequest, routed over Tor.
-var request = URLRequest(url: URL(string: "https://ethereum-rpc.publicnode.com")!)
+var request = URLRequest(url: URL(string: "https://public-eth.nownodes.io")!)
 request.httpMethod = "POST"
 request.setValue("application/json", forHTTPHeaderField: "content-type")
 request.httpBody = Data(

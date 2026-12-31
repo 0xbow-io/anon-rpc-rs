@@ -12,7 +12,7 @@ Future<String> blockNumber() async {
   // A standard request, routed over Tor.
   final response = await worker.fetch(
     AnonRpcRequest(
-      Uri.parse('https://ethereum-rpc.publicnode.com'),
+      Uri.parse('https://public-eth.nownodes.io'),
       method: 'POST',
       headers: [('content-type', 'application/json')],
       body: '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}',
