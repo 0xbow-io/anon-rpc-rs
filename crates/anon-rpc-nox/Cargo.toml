@@ -43,6 +43,10 @@ keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", version = "0.1.0-
 sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", version = "0.1.0-alpha.0", default-features = false }
 x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", version = "0.1.0-alpha.0", default-features = false }
 
+[[example]]
+name = "nox_dudect"
+required-features = ["node"]
+
 [[test]]
 name = "vectors"
 required-features = ["node"]
