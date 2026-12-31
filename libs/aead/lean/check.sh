@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compiles the ChaCha20-Poly1305 and AES-GCM specification and runs it on every vector file under
-# vectors/.
+# Compiles the ChaCha20-Poly1305, AES-GCM and AES-GCM-SIV specification and runs it on every
+# vector file under vectors/.
 set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"
 readonly LIB=Aead

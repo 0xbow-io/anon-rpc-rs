@@ -48,6 +48,15 @@ import AesGcm.Proofs.CgoI686
 import AesGcm.Proofs.CgoDecI686
 import AesGcm.Proofs.CtrAndroid
 import AesGcm.Proofs.CgoAndroid
+import AesGcm.Proofs.SivBlock
+import AesGcm.Proofs.SivCtr
+import AesGcm.Proofs.SivArmv8
+import AesGcm.Proofs.SivHash
+import AesGcm.Proofs.SivX86
+import AesGcm.Proofs.SivWasm32
+import AesGcm.Proofs.SivArmv7
+import AesGcm.Proofs.SivI686
+import AesGcm.Proofs.SivAndroid
 
 open Lean Elab Command
 
@@ -234,3 +243,32 @@ elab "#audit_axioms" : command => do
 #print axioms AesGcm.Cgo.Android.encrypt_spec
 #print axioms AesGcm.Cgo.Android.dec_new_spec
 #print axioms AesGcm.Cgo.Android.decrypt_spec
+#print axioms AesGcm.SivBlock.new_spec
+#print axioms AesGcm.SivBlock.encrypt4_spec
+#print axioms AesGcm.SivBlock.encrypt_spec
+#print axioms AesGcm.SivCtr.counterBlock_eq
+#print axioms AesGcm.SivCtr.siv_ctr_with_spec
+#print axioms AesGcm.SivArmv8.siv_ctr_armv8_spec
+#print axioms AesGcm.SivArmv8.siv_ctr_spec
+#print axioms AesGcm.SivHash.ghash_segments_spec
+#print axioms AesGcm.SivHash.hash_segments_pmull_spec
+#print axioms AesGcm.SivHash.hash_segments_spec
+#print axioms AesGcm.SivX86.new_spec
+#print axioms AesGcm.SivX86.encrypt_spec
+#print axioms AesGcm.SivX86.siv_ctr_spec
+#print axioms AesGcm.SivX86.hash_segments_spec
+#print axioms AesGcm.SivWasm32.new_spec
+#print axioms AesGcm.SivWasm32.encrypt_spec
+#print axioms AesGcm.SivWasm32.siv_ctr_spec
+#print axioms AesGcm.SivWasm32.hash_segments_spec
+#print axioms AesGcm.SivArmv7.new_spec
+#print axioms AesGcm.SivArmv7.encrypt_spec
+#print axioms AesGcm.SivArmv7.siv_ctr_spec
+#print axioms AesGcm.SivArmv7.hash_segments_spec
+#print axioms AesGcm.SivI686.new_spec
+#print axioms AesGcm.SivI686.encrypt_spec
+#print axioms AesGcm.SivI686.siv_ctr_spec
+#print axioms AesGcm.SivI686.hash_segments_spec
+#print axioms AesGcm.SivAndroid.new_spec
+#print axioms AesGcm.SivAndroid.encrypt_spec
+#print axioms AesGcm.SivAndroid.siv_ctr_spec
