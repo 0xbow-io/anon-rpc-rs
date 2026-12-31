@@ -33,6 +33,22 @@ Apple M5 Max, aarch64-apple-darwin, 2026-12-20, load average 11 to 44. Instructi
 
 `channel` showed no change at any level here, and through the C ABI its levels 2 and 3 cost the burst instructions, so it stays at `z`. The poll-loop throughput cases spend their time in the kernel, and their runs spread wider than any level's change. The http1 chunked body decoder stays slower than a loop over httparse's `parse_chunk_size` at every level (837 against 674 ns), so that gap is in the code.
 
+### Mixnet crates
+
+The crates that only the native Nym and Nox clients use were swept the same way on an Apple M5 Max on 2026-12-31. The values are instructions for the whole process, the minimum of 3 runs, and the text is the crate's bytes in the bench binary.
+
+| Crate | Bench and case | `z` | `s` | `2` | `3` | 3/z | Text at `z`, `3` |
+|---|---|---:|---:|---:|---:|---:|---:|
+| blake3-hash | `b3-lthash-150`, 100,000 operations | 1.582G | 1.420G | 1.150G | 1.152G | 0.728 | 61,100, 100,060 |
+| blake2-hash | `b2-mac256` over 2 KiB, 200,000 operations | 5.889G | 5.527G | 5.302G | 5.304G | 0.901 | 13,432, 13,224 |
+| aes-gcm-siv-aead | AES-256-GCM-SIV seal of 1 KiB, 200,000 times | 1.230G | 0.901G | 0.883G | 0.882G | 0.718 | 2,592, 3,820 |
+| websocket-client | the `bench` example | 642.7M | 564.2M | 541.1M | 542.1M | 0.843 | 1,812, 1,732 |
+| tcpip-client | the `cpu` example, 200 rounds | 659.9M | 574.2M | 542.1M | 541.9M | 0.821 | 8,956, 8,608 |
+| anon-rpc-nym | the `lioness-encrypt` timing check, 20,000 samples | 12.998G | 12.949G | 12.732G | 12.746G | 0.981 | 10,324, 21,824 |
+| anon-rpc-nox | the `packet-secret` timing check, 4,000 samples | 26.643G | 26.455G | 26.220G | 26.181G | 0.983 | 8,196, 19,728 |
+
+Levels 2 and 3 agree within 0.2%, so these crates take 3 like the other rows. The two client crates spend most of their time in `ecc-25519` and the hash and cipher crates, which have rows of their own.
+
 ## Calls through the C ABI
 
 `anon-rpc`, `anon-rpc-wire`, `http2` and `channel` run on every native call: the worker's fetch path, the wire codec that each host's JSON crosses, the HTTP/2 framing and the mailboxes between the host and the network thread. They were measured in the C ABI library for aarch64-apple-darwin, built as `release.yml` builds it, `cargo rustc --release -p anon-rpc-c-abi --crate-type cdylib`, with one crate's level given by `--config`. One change only: the direct worker trusted a test root in place of the Mozilla roots, so it could reach a loopback server. A C caller made the calls as the Swift and Kotlin hosts do: `anon_rpc_worker_fetch`, a completion queue, and `anon_rpc_body_try_read` before a notify. The servers were hyper 1 over rustls on loopback, TLS 1.3, with seven origins offering `http/1.1` alone or `h2` and `http/1.1`. The cases:
