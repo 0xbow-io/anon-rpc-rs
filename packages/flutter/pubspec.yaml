@@ -11,7 +11,6 @@ environment:
 
 dependencies:
   code_assets: ^2.1.0
-  ffi: ^2.2.0
   flutter:
     sdk: flutter
   hooks: ^2.2.0

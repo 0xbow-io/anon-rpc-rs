@@ -141,7 +141,7 @@ Reading a certificate's RSASSA-PSS key and signature identifiers and checking on
 | 4,096 bits | 9,160 | 4,672 | 13,200 |
 | 8,192 bits | 15,320 | 5,696 | 27,872 |
 
-The seven copies of the exponentiation in `rsa-verify` stay out of line, so each verification takes the stack of its own size. The counting allocator and the stack painter are the crate `rsa-bench-meter`, the library's only `unsafe` code.
+The seven copies of the exponentiation in `rsa-verify` stay out of line, so each verification takes the stack of its own size. The counting allocator and the stack painter are the crate `rsa-bench-meter` in `bench/meter`, the library's only `unsafe` code.
 
 ## Proofs
 

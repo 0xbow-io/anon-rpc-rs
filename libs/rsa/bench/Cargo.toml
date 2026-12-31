@@ -30,7 +30,7 @@ path = "src/bin/size_rustcrypto.rs"
 # The hex codec.
 ct-hex = { path = "../../ct/crates/hex" }
 ecc-field = { path = "../../ecc/crates/field" }
-rsa-bench-meter = { path = "../crates/rsa-bench-meter" }
+rsa-bench-meter = { path = "meter" }
 rsa-verify = { path = "../crates/rsa-verify" }
 rsa = { version = "=0.10.0", default-features = false, features = ["std", "pkcs1v15"] }
 sha2 = { version = "0.11", features = ["oid"] }

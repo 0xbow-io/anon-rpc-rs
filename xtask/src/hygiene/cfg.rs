@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use crate::rust::{Kind, LitKind, Syntax};
 
-const TOOLING_FEATURES: &[&str] = &["fuzz", "serde-reference", "sim", "test-route"];
+const TOOLING_FEATURES: &[&str] = &["fuzz", "sim", "test-route"];
 const TOOLING_CFGS: &[&str] = &["test", "kani", "fuzzing", "miri"];
 const CFG_NESTING_MAX: usize = 32;
 const META_ITEMS_MAX: usize = 4096;

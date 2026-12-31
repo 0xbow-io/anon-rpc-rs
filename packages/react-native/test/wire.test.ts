@@ -1,14 +1,15 @@
 // The generated codecs against the wire catalog's conformance cases.
 
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { describe, test } from "node:test";
 
 import { RpcError, roundTrip } from "../src/wire.g";
 
 type Case = { name: string; json: unknown };
 
 const document = JSON.parse(
-  readFileSync(join(__dirname, "../../../crates/anon-rpc-wire/conformance/wire.json"), "utf8"),
+  readFileSync(new URL("../../../crates/anon-rpc-wire/conformance/wire.json", import.meta.url), "utf8"),
 ) as { types: Record<string, { valid: Case[]; invalid?: Case[] }> };
 
 /** Whether two JSON trees are equal, comparing objects without regard to field order. */
@@ -24,14 +25,13 @@ function same(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-describe.each(Object.entries(document.types))("%s", (name, cases) => {
-  test.each(cases.valid.map((c) => [c.name, c.json]))("decodes and encodes %s", (_, json) => {
-    expect(same(roundTrip(name, json), json)).toBe(true);
+for (const [type, { valid, invalid = [] }] of Object.entries(document.types)) {
+  describe(type, () => {
+    for (const { name, json } of valid) {
+      test(`decodes and encodes ${name}`, () => assert.ok(same(roundTrip(type, json), json)));
+    }
+    for (const { name, json } of invalid) {
+      test(`refuses ${name}`, () => assert.throws(() => roundTrip(type, json), RpcError));
+    }
   });
-  const invalid = (cases.invalid ?? []).map((c) => [c.name, c.json]);
-  if (invalid.length > 0) {
-    test.each(invalid)("refuses %s", (_, json) => {
-      expect(() => roundTrip(name, json)).toThrow(RpcError);
-    });
-  }
-});
+}

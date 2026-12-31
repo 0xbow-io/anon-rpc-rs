@@ -34,13 +34,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
-        with:
-          tool: osv-scanner@2.7.0,zizmor@1.31.1
+      - run: node tools/ci/install.mjs bun osv-scanner zizmor
 
       # zizmor's known-vulnerable-actions audit checks each pinned action
       # release against GitHub's advisory database. Exit status 10 to 14

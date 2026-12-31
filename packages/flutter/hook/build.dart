@@ -34,7 +34,12 @@ void main(List<String> args) async {
     // Building the shared library alone lets the release profile's LTO run,
     // which Cargo skips while the crate's rlib is built in the same step.
     const rustc = ['rustc', '--release', '--locked', '-p', 'anon-rpc-c-abi', '--crate-type', 'cdylib'];
-    final command = [...rustc, '--target', rustTarget];
+    // The standard library's panic messages name its sources, which a
+    // toolchain with the rust-src component has under the builder's home
+    // directory.
+    final sysroot = await _output('rustc', ['--print', 'sysroot'], root);
+    final remap = "target.'cfg(all())'.rustflags=['--remap-path-prefix=$sysroot=/rust']";
+    final command = [...rustc, '--target', rustTarget, '--config', remap];
     final environment = switch (code.targetOS) {
       // The NDK's clang wrapper for the target at the app's minimum API
       // level links the library.
@@ -127,9 +132,12 @@ Uri _manifest(Directory directory) {
 }
 
 /// The path of the Apple SDK [sdk].
-Future<String> _sdk(String sdk) async {
-  final result = await Process.run('xcrun', ['--sdk', sdk, '--show-sdk-path']);
-  if (result.exitCode != 0) throw Exception('xcrun --sdk $sdk failed:\n${result.stderr}');
+Future<String> _sdk(String sdk) => _output('xcrun', ['--sdk', sdk, '--show-sdk-path']);
+
+/// What [command] prints, run in [directory].
+Future<String> _output(String command, List<String> arguments, [Uri? directory]) async {
+  final result = await Process.run(command, arguments, workingDirectory: directory?.toFilePath());
+  if (result.exitCode != 0) throw Exception('$command ${arguments.join(' ')} failed:\n${result.stderr}');
   return (result.stdout as String).trim();
 }
 

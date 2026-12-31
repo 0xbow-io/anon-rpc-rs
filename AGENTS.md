@@ -21,11 +21,12 @@ While you work, run the checks that cover your change. Run the full suites once,
 
 ## Gotchas
 
-- The root `Cargo.lock` names no third-party crate, and CI fails if it does. Code that needs one, such as a bench, a fuzz target or a comparison with Arti, goes in a side workspace with its own lockfile. `cargo test --workspace` skips those, and a new dependency between first-party crates makes their lockfiles stale: refresh each one that depends on the crate you changed.
+- The root `Cargo.lock` names no third-party crate, and CI fails if it does. Code that needs one, such as a bench, a fuzz target or a comparison with Arti, goes in a side workspace with its own lockfile. `cargo test --workspace` skips those, and a new dependency between first-party crates makes their lockfiles stale. `cargo xtask generate` refreshes them, and CI fails on a stale one.
 - A new crate needs an entry in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs`, or in `TOOLING` in `xtask/src/hygiene/coverage.rs` with its reason.
 - A Rust change in a crate that has a `lean/` directory needs `lean/check.sh --regen` and the repaired proofs in the same change, even when it only moves a line. Aeneas doesn't translate iterator chains, slice patterns or an early return inside a loop.
 - Run Lake only through `lean/harness/check.sh`. Lake runs git in its package directories, and an inherited `GIT_DIR` points it at this repository. The extractions of the SIMD kernels match the committed files only on an aarch64 host.
 - `cargo xtask generate` needs `bun install` in `impl/`.
+- CI uses only GitHub's own actions. Other tools come from `tools/ci/install.mjs`, which checks each download against the SHA-256 in `tools/ci/downloads.json`, so a version bump changes the URLs and hashes there too.
 - The release installs `impl/` with `--production`, so a package that a harness build needs goes in `dependencies` in `impl/package.json`.
 
 ## Testing
@@ -36,7 +37,7 @@ Every bug fix adds a check that failed before the fix.
 
 ## Design rules
 
-- **Dependencies:** everything in the release trees of the published crates is first-party. The exceptions are the adapters for third-party APIs (`anon-rpc-alloy`, `anon-rpc-tower`, `anon-rpc-okhttp` and `anon_rpc_rs_http`), `kotlinx-coroutines` in the Kotlin library, and `ffi`, `hooks` and `code_assets` in the Flutter package.
+- **Dependencies:** everything in the release trees of the published crates is first-party. The exceptions are the adapters for third-party APIs (`anon-rpc-alloy`, `anon-rpc-tower`, `anon-rpc-okhttp` and `anon_rpc_rs_http`), `kotlinx-coroutines` in the Kotlin library, and `hooks` and `code_assets` in the Flutter package.
 - **Tor policy:** Arti decides how the Tor client behaves. When the client has to differ, give the reason in the README of that module under `crates/anon-rpc-tor/src/`, and excuse exactly that case in the fuzz target.
 - **Seams:** `crates/anon-rpc-tor` takes time, randomness, socket events and storage results from its driver, which carries out its I/O. The seeds replay only through that seam.
 - **State** has one owner behind a bounded mailbox. A lock needs an OS or FFI boundary that forces it.

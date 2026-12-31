@@ -19,8 +19,8 @@ path = "src/bin/measure.rs"
 ct-hex = { path = "../../ct/crates/hex" }
 rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs", "ring"] }
 tls-client = { path = "../crates/tls-client" }
-tls-client-aws-lc = { path = "../crates/tls-client-aws-lc" }
-tls-testkit = { path = "../crates/tls-testkit" }
+tls-client-aws-lc = { path = "../oracles/tls-client-aws-lc" }
+tls-testkit = { path = "../oracles/tls-testkit" }
 x509-verify = { path = "../../x509/crates/x509-verify" }
 
 [workspace]

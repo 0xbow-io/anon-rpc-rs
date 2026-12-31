@@ -78,9 +78,11 @@ anon-rpc = { opt-level = 3 }
 # The final crates set the level of the LTO pass. cargo builds every other
 # crate as bitcode for that pass, and rustc leaves vectorization, unrolling
 # and inlining across crates to it, so at `z` no row above gets them. The
-# browser module's build script sets 3 throughout.
-anon-rpc-c-abi = { opt-level = 3 }
-anon-rpc-node = { opt-level = 3 }
+# browser module's build script sets 3 throughout. The shared libraries and
+# the tool ship without their local symbols, 13% of a library.
+anon-rpc-c-abi = { opt-level = 3, strip = "symbols" }
+anon-rpc-node = { opt-level = 3, strip = "symbols" }
+anon-rpc-specifier = { strip = "symbols" }
 anon-rpc-tor = { opt-level = 3 }
 anon-rpc-tor-native = { opt-level = 3 }
 anon-rpc-wire = { opt-level = 3 }

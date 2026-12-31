@@ -63,14 +63,8 @@ jobs:
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
       # Foundry: anvil for the site smoke test's local chain.
-      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
-        with:
-          version: v1.8.6
+      - run: node ../tools/ci/install.mjs bun foundry
 
       - run: bun install --frozen-lockfile
 
@@ -94,11 +88,8 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox
 
       # Firefox for the browser-extension Firefox e2e. Playwright's Firefox
-      # cannot load extensions, so it is a real Firefox driven through the
-      # geckodriver the runner image provides.
-      - uses: browser-actions/setup-firefox@0bc507ddf224827e3b1af68e014d5e42ab93e795 # v1.7.2
-        with:
-          firefox-version: latest
+      # cannot load extensions, so it is the release Firefox that the runner
+      # image provides, driven through the image's geckodriver.
       - run: |
           echo "FIREFOX_BIN=$(command -v firefox)" >> "$GITHUB_ENV"
           echo "GECKODRIVER=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
@@ -144,9 +135,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
+      - run: node tools/ci/install.mjs bun
 
       - run: bun install --frozen-lockfile --cwd packages/node
 
@@ -164,10 +153,10 @@ jobs:
         # Gradle runs on.
         include:
           - agp: "9.4.1"
-            gradle: "9.8.2"
+            gradle: gradle
             java: "25"
           - agp: "8.11.0"
-            gradle: "8.14.6"
+            gradle: gradle-8
             java: "21"
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -180,10 +169,9 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
+          cache: gradle
 
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-        with:
-          gradle-version: ${{ matrix.gradle }}
+      - run: node tools/ci/install.mjs ${{ matrix.gradle }}
 
       # Host JVM unit tests: Gradle builds the host C ABI library and its
       # JNI adapter. The device and live tests run in tor-live.yml.
@@ -214,9 +202,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.8
+      - run: node tools/ci/install.mjs flutter
 
       - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
@@ -281,9 +267,7 @@ jobs:
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
+      - run: node tools/ci/install.mjs bun
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -343,6 +327,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+          cache: gradle
 
       # The NDK that the Kotlin SDK pins; the runner image carries other
       # versions.
@@ -350,9 +335,7 @@ jobs:
 
       - run: rustup target add x86_64-linux-android
 
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-        with:
-          gradle-version: "9.8.2"
+      - run: node tools/ci/install.mjs gradle
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -403,22 +386,20 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
+          # The app builds with its own Gradle wrapper.
+          cache: gradle
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
+      - run: node tools/ci/install.mjs bun
 
-      # The NDK that React Native pins; the runner image carries other
-      # versions.
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006"'
-
-      # Caches the app's Gradle dependencies; the app builds with its own
-      # Gradle wrapper.
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      # The NDK that React Native pins, since the runner image carries other
+      # versions, and the emulator with its image.
+      - run: >-
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006"
+          emulator platform-tools "system-images;android-36;google_atd;x86_64"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -449,17 +430,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          # Google's automated-test image, built for headless CI: the full
-          # API 37 image does not boot within the action's ten minutes on
-          # these two-core runners. API 36 is the compileSdk and targetSdk
-          # the module and the apps build against.
-          api-level: 36
-          arch: x86_64
-          target: google_atd
-          working-directory: packages/react-native/${{ matrix.app }}
-          script: node ../example/check.mjs android android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
+      - run: >-
+          "$GITHUB_WORKSPACE/tools/ci/emulator.sh" node ../example/check.mjs android
+          android/app/build/outputs/apk/debug/app-debug.apk emulator-5554
+        working-directory: packages/react-native/${{ matrix.app }}
 
   package:
     if: inputs.package

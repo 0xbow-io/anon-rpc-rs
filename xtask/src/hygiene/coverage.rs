@@ -55,29 +55,19 @@ const TOOLING: &[(&str, &str)] = &[
         "libs/poll-loop/loom",
         "the loom models of the loop thread's start and the timer chunks",
     ),
-    (
-        "libs/json/fuzz/reference",
-        "the serde build of json that the fuzz checks compare against",
-    ),
-    ("libs/keccak/crates/keccak-kmac-bench", "benchmarks"),
     ("libs/ml-dsa/lean/vectors/oracle", "a vector oracle"),
-    ("libs/rsa/crates/rsa-bench-meter", "benchmarks"),
-    ("libs/sha2/crates/sha2-hmac-bench", "benchmarks"),
+    ("libs/rsa/bench/meter", "benchmarks"),
     (
-        "libs/tls/crates/tls-client-aws-lc",
+        "libs/tls/oracles/tls-client-aws-lc",
         "the provider that the benchmarks and fuzz targets compare against",
     ),
-    ("libs/tls/crates/tls-testkit", "test support"),
+    ("libs/tls/oracles/tls-testkit", "test support"),
     ("libs/tls/lean/vectors/generator", "a vector generator"),
     (
         "libs/tls-stream/interop",
         "tls-stream's tests against rustls peers and oracles",
     ),
-    ("libs/xwing-mlkem/crates/xwing-mlkem-bench", "benchmarks"),
-    (
-        "libs/xwing-mlkem/crates/xwing-mlkem-bench/wasm-fuel",
-        "benchmarks",
-    ),
+    ("libs/xwing-mlkem/bench/wasm-fuel", "benchmarks"),
 ];
 
 struct Coverage<'a> {
@@ -92,6 +82,7 @@ const NEGATIVE: &[&str] = &[
     "libs/neither",
     "libs/scanned/fuzz",
     "crates/anon-rpc/bench",
+    "libs/exempt/crates/exempt/fuzz",
 ];
 
 const NEGATIVE_EXPECTED: &[&str] = &[
@@ -99,6 +90,7 @@ const NEGATIVE_EXPECTED: &[&str] = &[
     "libs/unscanned-gone is scanned but holds no package",
     "libs/both is both scanned and exempt",
     "libs/exempt-gone is exempt but holds no package",
+    "libs/exempt/crates/exempt/fuzz is in a library's crates/ but is not a release crate",
 ];
 
 pub(crate) fn self_test() -> Result<(), String> {
@@ -156,8 +148,27 @@ impl Coverage<'_> {
                 Some(format!("{entry} is exempt but holds no package"))
             }
         });
-        uncovered.chain(unscanned).chain(stale).collect()
+        let misplaced = packages
+            .iter()
+            .filter(|package| {
+                in_library_crates(package) && !SHIPPED_CRATES.contains(&package.as_str())
+            })
+            .map(|package| {
+                format!("{package} is in a library's crates/ but is not a release crate")
+            });
+        uncovered
+            .chain(unscanned)
+            .chain(stale)
+            .chain(misplaced)
+            .collect()
     }
+}
+
+fn in_library_crates(package: &str) -> bool {
+    package
+        .strip_prefix("libs/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, rest)| rest.starts_with("crates/"))
 }
 
 fn in_tooling_directory(package: &str) -> bool {

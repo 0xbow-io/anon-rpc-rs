@@ -3,6 +3,8 @@
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -36,6 +38,10 @@ const manifest = fileURLToPath(new URL("../../../crates/anon-rpc-node/Cargo.toml
 const cargo = ["build", "--manifest-path", manifest, "--lib", "--message-format=json-render-diagnostics"];
 if (release) cargo.push("--release");
 if (at >= 0) cargo.push("--target", target);
+// The standard library's panic messages name its sources, which a toolchain
+// with the rust-src component has under the builder's home directory.
+const sysroot = run("rustc", ["--print", "sysroot"], { cwd: fileURLToPath(new URL("../../../", import.meta.url)) }).trim();
+cargo.push("--config", `target.'cfg(all())'.rustflags=['--remap-path-prefix=${sysroot}=/rust']`);
 const output = run("cargo", cargo, { stdio: ["ignore", "pipe", "inherit"] });
 const library = output
   .split("\n")
@@ -45,6 +51,9 @@ const library = output
   .flatMap((message) => message.filenames)
   .find((file) => /\.(dylib|so|dll)$/.test(file));
 if (!library) throw new Error("cargo built no add-on library");
+if (release && readFileSync(library).includes(join(homedir(), sep))) {
+  throw new Error(`${library} holds the path of your home directory; build it without RUSTFLAGS set`);
+}
 
 const native = new URL("../native/", import.meta.url);
 mkdirSync(native, { recursive: true });

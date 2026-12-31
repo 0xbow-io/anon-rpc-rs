@@ -6564,7 +6564,7 @@ def read.Parser.finish
       ok (core.result.Result.Err e, self1)
 
 /-- [json::decode_whole]:
-    Source: 'libs/json/crates/json/src/lib.rs', lines 88:0-92:1 -/
+    Source: 'libs/json/crates/json/src/lib.rs', lines 80:0-84:1 -/
 def decode_whole
   {T : Type _} (deDecodeInst : de.Decode T) (parser : read.Parser) :
   Result ((core.result.Result T error.Error) × read.Parser)
@@ -6590,7 +6590,7 @@ def decode_whole
     ok (r1, parser1)
 
 /-- [json::parse_str]:
-    Source: 'libs/json/crates/json/src/lib.rs', lines 77:0-85:1 -/
+    Source: 'libs/json/crates/json/src/lib.rs', lines 69:0-77:1 -/
 def parse_str
   {T : Type _} (deDecodeInst : de.Decode T) (src : Str) :
   Result (core.result.Result T error.Error)
@@ -6606,7 +6606,7 @@ def parse_str
     ok (core.result.Result.Err e1)
 
 /-- [json::from_str]:
-    Source: 'libs/json/crates/json/src/lib.rs', lines 69:0-74:1
+    Source: 'libs/json/crates/json/src/lib.rs', lines 61:0-66:1
     Visibility: public -/
 def from_str
   {T : Type _} (deDecodeInst : de.Decode T) (src : Str) :
@@ -6618,7 +6618,7 @@ def from_str
   | some decoded => ok (core.result.Result.Ok decoded)
 
 /-- [json::from_slice]:
-    Source: 'libs/json/crates/json/src/lib.rs', lines 127:0-136:1
+    Source: 'libs/json/crates/json/src/lib.rs', lines 119:0-128:1
     Visibility: public -/
 def from_slice
   {T : Type _} (deDecodeInst : de.Decode T) (bytes : Slice Std.U8) :
@@ -6648,7 +6648,7 @@ def ser.Writer.new : Result ser.Writer := do
   ok { out := s, floats := none }
 
 /-- [json::encode_string]:
-    Source: 'libs/json/crates/json/src/lib.rs', lines 172:0-176:1
+    Source: 'libs/json/crates/json/src/lib.rs', lines 164:0-168:1
     Visibility: public -/
 def encode_string
   {T : Type _} (serEncodeInst : ser.Encode T) (value : T) : Result String := do

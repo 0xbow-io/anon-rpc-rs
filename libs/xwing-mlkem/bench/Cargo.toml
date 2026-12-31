@@ -40,7 +40,7 @@ harness = false
 
 [dependencies]
 libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem768", "mlkem1024"] }
-ml-kem = { package = "provisional-ml-kem", path = "../ml-kem", default-features = false }
+ml-kem = { package = "provisional-ml-kem", path = "../crates/ml-kem", default-features = false }
 ml-kem-reference = { package = "ml-kem", version = "0.3.4" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -52,5 +52,5 @@ libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["ml
 
 [dev-dependencies]
 curve25519-dalek = "5.0.0"
-x25519 = { package = "provisional-x25519", path = "../../../ecc/crates/x25519" }
+x25519 = { package = "provisional-x25519", path = "../../ecc/crates/x25519" }
 x25519-dalek = "3.0.0"

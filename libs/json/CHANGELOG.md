@@ -7,7 +7,7 @@ The json library has no release, and its API might change before 0.1.0.
 ### Added
 
 - The codec, moved from the Privacy Pools v2 Rust SDK, which gives the text, values and errors of `serde_json` 1.0. It has `Decode`, `Encode`, `Parser`, `Writer`, `Value`, `Map`, `Number`, `RawValue` and `CanonicalJson`, the `json!` macro, and the `from_*`, `to_*` and `encode_*` functions.
-- The `invariant-checks` feature, and the differential-oracle build in `fuzz/reference`, whose `serde-reference` feature adds the serde bridge and `via_serde`.
+- The `invariant-checks` feature.
 - The `Fields` and `Elements` traits, and `de::decode_struct_into`, `de::decode_tuple_into` and `de::decode_elements_into`, which read a struct, tuple or array into a type that owns its state, in place of a closure.
 - `de::StructTable`, `de::FieldSlots` and `de::decode_members`: one members reader for every derived struct, which reads the keys against a table of data and fills the struct's slots by field index.
 - `RawSpan`, a value's text borrowed from the input, and `RawMembers`, an object's members as names and spans, which refuses a repeated key as reading a `Value` does. The proved `value_end` sets the bounds of each span. A caller can read one member to choose a path, then decode the text with the proved readers and no `Value` between. Reading a 64-record array as spans takes 295,457 instructions, against 324,812 for a `Vec<&RawValue>` read by `serde_json`.

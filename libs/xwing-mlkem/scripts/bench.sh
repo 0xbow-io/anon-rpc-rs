@@ -1,10 +1,10 @@
 #!/bin/sh
 # Native counts are instructions retired (/usr/bin/time -l on macOS, perf stat on Linux). The
-# wasm counts are wasmtime fuel (executed wasm operators) from crates/xwing-mlkem-bench/wasm-fuel,
+# wasm counts are wasmtime fuel (executed wasm operators) from bench/wasm-fuel,
 # and the wasm wall times are wasmtime's.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-bench_dir="$root/crates/xwing-mlkem-bench"
+bench_dir="$root/bench"
 bench="$bench_dir/Cargo.toml"
 which=${1:-all}
 [ $# -gt 0 ] && shift
@@ -16,8 +16,8 @@ native() {
 }
 
 fuel_host() {
-  cargo build --quiet --release --manifest-path "$root/crates/xwing-mlkem-bench/wasm-fuel/Cargo.toml"
-  echo "$root/crates/xwing-mlkem-bench/wasm-fuel/target/release/wasm-fuel"
+  cargo build --quiet --release --manifest-path "$root/bench/wasm-fuel/Cargo.toml"
+  echo "$root/bench/wasm-fuel/target/release/wasm-fuel"
 }
 
 wasm() {

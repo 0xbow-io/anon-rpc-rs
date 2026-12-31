@@ -20,9 +20,9 @@ ml-kem = { package = "provisional-ml-kem", path = "../../xwing-mlkem/crates/ml-k
 # The oracle: the rustls client on its default aws-lc-rs provider, and on ring for the link bench.
 rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs", "ring", "tls12"] }
 tls-client = { path = "../crates/tls-client" }
-tls-client-aws-lc = { path = "../crates/tls-client-aws-lc" }
+tls-client-aws-lc = { path = "../oracles/tls-client-aws-lc" }
 tls-client-floor = { path = "../crates/tls-client-floor" }
-tls-testkit = { path = "../crates/tls-testkit" }
+tls-testkit = { path = "../oracles/tls-testkit" }
 x509-verify = { path = "../../x509/crates/x509-verify" }
 
 [dev-dependencies]
@@ -30,8 +30,8 @@ ct-base64 = { path = "../../ct/crates/base64" }
 ct-hex = { path = "../../ct/crates/hex" }
 
 [workspace]
-members = [".", "../crates/tls-client-aws-lc", "../crates/tls-testkit"]
-default-members = [".", "../crates/tls-client-aws-lc", "../crates/tls-testkit"]
+members = [".", "../oracles/tls-client-aws-lc", "../oracles/tls-testkit"]
+default-members = [".", "../oracles/tls-client-aws-lc", "../oracles/tls-testkit"]
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }

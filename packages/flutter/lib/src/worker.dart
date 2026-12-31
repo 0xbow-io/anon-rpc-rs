@@ -2,12 +2,11 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io' show Directory, Platform;
 
-import 'package:ffi/ffi.dart';
-
 import 'bindings.g.dart';
 import 'error.dart';
 import 'error_code.g.dart';
 import 'native.dart';
+import 'native_memory.dart';
 import 'types.dart';
 import 'wire.g.dart';
 

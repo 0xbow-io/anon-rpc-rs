@@ -28,7 +28,7 @@ ct-hex = { path = "../../ct/crates/hex" }
 rustls-pki-types = { version = "1.16.0", default-features = false, features = ["alloc"] }
 webpki = { package = "rustls-webpki", version = "0.103.17", default-features = false, features = ["alloc", "aws-lc-rs"] }
 x509-verify = { path = "../crates/x509-verify" }
-x509-verify-rustls = { path = "../crates/x509-verify-rustls" }
+x509-verify-rustls = { path = "../oracles/x509-verify-rustls" }
 
 [workspace]
 

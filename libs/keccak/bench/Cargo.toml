@@ -42,6 +42,6 @@ std = ["keccak-kmac/std"]
 
 [dependencies]
 keccak = "0.2.2"
-keccak-kmac = { path = "../keccak-kmac", default-features = false }
+keccak-kmac = { path = "../crates/keccak-kmac", default-features = false }
 sha3 = "0.12.0"
 shake = "0.1.0"

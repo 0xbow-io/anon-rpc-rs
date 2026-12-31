@@ -45,8 +45,8 @@ hkdf = "=0.13.0"
 hmac = "=0.13.0"
 sha2 = "=0.11.3"
 # Ours renamed to its package name, because the oracle above holds the library name `hkdf`.
-provisional-hkdf = { package = "provisional-hkdf", path = "../hkdf", default-features = false }
-sha2-hmac = { path = "../sha2-hmac", default-features = false }
+provisional-hkdf = { package = "provisional-hkdf", path = "../crates/hkdf", default-features = false }
+sha2-hmac = { path = "../crates/sha2-hmac", default-features = false }
 
 # ring's assembly builds for native targets only.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

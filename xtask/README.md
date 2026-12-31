@@ -2,7 +2,7 @@
 
 `xtask` runs the repository's maintenance commands through `cargo xtask`, the alias in `.cargo/config.toml`. It is a member of the root workspace and depends on no crate from outside the repository. It reads Rust with its own reader in `src/rust/`, for the hygiene checks and the C header. The commands are:
 
-- `cargo xtask generate [--check]` writes every generated file, copied file, licence copy and synced version, or reports each one that differs.
+- `cargo xtask generate [--check]` writes every generated file, copied file, licence copy, synced version and lockfile, or reports each one that differs.
 - `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]` checks the lockfiles against the advisory databases, and `cargo xtask audit message <event> <issue-url> <state>` prints the Slack message for a change to the tracking issue.
 - `cargo xtask hygiene` runs the static checks on the repository's Rust code.
 - `cargo xtask package [--allow-dirty]` packages and verifies `anon-rpc` with every local crate it builds on, without uploading anything.
@@ -24,6 +24,7 @@
 - `THIRD-PARTY-LICENSES.md`, the crates that the released packages compile in, from `cargo metadata`, with each crate's MIT licence file and a `LICENSE-MIT-PROJECT` file for each project whose code a crate contains. A crate that isn't offered under MIT is an error.
 - The workspace version in each package manifest, lockfile entry and install guide that names the release. That covers the adapters, which set their own version as workspaces of their own, and the release crates' entries in each side workspace's `Cargo.lock`.
 - Each package's copy of the licence, and the `linguist-generated` lines of `.gitattributes`.
+- Every tracked `Cargo.lock`, which `cargo update --workspace` brings in line with its manifests. It keeps each third-party version that the lockfile has, and `--check` runs it with `--locked`. It reads the registry's index and downloads no crate.
 
 A copy can be the source of a bundle built in the same pass, so a pass that writes anything is followed by another, up to `GENERATE_PASSES_MAX` passes.
 
@@ -68,10 +69,12 @@ The release crates are the crates in the release dependency trees, listed in `SH
 
 - An item under `#[test]`.
 - An item under a `cfg` that only tests, Kani, Miri or fuzzing set.
-- An item under the `fuzz`, `serde-reference`, `sim` or `test-route` feature.
+- An item under the `fuzz`, `sim` or `test-route` feature.
 - An item under a `cfg` that is always false, such as `cfg(any())`.
 
-A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is in neither `SHIPPED_CRATES` nor `TOOL_CRATES` and isn't exempt. A crate in a directory named `bench`, `compare` or `fuzz` is exempt. So are the other benchmarks, vector generators, the simulator, test support and the oracles the fuzz targets compare against, which `TOOLING` in `xtask/src/hygiene/coverage.rs` lists with their reasons. The step also fails on an entry of either list that holds no crate, and on a directory that is in both. A `scan-coverage` failure exits with 2.
+A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is in neither `SHIPPED_CRATES` nor `TOOL_CRATES` and isn't exempt. A crate in a directory named `bench`, `compare` or `fuzz` is exempt. So are the other benchmarks, vector generators, the simulator, test support and the oracles the fuzz targets compare against, which `TOOLING` in `xtask/src/hygiene/coverage.rs` lists with their reasons. The step also fails on an entry of either list that holds no crate, on a directory that is in both, and on a crate in a library's `crates/` directory that isn't in `SHIPPED_CRATES`, because benchmarks go in the library's `bench/` and oracles in its `oracles/`. A `scan-coverage` failure exits with 2.
+
+A `published-dependencies` step reads the manifests of the npm, Kotlin, React Native and Flutter packages and fails when one depends on anything but the first-party packages, its platform and the few exceptions that `PUBLISHED` in `xtask/src/hygiene/published.rs` lists. The adapters `anon-rpc-okhttp` and `anon_rpc_rs_http` aren't in the list, because a third-party API is what they adapt.
 
 Before it reads the tree, every check runs on a fixed negative case and compares what it finds with the expected lines. A check that misses a case it must catch, or flags one it must pass, stops the command with an error, so a broken scan can't report a clean tree.
 

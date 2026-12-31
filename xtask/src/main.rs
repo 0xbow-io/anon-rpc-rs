@@ -22,6 +22,7 @@ mod fixtures;
 mod functions;
 mod hygiene;
 mod jni;
+mod locks;
 mod notices;
 mod package;
 mod roots;
@@ -272,7 +273,7 @@ fn generate(check: bool) -> Result<bool, String> {
     for _ in 0..GENERATE_PASSES_MAX {
         let (current, wrote) = generate_pass(&root, check)?;
         if !wrote {
-            return Ok(current);
+            return Ok(locks::sync(&root, check)? && current);
         }
     }
     Err(format!(

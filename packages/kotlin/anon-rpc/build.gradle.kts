@@ -154,7 +154,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // Android's org.json, which the host JVM lacks.
     testImplementation("org.json:json:20260814")
 
@@ -168,6 +167,14 @@ dependencies {
 // takes `--crate-type` for one target only. Building it alone lets the
 // release profile's LTO run, which Cargo skips while the crate's rlib is
 // built in the same step.
+//
+// The standard library's panic messages name its sources, which a toolchain
+// with the rust-src component has under the builder's home directory, so the
+// build maps the toolchain's directory to /rust.
+val rustSysroot = providers.exec {
+    workingDir = repositoryRoot
+    commandLine("rustc", "--print", "sysroot")
+}.standardOutput.asText.map(String::trim)
 val cargoAndroid = rustTargets.values.map { target ->
     val name = "cargo" + target.split("-").joinToString("") { it.replaceFirstChar(Char::uppercase) }
     tasks.register<Exec>(name) {
@@ -176,6 +183,9 @@ val cargoAndroid = rustTargets.values.map { target ->
             "cargo", "rustc", "--release", "--locked", "-p", "anon-rpc-c-abi",
             "--target", target, "--crate-type", "staticlib",
         )
+        argumentProviders.add {
+            listOf("--config", "target.'cfg(all())'.rustflags=['--remap-path-prefix=${rustSysroot.get()}=/rust']")
+        }
     }
 }
 tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") }

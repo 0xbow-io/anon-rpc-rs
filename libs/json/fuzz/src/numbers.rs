@@ -26,23 +26,7 @@ pub fn check(data: &[u8], counts: &mut Counts) {
 fn same<T: json::Encode>(value: &T, serde: serde_json::Result<String>) -> String {
     let codec = json::encode_string(value);
     assert_eq!(codec, serde.expect("serde writes a number"));
-    bridged(&codec);
     codec
-}
-
-fn bridged(text: &str) {
-    let theirs = serde_json::from_str::<serde_json::Number>(text)
-        .map(|number| serde_json::to_string(&number).expect("serde writes its number"));
-    if theirs.as_deref().ok() != Some(text) {
-        return;
-    }
-    let ours = serde_json::from_str::<json::Number>(text)
-        .map(|number| serde_json::to_string(&number).expect("serde writes the codec's number"));
-    assert_eq!(
-        ours.as_deref().ok(),
-        Some(text),
-        "a number serde_json reads back reads back through the serde bridge"
-    );
 }
 
 fn integers(bits: u64, counts: &mut Counts) {

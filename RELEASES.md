@@ -101,6 +101,13 @@ keep their own changelogs, and specification changes are in the
   replacing worker or a pool takes the `tor` or `direct` start, and a
   `specifier` or `bundle` start fails with `unsupported`. React Native's
   web entry still starts bundles by address.
+- **Changed: the libraries hold no path of the machine that built them.**
+  A toolchain with the `rust-src` component put its home directory, with
+  the account name in it, into the standard library's panic messages, and
+  the macOS Node add-on carried its build directory as its install name.
+  The shared libraries also ship without their local symbols. The Node
+  add-on for macOS is 13% smaller, and the Flutter library 13% smaller on
+  macOS and 18% on Android.
 
 ### C ABI
 
@@ -159,6 +166,9 @@ keep their own changelogs, and specification changes are in the
 - **Changed: a build from source no longer needs cargo-ndk.** For
   Android, the build hook links the library with the NDK's clang wrapper
   for the target and the app's minimum API level.
+- **Changed: `anon_rpc_rs` no longer depends on `package:ffi`.** It takes
+  native memory from the C allocator through `dart:ffi`, and depends only
+  on Flutter and the build hook's `hooks` and `code_assets`.
 
 ### Browser Tor worker
 

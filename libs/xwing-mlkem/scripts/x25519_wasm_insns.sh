@@ -17,7 +17,7 @@ low=${LOW:-256}
 high=${HIGH:-1280}
 target_dir="$root/target/wasm-insns-$mode"
 
-wasm=$(cd "$root/crates/xwing-mlkem-bench" && RUSTFLAGS="$flags" CARGO_TARGET_DIR="$target_dir" \
+wasm=$(cd "$root/bench" && RUSTFLAGS="$flags" CARGO_TARGET_DIR="$target_dir" \
   cargo bench -q --bench x25519_insns --target wasm32-wasip1 \
   --no-run --message-format=json |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of s.split("\n")){if(!l)continue;const m=JSON.parse(l);if(m.executable&&m.target&&m.target.name==="x25519_insns")console.log(m.executable)}})')

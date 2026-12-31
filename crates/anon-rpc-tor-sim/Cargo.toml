@@ -23,9 +23,6 @@ missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
-[dev-dependencies]
-zstd-decoder = { path = "../../libs/zstd-decoder" }
-
 [dependencies]
 anon-rpc-tor = { path = "../anon-rpc-tor", features = ["sim"] }
 ct-base64 = { path = "../../libs/ct/crates/base64" }

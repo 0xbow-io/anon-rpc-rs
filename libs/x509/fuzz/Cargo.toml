@@ -22,15 +22,15 @@ libfuzzer-sys = "0.4"
 rustls-pki-types = { version = "1.16.0", features = ["std"] }
 rustls-webpki = { version = "0.103.17", default-features = false, features = ["aws-lc-rs", "std"] }
 x509-verify = { path = "../crates/x509-verify" }
-x509-verify-rustls = { path = "../crates/x509-verify-rustls" }
+x509-verify-rustls = { path = "../oracles/x509-verify-rustls" }
 
 [dev-dependencies]
 # The known-answer test hashes the Merkle tree vectors' entries.
 sha2-hmac = { path = "../../sha2/crates/sha2-hmac" }
 
 [workspace]
-members = [".", "../crates/x509-verify-rustls"]
-default-members = [".", "../crates/x509-verify-rustls"]
+members = [".", "../oracles/x509-verify-rustls"]
+default-members = [".", "../oracles/x509-verify-rustls"]
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
