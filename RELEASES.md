@@ -35,9 +35,16 @@ keep their own changelogs, and specification changes are in the
   behind `BEGIN`, as C tor's optimistic data does, so the request has
   left when the refusal arrives. The call fails with `network-error` and
   `Error::is_tor_exit_failure()` returns false. beta.3 waited for
-  `CONNECTED` and gave it Arti's kind. An `https` call refused during the
-  TLS handshake keeps its `torKind`. A stream lost after `CONNECTED` has
-  none, as in beta.3.
+  `CONNECTED` and gave it Arti's kind. A stream lost after the request may
+  have left has none, as in beta.3.
+- **Fixed: an `https` call that loses its Tor stream during the TLS
+  handshake has a `torKind`.** An exit that answered `CONNECTED` and then
+  dropped the stream, or a circuit that collapsed, failed the call with
+  only `network-error`, so `Error::is_tor_exit_failure()` returned false
+  although none of the request had left. The call now carries the Tor
+  error's name, or `RemoteStreamClosed` when the stream closed without an
+  error. An HTTP/2 call that never left a lost connection carries it too.
+  The browser Tor worker does the same.
 - **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
   `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
   SQLite storage are gone. The browser lanes still run bundles by address.

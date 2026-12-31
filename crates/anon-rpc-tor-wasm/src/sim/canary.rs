@@ -160,6 +160,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A response cut off before its framing says it ends counts as whole.",
     },
     Canary {
+        name: "wasm-handshake-loss-unnamed",
+        sentence: "A stream lost before the TLS handshake ends fails its call without a Tor kind.",
+    },
+    Canary {
         name: "http-unbounded-interims",
         sentence: "Interim responses are read past their bound.",
     },

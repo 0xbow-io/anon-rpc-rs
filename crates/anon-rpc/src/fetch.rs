@@ -2,7 +2,7 @@ use std::{sync::Arc, task};
 
 use channel::{mpsc, oneshot};
 use http_url::{Host, ParseError, Url};
-use poll_loop::{Net, NetError};
+use poll_loop::Net;
 use tls_stream::{Negotiated, TlsConfig, TlsError};
 
 use crate::{
@@ -647,12 +647,13 @@ async fn secure(context: &Context, origin: Origin, opened: Opened) -> Result<Box
     } = opened;
     let memo = Box::new(context.shelf.memo(origin.clone()));
     let (stream, answered) = stall::watched(stream);
+    let over_tor = answered.is_some();
     let handshake = tls_stream::connect_known(&context.tls, &host, stream, &context.net, memo);
     let handshake = stall::heavy(handshake, &context.net);
     let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
     let tls = handshaken
         .ok_or_else(stall::stalled)?
-        .map_err(|error| tls_error(&error))?;
+        .map_err(|error| tls_error(&error, over_tor))?;
     context.span(Phase::Tls, started_ms);
     Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
 }
@@ -672,12 +673,13 @@ async fn negotiate(context: &Context, origin: Origin, opened: Opened) -> Result<
     } = opened;
     let memo = Box::new(context.shelf.memo(origin.clone()));
     let (stream, answered) = stall::watched(stream);
+    let over_tor = answered.is_some();
     let handshake = tls_stream::connect_negotiated(&context.tls, &host, stream, &context.net, memo);
     let handshake = stall::heavy(handshake, &context.net);
     let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
     let negotiated = handshaken
         .ok_or_else(stall::stalled)?
-        .map_err(|error| tls_error(&error))?;
+        .map_err(|error| tls_error(&error, over_tor))?;
     context.span(Phase::Tls, started_ms);
     Ok(match negotiated {
         Negotiated::Http2(tls) => Chosen::Http2(Box::new(tls)),
@@ -747,7 +749,7 @@ fn is_redirect(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
 }
 
-fn tls_error(error: &TlsError) -> Error {
+fn tls_error(error: &TlsError, over_tor: bool) -> Error {
     let code = match error {
         TlsError::ServerName => {
             return Error::new(ErrorCode::Unsupported, "invalid TLS server name");
@@ -759,7 +761,7 @@ fn tls_error(error: &TlsError) -> Error {
     };
     let failure = Error::new(code, format!("TLS: {error}"));
     match error {
-        TlsError::Net(NetError::Failed(kind)) => client::tor_kind(failure, kind),
+        TlsError::Net(error) => stall::lost(failure, error, over_tor),
         _ => failure,
     }
 }

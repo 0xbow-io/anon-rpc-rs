@@ -364,11 +364,12 @@ calls under different keys never share a circuit. Calls without a key
 share one further key. The module remembers `ISOLATION_KEYS_MAX` (4,096)
 keys. The next new key clears them, and every key then starts on a fresh
 circuit, as in the native worker. No key ever takes a number that another
-key had. A call that fails carries `code`. A call whose
-exit refused its stream before `CONNECTED` and before the request was
-written carries `torKind` with the client's error kind. A stream lost
-after that carries no `torKind`, because the destination might have the
-request. Each call logs one span with its stream, TLS, head and body
+key had. A call that fails carries `code`. An
+`https` call that loses its stream before the TLS handshake ends carries
+`torKind` with the client's error kind, or `RemoteStreamClosed` when the
+exit closed the stream without an error. A stream lost after that, or
+under a plain `http` call, carries no `torKind`, because the destination
+might have the request. Each call logs one span with its stream, TLS, head and body
 times. A panic traps at the wasm edge, and the worker turns the trap into
 `signalFailed` with `internal-error`.
 

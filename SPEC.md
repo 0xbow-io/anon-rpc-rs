@@ -449,7 +449,7 @@ export type AnonOptions = {
 
 Whether and how a worker acts on this intent, and how much separation it achieves, is up to the worker.
 
-A failed call is an *exit failure* when its error's `torKind` detail (§8) gives a Tor failure on the way to the destination: the circuit's exit did not open the stream, such as Arti's `RemoteStreamError` or `ExitTimeout`, or the circuit to it failed, such as `CircuitCollapse` or `TorNetworkTimeout`. A host can send it again under a new key, as Tor moves a stream whose exit failed to a new circuit. A stream that opened can also end with some of these kinds after the request was sent, so a host sends again only a call that is safe to repeat.
+A failed call is an *exit failure* when its error's `torKind` detail (§8) gives a Tor failure on the way to the destination: the circuit's exit did not open the stream, such as Arti's `RemoteStreamError` or `ExitTimeout`, the stream was lost before any of the request was sent, such as `RemoteStreamClosed` during the TLS handshake, or the circuit to the exit failed, such as `CircuitCollapse` or `TorNetworkTimeout`. A host can send it again under a new key, as Tor moves a stream whose exit failed to a new circuit. A stream that opened can also end with some of these kinds after the request was sent, so a host sends again only a call that is safe to repeat.
 
 ### 9.4 Plain values
 

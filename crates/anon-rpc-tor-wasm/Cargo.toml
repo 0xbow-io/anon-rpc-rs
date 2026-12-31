@@ -25,6 +25,9 @@ http1 = { path = "../../libs/http1/crates/http1" }
 http2 = { path = "../../libs/http2/crates/http2" }
 x509-verify = { path = "../../libs/x509/crates/x509-verify", default-features = false }
 
+[dev-dependencies]
+anon-rpc-catalog = { path = "../anon-rpc-catalog" }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-abi = { package = "provisional-wasm-abi", path = "../../libs/host-glue/crates/wasm-abi" }
 

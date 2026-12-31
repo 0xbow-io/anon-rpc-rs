@@ -5,7 +5,7 @@ use anon_rpc_tor::kind::Kind;
 use channel::{mpsc, oneshot};
 use poll_loop::{ByteStream, NetError};
 
-use crate::bounds::{CREDITS_QUEUED_MAX, WRITE_BYTES_MAX};
+use crate::bounds::{CREDITS_QUEUED_MAX, STREAM_CHUNKS_MAX, WRITE_BYTES_MAX};
 use crate::handle::Command;
 
 pub(crate) enum Chunk {
@@ -23,11 +23,8 @@ impl Chunk {
     }
 }
 
-fn failed(kind: Option<Kind>, connected: bool) -> NetError {
-    match kind {
-        Some(kind) if !connected => NetError::Failed(kind.name()),
-        _ => NetError::Reset,
-    }
+fn failed(kind: Option<Kind>) -> NetError {
+    kind.map_or(NetError::Reset, |kind| NetError::Failed(kind.name()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,9 +129,27 @@ impl TorStream {
                 self.credit = self.credit.saturating_add(more);
                 Poll::Ready(Ok(()))
             }
-            Poll::Ready(None) => Poll::Ready(Err(NetError::Reset)),
+            Poll::Ready(None) => Poll::Ready(Err(self.ended())),
             Poll::Pending => Poll::Pending,
         }
+    }
+
+    fn ended(&mut self) -> NetError {
+        let mut quiet = Context::from_waker(Waker::noop());
+        // Bound: the driver queues at most STREAM_CHUNKS_MAX chunks.
+        for _ in 0..STREAM_CHUNKS_MAX {
+            match self.inbound.poll_recv(&mut quiet) {
+                Poll::Ready(Some(Chunk::Connected)) => self.connected = true,
+                Poll::Ready(Some(Chunk::Data(bytes))) => self.held.extend_from_slice(&bytes),
+                Poll::Ready(Some(Chunk::End(None))) => self.read = Read::Ended,
+                Poll::Ready(Some(Chunk::End(kind))) => {
+                    self.read = Read::Failed(kind);
+                    return failed(kind);
+                }
+                Poll::Ready(None) | Poll::Pending => break,
+            }
+        }
+        NetError::Reset
     }
 
     fn poll_command(
@@ -169,7 +184,7 @@ impl ByteStream for TorStream {
         }
         match self.read {
             Read::Ended => return Poll::Ready(Ok(0)),
-            Read::Failed(kind) => return Poll::Ready(Err(failed(kind, self.connected))),
+            Read::Failed(kind) => return Poll::Ready(Err(failed(kind))),
             Read::Open => {}
         }
         // Bound: the client sends a stream one Connected chunk, so the loop turns at most twice.
@@ -190,7 +205,7 @@ impl ByteStream for TorStream {
                 }
                 Poll::Ready(Some(Chunk::End(kind))) => {
                     self.read = Read::Failed(kind);
-                    Poll::Ready(Err(failed(kind, self.connected)))
+                    Poll::Ready(Err(failed(kind)))
                 }
                 Poll::Ready(Some(Chunk::Data(bytes))) => {
                     self.held = bytes;
@@ -203,7 +218,7 @@ impl ByteStream for TorStream {
 
     fn poll_write(&mut self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {
         if let Read::Failed(kind) = self.read {
-            return Poll::Ready(Err(failed(kind, self.connected)));
+            return Poll::Ready(Err(failed(kind)));
         }
         if buf.is_empty() && self.pending.is_none() {
             return Poll::Ready(Ok(0));

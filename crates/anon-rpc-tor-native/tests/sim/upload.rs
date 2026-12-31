@@ -278,7 +278,8 @@ pub fn lost_while_blocked_check(seed: u64, armed: Option<&'static str>) -> Resul
         large.until_blocked(&net).await?;
         cutting.set(Links::Cut);
         match within(&net, LOST_WRITE_MS_MAX, |cx| large.poll_write(cx)).await {
-            Some(Err(_)) => Ok(()),
+            Some(Err(NetError::Failed(_))) => Ok(()),
+            Some(Err(error)) => Err(format!("the blocked write lost its Tor kind: {error:?}")),
             Some(Ok(())) => Err(String::from("the write finished on a lost stream")),
             None => Err(format!(
                 "the write still waited {LOST_WRITE_MS_MAX} ms after the loss"

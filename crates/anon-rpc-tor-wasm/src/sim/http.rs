@@ -633,128 +633,16 @@ fn check_head_coding(plan: &HttpPlan, headers: &[(String, Vec<u8>)]) -> Result<(
     Ok(())
 }
 
-const LOSS_REPLY_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Le";
-const LOSS_REPLY_BODY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234";
-const LOSS_REPLY_WHOLE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
-
-#[derive(Clone, Copy, Debug)]
-pub struct Loss {
-    pub name: &'static str,
+pub struct Cut {
     pub scheme: Scheme,
     pub connected: bool,
+    pub reused: Option<&'static [u8]>,
     pub reply: &'static [u8],
-    pub reused: bool,
-    pub kind: Kind,
-    pub exit_failure: bool,
+    pub end: Option<Kind>,
 }
 
-const fn loss(name: &'static str, scheme: Scheme, connected: bool, kind: Kind) -> Loss {
-    Loss {
-        name,
-        scheme,
-        connected,
-        reply: b"",
-        reused: false,
-        kind,
-        exit_failure: false,
-    }
-}
-
-pub const LOSSES: &[Loss] = &[
-    Loss {
-        exit_failure: true,
-        ..loss(
-            "tls refused before CONNECTED",
-            Scheme::Https,
-            false,
-            Kind::ExitPolicyRejected,
-        )
-    },
-    loss(
-        "plain refused with the request queued",
-        Scheme::Http,
-        false,
-        Kind::ExitPolicyRejected,
-    ),
-    loss(
-        "tls lost in the handshake",
-        Scheme::Https,
-        true,
-        Kind::CircuitCollapse,
-    ),
-    loss(
-        "plain lost after the request",
-        Scheme::Http,
-        true,
-        Kind::RemoteStreamReset,
-    ),
-    loss(
-        "circuit collapse after the request",
-        Scheme::Http,
-        true,
-        Kind::CircuitCollapse,
-    ),
-    Loss {
-        reply: LOSS_REPLY_HEAD,
-        ..loss(
-            "lost in the response head",
-            Scheme::Http,
-            true,
-            Kind::CircuitCollapse,
-        )
-    },
-    Loss {
-        reply: LOSS_REPLY_BODY,
-        ..loss(
-            "lost in the response body",
-            Scheme::Http,
-            true,
-            Kind::RemoteStreamReset,
-        )
-    },
-    Loss {
-        reused: true,
-        ..loss(
-            "lost on a reused connection",
-            Scheme::Http,
-            true,
-            Kind::CircuitCollapse,
-        )
-    },
-];
-
-pub fn judge_losses() -> Result<(), String> {
+pub fn lose(case: &Cut) -> Result<FetchError, String> {
     let roots = crate::roots::mozilla();
-    let mut wrong = Vec::new();
-    for case in LOSSES {
-        let got = lose(case, &roots).map_err(|why| format!("{}: {why}", case.name))?;
-        let wanted = if case.exit_failure {
-            FetchError::Tor(case.kind)
-        } else {
-            FetchError::Lost(case.kind)
-        };
-        if got != wanted || got.tor_kind().is_some() != case.exit_failure {
-            wrong.push(format!(
-                "{}: ended with {got:?}, expected {wanted:?}",
-                case.name
-            ));
-        }
-    }
-    if wrong.is_empty() {
-        return Ok(());
-    }
-    Err(format!(
-        "{} of {} rows:\n{}",
-        wrong.len(),
-        LOSSES.len(),
-        wrong.join("\n")
-    ))
-}
-
-fn lose(
-    case: &Loss,
-    roots: &alloc::sync::Arc<tls_client::roots::Roots>,
-) -> Result<FetchError, String> {
     let sent = Request {
         method: "POST".to_string(),
         scheme: case.scheme,
@@ -770,16 +658,16 @@ fn lose(
         &sent,
         &provider::SIM,
         Some((
-            roots,
+            &roots,
             crate::known::KnownChains::unshared(0, "echo.test", 443),
         )),
         0,
     )
     .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
-    if case.reused {
+    if let Some(whole) = case.reused {
         exchange.connected(0);
         exchange.start(Offer::Http1, &mut steps);
-        exchange.receive(LOSS_REPLY_WHOLE, &mut steps);
+        exchange.receive(whole, &mut steps);
         let wire = exchange
             .into_idle()
             .ok_or("a whole response closed the connection")?;
@@ -790,7 +678,7 @@ fn lose(
     }
     exchange.start(Offer::Http1, &mut steps);
     exchange.receive(case.reply, &mut steps);
-    exchange.closed(Some(case.kind), &mut steps);
+    exchange.closed(case.end, &mut steps);
     match steps.last() {
         Some(Step::Failed(error)) => Ok(*error),
         other => Err(format!("the exchange ended with {other:?}")),

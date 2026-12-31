@@ -291,7 +291,7 @@ fn expected(call: &StallCall) -> Option<(u64, FetchError)> {
     match call.fate {
         Fate::Unanswered => None,
         Fate::Lost { after_ms } if call.connect_ms + after_ms <= stall_ms => {
-            Some((call.connect_ms + after_ms, FetchError::Lost(LOST_KIND)))
+            Some((call.connect_ms + after_ms, FetchError::Tor(LOST_KIND)))
         }
         Fate::Silent | Fate::Lost { .. } => Some((stall_ms, FetchError::HandshakeTimeout)),
     }

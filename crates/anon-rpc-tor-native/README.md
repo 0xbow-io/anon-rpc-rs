@@ -38,9 +38,10 @@ The handle's methods:
 `is_storage()` and `is_obsolete()`. It doesn't call `is_corrupted_state()`; it
 compares the `torKind` name instead.
 
-A read or write on a `TorStream` that the exit refused before `CONNECTED`
-fails with `NetError::Failed` and the kind's name. After `CONNECTED`, a stream
-that the client ended with a Tor error fails with `NetError::Reset`.
+A read or write on a `TorStream` that the client ended with a Tor error fails
+with `NetError::Failed` and the kind's name, before `CONNECTED` and after it,
+also when the write was waiting for room. The caller knows whether its request
+left, so it decides whether the kind may invite a resend.
 `TorStream::end_kind()` gives the `Kind` that ended a failed stream.
 `TorStream::is_connected()` says whether the stream read `CONNECTED`, and
 `ByteStream::answered()` gives the same answer to code that holds a

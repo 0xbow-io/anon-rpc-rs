@@ -15,7 +15,7 @@ use tls_stream::TlsStream;
 use crate::{
     Body, Error, ErrorCode, Headers,
     body::Stream,
-    client::net_error,
+    client,
     fetch::{Origin, Trip},
     shelf::Shelf,
     stall::HANDSHAKE_STALL_MS,
@@ -269,6 +269,18 @@ fn ready_out(out: &mut Vec<u8>) {
 
 fn gone() -> Error {
     Error::new(ErrorCode::NetworkError, "HTTP/2: the connection closed")
+}
+
+fn lost(error: NetError) -> Error {
+    let kind = match error {
+        NetError::Failed(kind) if !sim_canary!("mux-unsent-loss-unnamed") => Some(kind),
+        _ => None,
+    };
+    let error = client::net_error(error);
+    match kind {
+        Some(kind) => client::tor_kind(error, kind),
+        None => error,
+    }
 }
 
 enum Send {
@@ -736,7 +748,7 @@ impl Task {
             match self.tls.poll_write(cx, rest) {
                 Poll::Pending => return progress,
                 Poll::Ready(Err(error)) => {
-                    self.stop_writing(net_error(error));
+                    self.stop_writing(lost(error));
                     return true;
                 }
                 Poll::Ready(Ok(0)) => {
@@ -808,7 +820,7 @@ impl Task {
         };
         let read = match read {
             Poll::Pending => return Ok(false),
-            Poll::Ready(Err(error)) => return Err(net_error(error)),
+            Poll::Ready(Err(error)) => return Err(lost(error)),
             Poll::Ready(Ok(0)) => return Err(gone()),
             Poll::Ready(Ok(read)) => read,
         };
