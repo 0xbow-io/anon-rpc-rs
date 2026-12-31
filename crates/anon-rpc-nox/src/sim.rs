@@ -1,0 +1,93 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the canary switch the simulator flips is the client's one shared state, built only with `sim`"
+)]
+
+extern crate std;
+
+use core::cell::Cell;
+
+pub struct Canary {
+    pub name: &'static str,
+    pub sentence: &'static str,
+}
+
+pub const CANARIES: &[Canary] = &[
+    Canary {
+        name: "directory-skips-profiles",
+        sentence: "A seed member is trusted whatever its registry profile says.",
+    },
+    Canary {
+        name: "directory-one-provider-trusts-changes",
+        sentence: "One registry provider is enough to accept members changed since the pinned snapshot.",
+    },
+    Canary {
+        name: "directory-accepts-stale",
+        sentence: "A seed snapshot is accepted however old it is.",
+    },
+    Canary {
+        name: "tunnel-skips-offsets",
+        sentence: "Tunnel bytes are delivered in arrival order, whatever their offsets say.",
+    },
+    Canary {
+        name: "tunnel-ignores-reopen",
+        sentence: "A retryable refusal of a tunnel open ends the stream instead of trying another exit.",
+    },
+    Canary {
+        name: "route-keeps-dead-gateway",
+        sentence: "An entry gateway that stops answering stays on the route.",
+    },
+    Canary {
+        name: "client-ignores-seed",
+        sentence: "Every client draws from the same random stream, so isolation keys share reply blocks.",
+    },
+    Canary {
+        name: "route-blames-exit-for-gateway",
+        sentence: "A tunnel that dies because no entry takes its packets is blamed on its exit.",
+    },
+    Canary {
+        name: "route-keeps-dead-mix",
+        sentence: "A tunnel that dies silently is retried through the same mixes.",
+    },
+    Canary {
+        name: "directory-accepts-any-work",
+        sentence: "A seed may ask for any proof-of-work difficulty the packet builder can solve.",
+    },
+];
+
+pub const DRIVER_CANARIES: &[Canary] = &[
+    Canary {
+        name: "tunnel-wakes-when-quiet",
+        sentence: "A tunnel that has ended, holds a full inbox or stopped listening still names a wake-up time.",
+    },
+    Canary {
+        name: "tunnel-counts-asks-as-losses",
+        sentence: "An exit that answers and asks for more reply blocks counts as a lost copy, so quiet and slow tunnels die.",
+    },
+];
+
+std::thread_local! {
+    static ARMED: Cell<usize> = const { Cell::new(0) };
+}
+
+pub fn arm(name: Option<&str>) {
+    let index = name.map_or(0, |name| {
+        let position = CANARIES
+            .iter()
+            .chain(DRIVER_CANARIES)
+            .position(|canary| canary.name == name);
+        assert!(position.is_some(), "no canary is named {name}");
+        position.map_or(0, |position| position + 1)
+    });
+    ARMED.set(index);
+}
+
+pub fn armed(name: &str) -> bool {
+    let index = ARMED.get();
+    index != 0
+        && CANARIES
+            .iter()
+            .chain(DRIVER_CANARIES)
+            .nth(index - 1)
+            .is_some_and(|canary| canary.name == name)
+}

@@ -5,6 +5,9 @@ members = [
     "crates/anon-rpc-c-abi",
     "crates/anon-rpc-catalog",
     "crates/anon-rpc-node",
+    "crates/anon-rpc-nox",
+    "crates/anon-rpc-nox-native",
+    "crates/anon-rpc-nox-sim",
     "crates/anon-rpc-nym",
     "crates/anon-rpc-nym-native",
     "crates/anon-rpc-nym-sim",
@@ -53,6 +56,8 @@ blake3-hash = { opt-level = 1 }
 tcpip-client = { opt-level = 1 }
 websocket-client = { opt-level = 1 }
 aead-ciphers = { opt-level = 1 }
+anon-rpc-nox = { opt-level = 1 }
+anon-rpc-nox-sim = { opt-level = 1 }
 anon-rpc-nym = { opt-level = 1 }
 anon-rpc-nym-sim = { opt-level = 1 }
 anon-rpc-tor = { opt-level = 1 }
@@ -103,6 +108,8 @@ anon-rpc = { opt-level = 3 }
 anon-rpc-c-abi = { opt-level = 3, strip = "symbols" }
 anon-rpc-node = { opt-level = 3, strip = "symbols" }
 anon-rpc-specifier = { strip = "symbols" }
+anon-rpc-nox = { opt-level = 3 }
+anon-rpc-nox-native = { opt-level = 3 }
 anon-rpc-nym = { opt-level = 3 }
 anon-rpc-nym-native = { opt-level = 3 }
 anon-rpc-tor = { opt-level = 3 }

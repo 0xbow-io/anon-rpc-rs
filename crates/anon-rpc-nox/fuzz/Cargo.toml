@@ -1,0 +1,96 @@
+[package]
+name = "anon-rpc-nox-fuzz"
+version = "0.0.0"
+description = "Vector generator, libFuzzer targets and bench comparing anon-rpc-nox with the official Nox crates."
+edition = "2021"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+anon-rpc-nox = { path = "..", features = ["fuzz"] }
+libfuzzer-sys = "0.4"
+# The oracles: the official Nox crates at the commit the client follows.
+nox-core = { git = "https://github.com/hisoka-io/nox", rev = "f8bb9f72fbaf5b9621889eeb6a05dcc92797cabb" }
+nox-crypto = { git = "https://github.com/hisoka-io/nox", rev = "f8bb9f72fbaf5b9621889eeb6a05dcc92797cabb", default-features = false, features = ["zero-fill-builder"] }
+bincode = "1.3"
+rand = "0.8"
+serde = "1"
+serde_json = "1"
+sha2 = "0.10"
+x25519-dalek = { version = "2.0.0", features = ["static_secrets"] }
+
+[[example]]
+name = "vectors"
+path = "examples/vectors.rs"
+
+[[example]]
+name = "bench"
+path = "examples/bench.rs"
+
+[[bin]]
+name = "sphinx_peel"
+path = "fuzz_targets/sphinx_peel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reply_open"
+path = "fuzz_targets/reply_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "service_response"
+path = "fuzz_targets/service_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnel_reply"
+path = "fuzz_targets/tunnel_reply.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relayer_padded"
+path = "fuzz_targets/relayer_padded.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "claim_batch"
+path = "fuzz_targets/claim_batch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seed_json"
+path = "fuzz_targets/seed_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "registry_view"
+path = "fuzz_targets/registry_view.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "directory_store"
+path = "fuzz_targets/directory_store.rs"
+test = false
+doc = false
+bench = false
