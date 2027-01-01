@@ -157,7 +157,7 @@ Nox is a demo network of 10 nodes that one team runs, so that team could link yo
 
 ## Tests
 
-The first command runs the tests of the library and the OkHttp adapter on the host JVM against local servers. The second runs the same local-server tests on a connected device or emulator, then tests against the live Tor network and mainnet:
+The first command runs the tests of the library and the OkHttp adapter on the host JVM against local servers. The second runs the same local-server tests on a connected device or emulator, then tests against the live Tor, Nym and Nox networks and mainnet:
 
 ```sh
 gradle -p packages/kotlin :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest

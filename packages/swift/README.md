@@ -130,7 +130,7 @@ Nox is a demo network of 10 nodes that one team runs, so that team could link yo
 
 ## Tests
 
-The first command runs the local tests; the second adds the checks against the live Tor network and mainnet:
+The first command runs the local tests; the second adds the checks against the live Tor, Nym and Nox networks and mainnet:
 
 ```sh
 swift test --package-path packages/swift

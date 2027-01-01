@@ -138,7 +138,7 @@ The following commands run the hermetic checks of this package and of `anon_rpc_
 (cd packages/flutter_http && flutter test)
 ```
 
-The example app runs the live checks of both packages against the Tor network and mainnet on a simulator or device. The repository doesn't commit its platform projects, so create them first:
+The example app runs the live checks of both packages against the Tor, Nym and Nox networks and mainnet on a simulator or device. The repository doesn't commit its platform projects, so create them first:
 
 ```sh
 cd packages/flutter/example

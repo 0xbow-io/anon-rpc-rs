@@ -197,7 +197,7 @@ Replace `TARGET_TRIPLE` with a triple from that list, such as `aarch64-unknown-l
 
 ## Tests
 
-The first command runs the tests, and the second adds the checks against the live Tor network and mainnet:
+The first command runs the tests, and the second adds the checks against the live Tor, Nym and Nox networks and mainnet:
 
 ```sh
 npm --prefix packages/node test
