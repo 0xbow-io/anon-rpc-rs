@@ -53,6 +53,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A dial to a silent gateway runs to the connect timeout instead of failing at DIAL_MS_MAX.",
     },
     Canary {
+        name: "silent-gateway-dialed-again",
+        sentence: "A gateway that answered neither attempt of a dial is dialed again before another takes its place.",
+    },
+    Canary {
         name: "slow-dial-never-hedged",
         sentence: "A dial whose first address is silent starts no second attempt.",
     },

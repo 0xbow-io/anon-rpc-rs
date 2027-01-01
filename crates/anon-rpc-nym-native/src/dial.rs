@@ -27,13 +27,20 @@ impl Door {
     }
 }
 
-pub(crate) type Dialing = BoxFuture<Result<Box<dyn ByteStream>, Failure>>;
+pub(crate) enum Missed {
+    Failed(Failure),
+    Silent(Failure),
+}
+
+pub(crate) type Dialing = BoxFuture<Result<Box<dyn ByteStream>, Missed>>;
+
+type Attempt = BoxFuture<Result<Box<dyn ByteStream>, Failure>>;
 
 struct Dial {
     net: Arc<dyn Net>,
     tls: Arc<TlsConfig>,
     door: Arc<Door>,
-    attempts: Vec<Dialing>,
+    attempts: Vec<Attempt>,
     hedge: Option<Timer>,
     limit: Timer,
 }
@@ -64,7 +71,7 @@ impl Door {
 }
 
 impl Dial {
-    fn poll_attempts(&mut self, cx: &mut Context<'_>) -> Poll<<Dialing as Future>::Output> {
+    fn poll_attempts(&mut self, cx: &mut Context<'_>) -> Poll<<Attempt as Future>::Output> {
         let mut index = 0;
         let mut last = None;
         // Bound: each pass advances or shortens a list of at most two attempts.
@@ -90,7 +97,7 @@ impl Future for Dial {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Poll::Ready(dialed) = self.poll_attempts(cx) {
-            return Poll::Ready(dialed);
+            return Poll::Ready(dialed.map_err(Missed::Failed));
         }
         if let Some(hedge) = &mut self.hedge
             && hedge.as_mut().poll(cx).is_ready()
@@ -101,18 +108,19 @@ impl Future for Dial {
                 let second = attempt(net, tls, Arc::clone(&self.door), 1);
                 self.attempts.push(second);
                 if let Poll::Ready(dialed) = self.poll_attempts(cx) {
-                    return Poll::Ready(dialed);
+                    return Poll::Ready(dialed.map_err(Missed::Failed));
                 }
             }
         }
         if self.limit.as_mut().poll(cx).is_ready() && !sim_canary!("dial-unbounded") {
-            return Poll::Ready(Err(self.door.unavailable("did not answer in time")));
+            let silent = self.door.unavailable("did not answer in time");
+            return Poll::Ready(Err(Missed::Silent(silent)));
         }
         Poll::Pending
     }
 }
 
-fn attempt(net: Arc<dyn Net>, tls: Arc<TlsConfig>, door: Arc<Door>, skip: usize) -> Dialing {
+fn attempt(net: Arc<dyn Net>, tls: Arc<TlsConfig>, door: Arc<Door>, skip: usize) -> Attempt {
     Box::pin(async move {
         let addresses = net.resolve(&door.host, door.port).await;
         let mut addresses =

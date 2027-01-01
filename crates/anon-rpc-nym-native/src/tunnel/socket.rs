@@ -6,7 +6,7 @@ use anon_rpc_nym::link::Address;
 
 use super::{Actor, now};
 use crate::bounds::{READS_PER_PASS_MAX, REDIALS_MAX, REDIALS_UNOPENED_MAX};
-use crate::dial::{Door, dial};
+use crate::dial::{Door, Missed, dial};
 use crate::failure::Failure;
 
 impl Actor {
@@ -42,8 +42,15 @@ impl Actor {
             return false;
         };
         self.dialing = None;
-        let (Some(door), true) = (&self.door, dialed.is_ok()) else {
-            self.retry_dial(dialed.err());
+        let socket = match dialed {
+            Ok(socket) => socket,
+            Err(missed) => {
+                self.retry_dial(missed);
+                return true;
+            }
+        };
+        let Some(door) = &self.door else {
+            self.end(Failure::Closed);
             return true;
         };
         let address = Address {
@@ -53,7 +60,7 @@ impl Actor {
             identity: self.gateway,
         };
         match self.core.open_link(&address, now(&*self.net)) {
-            Ok(()) => self.socket = dialed.ok(),
+            Ok(()) => self.socket = Some(socket),
             Err(kind) => self.end(Failure::nym(kind, "the gateway address is unusable")),
         }
         true
@@ -68,12 +75,16 @@ impl Actor {
         self.redials < most
     }
 
-    fn retry_dial(&mut self, failure: Option<Failure>) {
-        if self.may_redial() {
+    fn retry_dial(&mut self, missed: Missed) {
+        let (failure, tried_twice) = match missed {
+            Missed::Failed(failure) => (failure, false),
+            Missed::Silent(failure) => (failure, !sim_canary!("silent-gateway-dialed-again")),
+        };
+        if self.may_redial() && (self.linked || !tried_twice) {
             self.redials += 1;
             self.dial();
         } else {
-            self.end(failure.unwrap_or(Failure::Closed));
+            self.end(failure);
         }
     }
 

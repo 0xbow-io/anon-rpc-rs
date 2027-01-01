@@ -180,7 +180,7 @@ fn boots_past_silent_gateways(case: Case) -> BoxFuture<Result<(), String>> {
     Box::pin(async move {
         case.nym.bootstrap().await.map_err(wrong)?;
         let at_ms = case.net.now_ms();
-        check(at_ms < 25_000, format!("ready after {at_ms} ms"))?;
+        check(at_ms < 15_000, format!("ready after {at_ms} ms"))?;
         fetch(&case.nym, 1, 4_000).await
     })
 }
@@ -1009,6 +1009,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
         "compressed directory pages",
     ),
     ("dial-unbounded", "two gateways silent"),
+    ("silent-gateway-dialed-again", "two gateways silent"),
     ("slow-dial-never-hedged", "silent first address"),
     ("directory-page-unbounded", "compressed directory pages"),
     (
