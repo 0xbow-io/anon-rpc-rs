@@ -8,6 +8,7 @@ mod host;
 use std::future::poll_fn;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
@@ -21,27 +22,37 @@ use anon_rpc_nym_native::{Config, Directory, Dirs, Failure, Fetched, Nym};
 use anon_rpc_nym_sim::exit::Manner;
 use anon_rpc_nym_sim::mixnet::{EXITS, Faults, Mixnet};
 use anon_rpc_nym_sim::names::{MISSING, ONLY_V6, SILENT};
+use channel::mpsc;
 use http1::sim::{GzipShape, gzip_peer};
 use poll_loop::sim::{SimListener, World};
-use poll_loop::{BoxFuture, ByteStream, Net};
+use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 use tcpip::sim::peer::{content, serve_request};
 
 use crate::host::Host;
 
 const SERVER: &str = "1.1.1.1";
 const PAGES: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 9, 0, 1)), 443);
+const REFRESH_MS: u64 = 300_000;
 const PAGE_SEEDS: u64 = 12;
 const NAMED: &str = "rpc.test";
 const SEEDS: u64 = 4;
+const KEYS_AT_ONCE: u32 = 5;
+const CALLS_PER_KEY: u32 = 2;
 
-struct Known(Arc<Topology>);
+type Gone = Arc<Mutex<Option<usize>>>;
+
+struct Known(Arc<Topology>, Gone);
 
 impl Directory for Known {
     fn fetch(self: Box<Self>) -> BoxFuture<(Box<dyn Directory>, Result<Fetched, Failure>)> {
-        let topology = Arc::clone(&self.0);
+        let mut topology = Topology::clone(&self.0);
+        if let Some(gone) = *self.1.lock().expect("the gone gateway") {
+            let gone = topology.gateways.remove(gone).identity;
+            topology.exits.retain(|exit| exit.recipient.gateway != gone);
+        }
         let fetched = Fetched {
-            topology,
-            again_ms: 300_000,
+            topology: Arc::new(topology),
+            again_ms: REFRESH_MS,
         };
         Box::pin(async move { (self as Box<dyn Directory>, Ok(fetched)) })
     }
@@ -66,6 +77,7 @@ struct Case {
     start: Arc<dyn Fn() -> Nym + Send + Sync>,
     host: Arc<Mutex<Host>>,
     pages: Arc<SimListener>,
+    gone: Gone,
 }
 
 struct Scenario {
@@ -249,6 +261,76 @@ fn limits_clients(case: Case) -> BoxFuture<Result<(), String>> {
     })
 }
 
+fn shares_two_clients(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        let (sender, mut results) = mpsc::channel(KEYS_AT_ONCE * CALLS_PER_KEY);
+        for key in 0..KEYS_AT_ONCE {
+            let nym = case.nym.isolated();
+            for call in 0..CALLS_PER_KEY {
+                let (nym, mut sender) = (nym.clone(), sender.clone());
+                let called = async move {
+                    let got = fetch_from(&nym, NAMED, key * 8 + call, 2_000).await;
+                    let _ = sender.send(got).await;
+                };
+                case.net.spawn(Box::pin(called)).map_err(wrong)?;
+            }
+        }
+        for _ in 0..KEYS_AT_ONCE * CALLS_PER_KEY {
+            results.recv().await.ok_or("a call vanished")??;
+        }
+        let dialed = case.host.lock().expect("the host").sessions.len();
+        check(
+            dialed <= KEYS_AT_ONCE as usize,
+            format!("{KEYS_AT_ONCE} keys dialed {dialed} clients"),
+        )
+    })
+}
+
+fn takes_turns(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        let done = Arc::new(AtomicBool::new(false));
+        let (sender, mut results) = mpsc::channel(KEYS_AT_ONCE);
+        for key in 0..2 {
+            let nym = case.nym.isolated();
+            for call in 0..2 {
+                let (nym, mut sender) = (nym.clone(), sender.clone());
+                let done = Arc::clone(&done);
+                let called = async move {
+                    let mut got = Ok(());
+                    while got.is_ok() && !done.load(Ordering::Relaxed) {
+                        got = fetch(&nym, key * 8 + call, 30_000 + 9_000 * call).await;
+                    }
+                    let _ = sender.send(got).await;
+                };
+                case.net.spawn(Box::pin(called)).map_err(wrong)?;
+            }
+        }
+        sleep(&case.net, 10).await;
+        let late = fetch(&case.nym.isolated(), 40, 2_000).await;
+        done.store(true, Ordering::Relaxed);
+        for _ in 0..4 {
+            results.recv().await.ok_or("a call vanished")??;
+        }
+        late
+    })
+}
+
+fn outlives_its_gateway(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        fetch(&case.nym, 1, 2_000).await?;
+        let entry = case.host.lock().expect("the host").sessions[0].gateway;
+        *case.gone.lock().expect("the gone gateway") = Some(entry);
+        sleep(&case.net, REFRESH_MS / 1_000 - 10).await;
+        while case.net.now_ms() < REFRESH_MS + 10_000 {
+            let unseen = format!("at-{}.test", case.net.now_ms());
+            drop(case.nym.connect(&unseen, 443).await.map_err(wrong)?);
+        }
+        let host = case.host.lock().expect("the host");
+        let last = host.sessions.last().map(|held| held.gateway);
+        check(last != Some(entry), "the client kept a gateway that left")
+    })
+}
+
 async fn rested(nym: &Nym) -> Result<impl ByteStream, String> {
     let mut stream = nym.connect(SERVER, 443).await.map_err(wrong)?;
     check(stream.rest(), "a quiet stream cannot rest")?;
@@ -258,7 +340,7 @@ async fn rested(nym: &Nym) -> Result<impl ByteStream, String> {
 fn rests_kept_streams(case: Case) -> BoxFuture<Result<(), String>> {
     Box::pin(async move {
         let mut first = rested(&case.nym).await?;
-        let second = rested(&case.nym.isolated()).await?;
+        let mut second = rested(&case.nym.isolated()).await?;
         let begun = case.net.now_ms();
         exchange(&mut first, 8, 4_000).await?;
         fetch(&case.nym.isolated(), 9, 4_000).await?;
@@ -269,6 +351,11 @@ fn rests_kept_streams(case: Case) -> BoxFuture<Result<(), String>> {
         )?;
         let ended = poll_fn(|cx| Poll::Ready(first.poll_read(cx, &mut [0; 1]).is_ready())).await;
         check(!ended, "a client that woke was closed")?;
+        let wrote = poll_fn(|cx| second.poll_write(cx, b"late")).await;
+        check(
+            wrote == Err(NetError::Unsent),
+            format!("a write to a released stream gave {wrote:?}"),
+        )?;
         check(first.rest(), "a stream cannot rest twice")?;
         sleep(&case.net, 100).await;
         let open = case.host.lock().expect("the host").open_sessions();
@@ -604,6 +691,30 @@ const SCENARIOS: &[Scenario] = &[
         run: no_gateway,
     },
     Scenario {
+        name: "more keys than clients",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Full,
+        run: shares_two_clients,
+    },
+    Scenario {
+        name: "busy keys take turns",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Full,
+        run: takes_turns,
+    },
+    Scenario {
+        name: "gateway leaves during a call",
+        exits: HONEST,
+        down: &[],
+        trusted: true,
+        cover: Cover::Full,
+        run: outlives_its_gateway,
+    },
+    Scenario {
         name: "compressed directory pages",
         exits: HONEST,
         down: &[],
@@ -624,6 +735,9 @@ const SCENARIOS: &[Scenario] = &[
 const CAUGHT_BY: &[(&str, &str)] = &[
     ("avoided-exits-lost", "every exit dead, then back"),
     ("boot-ignores-the-waiting-call", "call during boot"),
+    ("booting-client-evicted", "more keys than clients"),
+    ("busy-key-keeps-its-client", "busy keys take turns"),
+    ("routed-call-loses-its-client", "more keys than clients"),
     ("busy-client-evicted", "client limit"),
     ("choices-forgotten", "restarts"),
     ("closed-client-lingers", "closed during a lookup"),
@@ -633,6 +747,10 @@ const CAUGHT_BY: &[(&str, &str)] = &[
         "compressed directory pages",
     ),
     ("directory-page-unbounded", "compressed directory pages"),
+    (
+        "ended-client-fails-the-call",
+        "gateway leaves during a call",
+    ),
     ("failed-gateway-kept", "two gateways down"),
     ("finished-pings-kept", "busy and quiet"),
     ("idle-client-kept", "idle"),
@@ -643,6 +761,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("lookup-never-retried", "first lookup lost"),
     ("probe-ignores-host", "names"),
     ("resting-stream-stays-busy", "kept streams"),
+    ("released-stream-reads-as-ended", "kept streams"),
 ];
 
 fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(), String>, u64) {
@@ -667,11 +786,14 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
         cover: scenario.cover,
     };
     let (net, trusted) = (world.net(), scenario.trusted);
+    let gone = Gone::default();
+    let leaving = Arc::clone(&gone);
     let start = move || {
         let (net, tls) = (Arc::clone(&net), Arc::clone(&tls));
         let dirs = Dirs::under(Path::new("data"), Path::new("cache"));
         let nym = if trusted {
-            Nym::start_with(net, tls, config, dirs, Known(Arc::clone(&topology)))
+            let known = Known(Arc::clone(&topology), Arc::clone(&leaving));
+            Nym::start_with(net, tls, config, dirs, known)
         } else {
             Nym::start_with(net, tls, config, dirs, Untrusted)
         };
@@ -683,6 +805,7 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
         start: Arc::new(start),
         host,
         pages,
+        gone,
     };
     let ran = world.block_on((scenario.run)(case));
     let ran = ran.map_err(wrong).and_then(|ran| ran);

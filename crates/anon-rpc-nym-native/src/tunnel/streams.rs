@@ -59,6 +59,16 @@ fn failed(state: StreamState) -> Option<Kind> {
 }
 
 impl Stream {
+    fn release(&self, kind: Option<Kind>) {
+        let idle = self.rested_ms.is_some() && !sim_canary!("released-stream-reads-as-ended");
+        let last = if idle {
+            Chunk::Released
+        } else {
+            Chunk::End(kind)
+        };
+        let _ = self.inbound.try_send(&mut Some(last));
+    }
+
     fn push(&mut self, stack: &mut Stack) -> bool {
         let rest = self.unsent.get(self.unsent_at..).unwrap_or_default();
         let sent = if rest.is_empty() {
@@ -138,7 +148,7 @@ impl Streams {
         if let Some((_, key)) = resting.min()
             && let Some(stream) = self.open.remove(&key)
         {
-            let _ = stream.inbound.try_send(&mut Some(Chunk::End(None)));
+            stream.release(None);
             let _ = stack.reset(stream.id);
         }
     }
@@ -146,7 +156,7 @@ impl Streams {
     pub(super) fn end_all(&mut self, kind: Option<Kind>) {
         for (_, stream) in std::mem::take(&mut self.open) {
             if stream.stage != Stage::Ended {
-                let _ = stream.inbound.try_send(&mut Some(Chunk::End(kind)));
+                stream.release(kind);
             }
         }
     }

@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::poll_fn;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
@@ -14,11 +15,12 @@ use tls_stream::TlsConfig;
 use crate::bounds::{
     BOOT_WAITERS_MAX, COMMANDS_PER_PASS_MAX, GATEWAYS_TRIED_MAX, IDLE_CLOSE_MS, LIMIT_WAIT_MS,
     MAILBOX_MAX, OPENS_MAX, PASSES_MAX, REFRESH_MS, STATUS_MAX, STORE_MS_MAX, SUBSCRIBERS_MAX,
+    TURN_DRAIN_MS_MAX, TURN_MS,
 };
 use crate::config::{Config, Dirs};
 use crate::event::Event;
 use crate::failure::Failure;
-use crate::handle::{Command, Directory, Expected, Fetched, Route};
+use crate::handle::{Command, Directory, Expected, Fetched, Route, Routed};
 use crate::kept::{self, Kept};
 use crate::tunnel::{self, Actor, Status};
 
@@ -50,10 +52,26 @@ struct Slot {
     tunnel: mpsc::Sender<tunnel::Command>,
     status: mpsc::Receiver<Status>,
     _alive: oneshot::Sender<()>,
-    used: bool,
+    used_since_ms: Option<u64>,
     kept_for: Option<u64>,
     ready: bool,
     idle_since_ms: Option<u64>,
+    leases: Vec<oneshot::Receiver<()>>,
+}
+
+impl Slot {
+    fn idle_since_ms(&self) -> Option<u64> {
+        let leased = !self.leases.is_empty() && !sim_canary!("routed-call-loses-its-client");
+        self.idle_since_ms.filter(|_| !leased)
+    }
+
+    fn poll_leases(&mut self, cx: &mut Context<'_>) -> bool {
+        let before = self.leases.len();
+        let mut leases = std::mem::take(&mut self.leases);
+        leases.retain_mut(|lease| Pin::new(lease).poll(cx).is_pending());
+        self.leases = leases;
+        self.leases.len() != before
+    }
 }
 
 enum Closing {
@@ -87,6 +105,8 @@ pub(crate) struct Client {
     gateways_failed: Vec<[u8; 32]>,
     slots: BTreeMap<u64, Slot>,
     waiting: Vec<Waiting>,
+    wanted: BTreeSet<u64>,
+    started: u64,
     expected: Option<Expected>,
     subscribers: Vec<mpsc::Sender<Event>>,
     timer: Option<(u64, BoxFuture<Result<(), NetError>>)>,
@@ -117,6 +137,8 @@ impl Client {
             gateways_failed: Vec::new(),
             slots: BTreeMap::new(),
             waiting: Vec::new(),
+            wanted: BTreeSet::new(),
+            started: 0,
             expected: None,
             subscribers: Vec::new(),
             timer: None,
@@ -148,7 +170,7 @@ impl Client {
             progressed |= self.poll_kept(cx);
             progressed |= self.poll_directory(cx);
             progressed |= self.poll_slots(cx);
-            self.serve_waiting();
+            progressed |= self.serve_waiting();
             self.look_ahead();
             self.close_idle();
             progressed |= self.poll_timer(cx);
@@ -294,7 +316,9 @@ impl Client {
 
     fn poll_slots(&mut self, cx: &mut Context<'_>) -> bool {
         let mut heard = Vec::new();
+        let mut released = false;
         for (isolation, slot) in &mut self.slots {
+            released |= slot.poll_leases(cx);
             for _ in 0..STATUS_MAX {
                 match slot.status.poll_recv(cx) {
                     Poll::Pending => break,
@@ -306,7 +330,7 @@ impl Client {
                 }
             }
         }
-        let progressed = !heard.is_empty();
+        let progressed = released || !heard.is_empty();
         for (isolation, status) in heard {
             self.on_status(isolation, status);
         }
@@ -364,17 +388,27 @@ impl Client {
         }
     }
 
-    fn serve_waiting(&mut self) {
+    fn serve_waiting(&mut self) -> bool {
         if self.topology.is_none() || self.loading.is_some() {
-            return;
+            return false;
         }
         let now_ms = self.net.now_ms();
+        let started = self.started;
+        self.wanted = self.waiting.iter().map(|held| held.isolation).collect();
+        let yielding = self.yielding(now_ms);
+        if let Some(key) = yielding {
+            self.wanted.remove(&key);
+        }
         for held in std::mem::take(&mut self.waiting) {
+            if yielding == Some(held.isolation) && self.slots.contains_key(&held.isolation) {
+                self.waiting.push(held);
+                continue;
+            }
             match self.claim(held.isolation, held.waiter.host()) {
                 Claim::Held => match self.slots.get_mut(&held.isolation) {
                     Some(slot) if slot.ready => {
                         held.waiter.serve(slot, now_ms);
-                        if slot.used {
+                        if slot.used_since_ms.is_some() {
                             self.expected = None;
                         }
                     }
@@ -394,6 +428,32 @@ impl Client {
                 }
             }
         }
+        self.started != started
+    }
+
+    fn yielding(&self, now_ms: u64) -> Option<u64> {
+        if self.slots.len() < self.config.clients_max || sim_canary!("busy-key-keeps-its-client") {
+            return None;
+        }
+        let turn = TURN_MS..TURN_MS + TURN_DRAIN_MS_MAX;
+        let mut outside = self.waiting.iter().filter(|held| {
+            let waited = now_ms.saturating_sub(held.since_ms);
+            turn.contains(&waited) && !self.slots.contains_key(&held.isolation)
+        });
+        outside.next()?;
+        let used = self.slots.iter();
+        let used = used.filter_map(|(key, slot)| Some((slot.used_since_ms?, *key)));
+        let (since, key) = used.min()?;
+        (now_ms.saturating_sub(since) >= TURN_MS).then_some(key)
+    }
+
+    fn turn_ends_ms(&self, now_ms: u64) -> Option<u64> {
+        let calls = self.waiting.iter().map(|held| held.since_ms);
+        let calls = calls.flat_map(|since| [since + TURN_MS, since + TURN_MS + TURN_DRAIN_MS_MAX]);
+        let used = self.slots.values().filter_map(|slot| slot.used_since_ms);
+        let used = used.map(|since| since + TURN_MS);
+        let used = used.filter(|_| !self.waiting.is_empty());
+        calls.chain(used).filter(|at| *at > now_ms).min()
     }
 
     fn look_ahead(&mut self) {
@@ -404,7 +464,7 @@ impl Client {
         let booted = self.slots.iter_mut().find(|(key, slot)| {
             let mut calls = waiting.iter().filter(|held| held.isolation == **key);
             let called = calls.any(|held| matches!(held.waiter, Waiter::Route(_)));
-            !slot.used && slot.kept_for.is_none() && !called
+            slot.used_since_ms.is_none() && slot.kept_for.is_none() && !called
         });
         let Some((_, slot)) = booted else {
             return;
@@ -422,10 +482,11 @@ impl Client {
         }
         let unused = self.slots.iter().find(|(_, slot)| {
             let free = slot.kept_for.is_none_or(|key| key == isolation);
-            !slot.used && (free || sim_canary!("looked-up-client-goes-to-any-key"))
+            slot.used_since_ms.is_none()
+                && (free || sim_canary!("looked-up-client-goes-to-any-key"))
         });
         if let Some(from) = unused.map(|(from, _)| *from)
-            && !self.waiting.iter().any(|held| held.isolation == from)
+            && !self.wanted.contains(&from)
             && let Some(slot) = self.slots.remove(&from)
         {
             self.slots.insert(isolation, slot);
@@ -434,8 +495,10 @@ impl Client {
         if self.slots.len() >= self.config.clients_max {
             let idle = self.slots.iter();
             let evicts_busy = sim_canary!("busy-client-evicted");
+            let evicts_wanted = sim_canary!("booting-client-evicted");
+            let idle = idle.filter(|(key, _)| evicts_wanted || !self.wanted.contains(key));
             let idle = idle.filter_map(|(key, slot)| {
-                let since = slot.idle_since_ms.or(evicts_busy.then_some(0));
+                let since = slot.idle_since_ms().or(evicts_busy.then_some(0));
                 Some((since?, *key))
             });
             let Some((_, longest)) = idle.min() else {
@@ -445,6 +508,7 @@ impl Client {
         }
         match self.start_tunnel(host) {
             Ok(slot) => {
+                self.started += 1;
                 self.slots.insert(isolation, slot);
                 Claim::Held
             }
@@ -478,10 +542,11 @@ impl Client {
             tunnel: commands_in,
             status,
             _alive: alive,
-            used: false,
+            used_since_ms: None,
             kept_for: None,
             ready: false,
             idle_since_ms: Some(self.net.now_ms()),
+            leases: Vec::new(),
         })
     }
 
@@ -510,13 +575,13 @@ impl Client {
     fn close_idle(&mut self) {
         let now_ms = self.net.now_ms();
         self.slots.retain(|_, slot| {
-            let idle = slot.idle_since_ms.unwrap_or(now_ms);
+            let idle = slot.idle_since_ms().unwrap_or(now_ms);
             now_ms.saturating_sub(idle) < IDLE_CLOSE_MS || sim_canary!("idle-client-kept")
         });
     }
 
     fn poll_timer(&mut self, cx: &mut Context<'_>) -> bool {
-        let idle = self.slots.values().filter_map(|slot| slot.idle_since_ms);
+        let idle = self.slots.values().filter_map(Slot::idle_since_ms);
         let idle = idle.map(|since| since.saturating_add(IDLE_CLOSE_MS));
         let waits = self.waiting.iter();
         let waits = waits.map(|held| held.since_ms.saturating_add(LIMIT_WAIT_MS));
@@ -526,6 +591,7 @@ impl Client {
         let due = idle
             .chain(waits.filter(|at| *at > now_ms))
             .chain(refresh)
+            .chain(self.turn_ends_ms(now_ms))
             .min();
         let Some(due) = due else {
             self.timer = None;
@@ -587,9 +653,16 @@ impl Waiter {
         match self {
             Waiter::Boot(reply) => drop(reply.send(Ok(()))),
             Waiter::Route(route) => {
-                slot.used = true;
+                if slot.leases.len() >= OPENS_MAX {
+                    let full = Failure::Full("calls that open a stream");
+                    return drop(route.reply.send(Err(full)));
+                }
+                slot.used_since_ms.get_or_insert(now_ms);
                 slot.idle_since_ms = slot.idle_since_ms.map(|_| now_ms);
-                drop(route.reply.send(Ok(slot.tunnel.clone())));
+                let (lease, held) = oneshot::channel();
+                slot.leases.push(held);
+                let tunnel = slot.tunnel.clone();
+                drop(route.reply.send(Ok(Routed { tunnel, lease })));
             }
         }
     }

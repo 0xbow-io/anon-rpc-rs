@@ -13,6 +13,7 @@ pub(crate) enum Chunk {
     Connected,
     Data(Vec<u8>),
     End(Option<Kind>),
+    Released,
 }
 
 pub(crate) enum FromStream {
@@ -41,6 +42,7 @@ enum Read {
     Open,
     Ended,
     Failed(Option<Kind>),
+    Released,
 }
 
 pub struct NymStream {
@@ -75,7 +77,7 @@ impl NymStream {
     pub fn end_kind(&self) -> Option<Kind> {
         match self.read {
             Read::Failed(kind) => kind,
-            Read::Open | Read::Ended => None,
+            Read::Open | Read::Ended | Read::Released => None,
         }
     }
 
@@ -112,8 +114,47 @@ impl NymStream {
                 self.ends.credit = self.ends.credit.saturating_add(more);
                 Poll::Ready(Ok(()))
             }
-            Poll::Ready(None) => Poll::Ready(Err(NetError::Reset)),
+            Poll::Ready(None) => Poll::Ready(Err(self.lost())),
             Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn poll_receive(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+        // Bound: the tunnel sends a stream one Connected chunk, so the loop turns at most twice.
+        while self.read == Read::Open {
+            match self.ends.inbound.poll_recv(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Some(Chunk::Connected)) => self.connected = true,
+                Poll::Ready(Some(Chunk::Data(bytes))) => {
+                    self.held = bytes;
+                    self.held_at = 0;
+                    return Poll::Ready(Ok(()));
+                }
+                Poll::Ready(Some(Chunk::End(None))) => self.read = Read::Ended,
+                Poll::Ready(Some(Chunk::End(kind))) => self.read = Read::Failed(kind),
+                Poll::Ready(Some(Chunk::Released)) => self.read = Read::Released,
+                Poll::Ready(None) => self.read = Read::Failed(None),
+            }
+        }
+        Poll::Ready(self.ended())
+    }
+
+    fn ended(&self) -> Result<(), NetError> {
+        match self.read {
+            Read::Open | Read::Ended => Ok(()),
+            Read::Failed(kind) => Err(failed(kind, self.connected)),
+            Read::Released => Err(NetError::Unsent),
+        }
+    }
+
+    fn lost(&mut self) -> NetError {
+        let mut quiet = Context::from_waker(Waker::noop());
+        if self.held_at < self.held.len() {
+            return NetError::Reset;
+        }
+        match self.poll_receive(&mut quiet) {
+            Poll::Ready(Err(error)) => error,
+            _ => NetError::Reset,
         }
     }
 
@@ -123,7 +164,7 @@ impl NymStream {
             Poll::Ready(Ok(())) => Poll::Ready(Ok(self.pending_len)),
             Poll::Ready(Err(_)) => {
                 self.pending = None;
-                Poll::Ready(Err(NetError::Shutdown))
+                Poll::Ready(Err(self.lost()))
             }
         }
     }
@@ -134,43 +175,16 @@ impl ByteStream for NymStream {
         if buf.is_empty() || self.held_at < self.held.len() {
             return Poll::Ready(Ok(self.take_held(buf)));
         }
-        match self.read {
-            Read::Ended => return Poll::Ready(Ok(0)),
-            Read::Failed(kind) => return Poll::Ready(Err(failed(kind, self.connected))),
-            Read::Open => {}
-        }
-        // Bound: the tunnel sends a stream one Connected chunk, so the loop turns at most twice.
-        loop {
-            return match self.ends.inbound.poll_recv(cx) {
-                Poll::Pending => Poll::Pending,
-                Poll::Ready(None) => {
-                    self.read = Read::Failed(None);
-                    Poll::Ready(Err(NetError::Shutdown))
-                }
-                Poll::Ready(Some(Chunk::Connected)) => {
-                    self.connected = true;
-                    continue;
-                }
-                Poll::Ready(Some(Chunk::End(None))) => {
-                    self.read = Read::Ended;
-                    Poll::Ready(Ok(0))
-                }
-                Poll::Ready(Some(Chunk::End(kind))) => {
-                    self.read = Read::Failed(kind);
-                    Poll::Ready(Err(failed(kind, self.connected)))
-                }
-                Poll::Ready(Some(Chunk::Data(bytes))) => {
-                    self.held = bytes;
-                    self.held_at = 0;
-                    Poll::Ready(Ok(self.take_held(buf)))
-                }
-            };
+        match self.poll_receive(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Ok(())) => Poll::Ready(Ok(self.take_held(buf))),
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
         }
     }
 
     fn poll_write(&mut self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {
-        if let Read::Failed(kind) = self.read {
-            return Poll::Ready(Err(failed(kind, self.connected)));
+        if let Err(error) = self.ended() {
+            return Poll::Ready(Err(error));
         }
         if buf.is_empty() && self.pending.is_none() {
             return Poll::Ready(Ok(0));

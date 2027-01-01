@@ -9,7 +9,7 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, Net};
 use tls_stream::TlsConfig;
 
-use crate::bounds::{EVENTS_QUEUE_MAX, MAILBOX_MAX};
+use crate::bounds::{EVENTS_QUEUE_MAX, MAILBOX_MAX, ROUTES_MAX};
 use crate::client::{Client, Parts};
 use crate::config::{Config, Dirs};
 use crate::event::Event;
@@ -30,10 +30,15 @@ pub trait Directory: Send + 'static {
 
 type Tunnel = mpsc::Sender<tunnel::Command>;
 
+pub(crate) struct Routed {
+    pub(crate) tunnel: Tunnel,
+    pub(crate) lease: oneshot::Sender<()>,
+}
+
 pub(crate) struct Route {
     pub(crate) isolation: u64,
     pub(crate) host: Option<String>,
-    pub(crate) reply: oneshot::Sender<Result<Tunnel, Failure>>,
+    pub(crate) reply: oneshot::Sender<Result<Routed, Failure>>,
 }
 
 pub(crate) struct Expected {
@@ -148,23 +153,17 @@ impl Nym {
         let host = host.to_ascii_lowercase();
         Box::pin(async move {
             let isolation = isolation?;
-            let address = host.trim_matches(['[', ']']).parse::<IpAddr>().ok();
-            let named = address.is_none().then(|| host.clone());
-            let tunnel = ask(mailbox, |reply| {
-                Command::Route(Route {
-                    isolation,
-                    host: named,
-                    reply,
-                })
-            });
-            let tunnel = tunnel.await.unwrap_or(Err(Failure::Closed))?;
-            let address = match address {
-                Some(address) => address,
-                None => resolve(tunnel.clone(), host).await?,
-            };
-            let remote = SocketAddr::new(address, port);
-            let opened = ask(tunnel, |reply| tunnel::Command::Connect { remote, reply });
-            opened.await.unwrap_or(Err(Failure::Closed))
+            for _ in 0..ROUTES_MAX {
+                let opened = open(mailbox.clone(), isolation, &host, port).await?;
+                if let Some(stream) = opened {
+                    return Ok(stream);
+                }
+                if sim_canary!("ended-client-fails-the-call") {
+                    return Err(Failure::Closed);
+                }
+            }
+            let detail = "each client ended before the stream opened";
+            Err(Failure::nym(Kind::ExitUnavailable, detail))
         })
     }
 
@@ -185,15 +184,49 @@ impl Nym {
     }
 }
 
-async fn resolve(tunnel: Tunnel, host: String) -> Result<IpAddr, Failure> {
+async fn open(
+    mailbox: mpsc::Sender<Command>,
+    isolation: u64,
+    host: &str,
+    port: u16,
+) -> Result<Option<NymStream>, Failure> {
+    let address = host.trim_matches(['[', ']']).parse::<IpAddr>().ok();
+    let named = address.is_none().then(|| host.to_owned());
+    let tunnel = ask(mailbox, |reply| {
+        Command::Route(Route {
+            isolation,
+            host: named,
+            reply,
+        })
+    });
+    let Routed { tunnel, lease } = tunnel.await.unwrap_or(Err(Failure::Closed))?;
+    let address = match address {
+        Some(address) => address,
+        None => match resolve(tunnel.clone(), host.to_owned()).await? {
+            Some(address) => address,
+            None => return Ok(None),
+        },
+    };
+    let remote = SocketAddr::new(address, port);
+    let opened = ask(tunnel, |reply| tunnel::Command::Connect { remote, reply });
+    let opened = opened.await;
+    drop(lease);
+    opened.transpose()
+}
+
+async fn resolve(tunnel: Tunnel, host: String) -> Result<Option<IpAddr>, Failure> {
     let detail = format!("{host} has no address");
     let found = ask(tunnel, |reply| tunnel::Command::Resolve {
         host,
         reply: Some(reply),
     });
-    let found = found.await.unwrap_or(Err(Failure::Closed))?;
-    let first = found.first().copied();
-    first.ok_or_else(|| Failure::nym(Kind::RemoteHostNotFound, detail))
+    let Some(found) = found.await else {
+        return Ok(None);
+    };
+    match found?.first() {
+        Some(first) => Ok(Some(*first)),
+        None => Err(Failure::nym(Kind::RemoteHostNotFound, detail)),
+    }
 }
 
 async fn ask<C, T>(

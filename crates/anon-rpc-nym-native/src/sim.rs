@@ -18,6 +18,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The boot probes a fixed name while a call waits, so that call needs a second lookup.",
     },
     Canary {
+        name: "booting-client-evicted",
+        sentence: "A key that waits for a client takes the place of one that boots for another key.",
+    },
+    Canary {
+        name: "busy-key-keeps-its-client",
+        sentence: "Keys that never pause keep every client, and another key fails at the client limit.",
+    },
+    Canary {
+        name: "routed-call-loses-its-client",
+        sentence: "A client counts as idle while a call it took has yet to open its stream.",
+    },
+    Canary {
         name: "busy-client-evicted",
         sentence: "At the client limit a client that serves a request is closed for the next key.",
     },
@@ -40,6 +52,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "directory-page-unbounded",
         sentence: "A small compressed page decodes to any number of bytes.",
+    },
+    Canary {
+        name: "ended-client-fails-the-call",
+        sentence: "A call fails when its client ends before the stream opens, though another client could carry it.",
     },
     Canary {
         name: "failed-gateway-kept",
@@ -72,6 +88,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "lookup-never-retried",
         sentence: "A lookup whose first query is lost is never sent again.",
+    },
+    Canary {
+        name: "released-stream-reads-as-ended",
+        sentence: "A resting stream closed to make room reads as ended, so its next call cannot tell it is safe to resend.",
     },
     Canary {
         name: "resting-stream-stays-busy",
