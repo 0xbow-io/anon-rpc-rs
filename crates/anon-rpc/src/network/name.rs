@@ -8,7 +8,7 @@ pub enum Name {
     Nox,
 }
 
-pub(crate) const NOX_SPARES: usize = 3;
+pub(crate) const NOX_SPARES: usize = 6;
 
 const NETWORKS: [Name; 3] = [Name::Tor, Name::Nym, Name::Nox];
 
