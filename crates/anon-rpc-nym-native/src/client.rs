@@ -341,7 +341,9 @@ impl Client {
                 match slot.status.poll_recv(cx) {
                     Poll::Pending => break,
                     Poll::Ready(None) => {
-                        heard.push((*isolation, Status::Ended(Failure::Closed)));
+                        let detail = "the client's task stopped";
+                        let failure = Failure::nym(Kind::ExitUnavailable, detail);
+                        heard.push((*isolation, Status::Ended(failure)));
                         break;
                     }
                     Poll::Ready(Some(status)) => heard.push((*isolation, status)),
@@ -707,7 +709,8 @@ impl Client {
             Poll::Pending => false,
             Poll::Ready(fired) => {
                 self.timer = None;
-                if fired.is_err() {
+                if let Err(error) = fired {
+                    self.fail_waiting(&Failure::Net(error));
                     self.closing = Closing::Dropped;
                 }
                 true

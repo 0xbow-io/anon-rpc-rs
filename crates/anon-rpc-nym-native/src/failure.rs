@@ -46,7 +46,7 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Failure::Nym { kind, detail } => write!(f, "{detail} ({})", kind.name()),
-            Failure::Closed => f.write_str("the Nym client ended"),
+            Failure::Closed => f.write_str("the Nym client was closed"),
             Failure::Full(bound) => write!(f, "the Nym client is at its bound of {bound}"),
             Failure::Net(error) => write!(f, "{error}"),
             Failure::NoDirectory => {

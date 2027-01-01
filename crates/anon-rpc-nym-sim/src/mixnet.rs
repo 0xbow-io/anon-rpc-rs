@@ -25,6 +25,7 @@ pub struct Faults {
     pub duplicate_per_mille: u64,
     pub jitter_ms: u64,
     pub hop_ms: u64,
+    pub acks_end_at: u64,
 }
 
 impl Default for Faults {
@@ -34,6 +35,7 @@ impl Default for Faults {
             duplicate_per_mille: 0,
             jitter_ms: 0,
             hop_ms: HOP_MS,
+            acks_end_at: u64::MAX,
         }
     }
 }
@@ -219,7 +221,8 @@ impl Mixnet {
         };
         let mut node = [0u8; 32];
         node[..len].copy_from_slice(&ack[..len]);
-        if self.nodes.iter().any(|known| known.address == node) {
+        let kept = self.now < self.faults.acks_end_at;
+        if kept && self.nodes.iter().any(|known| known.address == node) {
             self.send(0, node, rotation, &ack[19..]);
         }
     }

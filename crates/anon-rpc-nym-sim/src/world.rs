@@ -29,6 +29,7 @@ pub struct Plan {
     pub duplicate_per_mille: u64,
     pub jitter_ms: u64,
     pub hop_ms: u64,
+    pub acks_end_at: u64,
     pub uplink_bytes_per_second: u64,
     pub exits: [Manner; EXITS],
     pub impostor: bool,
@@ -51,6 +52,7 @@ impl Default for Plan {
             duplicate_per_mille: 0,
             jitter_ms: 20,
             hop_ms: HOP_MS,
+            acks_end_at: u64::MAX,
             uplink_bytes_per_second: 1_250_000,
             exits: [Manner::Honest; EXITS],
             impostor: false,
@@ -81,6 +83,7 @@ pub struct Outcome {
     pub exits_tried: u32,
     pub blocks_least: usize,
     pub blocks_most: usize,
+    pub pending_most: usize,
     pub blocks_after_retiring: usize,
     pub packets_made: u64,
     pub packets_delivered: u64,
@@ -143,6 +146,7 @@ impl World {
             duplicate_per_mille: plan.duplicate_per_mille,
             jitter_ms: plan.jitter_ms,
             hop_ms: plan.hop_ms,
+            acks_end_at: plan.acks_end_at,
         };
         let mixnet = Mixnet::new(&mut rng, SERVER, plan.exits, faults);
         let mut gateway = Gateway::new(&mixnet.gateway_seeds[0], &mut rng);
@@ -184,6 +188,7 @@ impl World {
                 exits_tried: 0,
                 blocks_least: usize::MAX,
                 blocks_most: 0,
+                pending_most: 0,
                 blocks_after_retiring: 0,
                 packets_made: 0,
                 packets_delivered: 0,
@@ -219,6 +224,7 @@ impl World {
         let mut turns = 0;
         loop {
             self.step_client();
+            self.out.pending_most = self.out.pending_most.max(self.client.unacknowledged());
             self.deliver_home();
             if self.out.failure.is_some() || self.out.ended.is_some() {
                 break;

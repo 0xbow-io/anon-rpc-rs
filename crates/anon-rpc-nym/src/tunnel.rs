@@ -115,6 +115,10 @@ impl Tunnel {
         }
     }
 
+    pub fn unacknowledged(&self) -> usize {
+        self.mix.unacknowledged()
+    }
+
     pub fn counters(&self) -> Counters {
         self.mix.counters()
     }

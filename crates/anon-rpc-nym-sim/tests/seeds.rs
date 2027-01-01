@@ -1,5 +1,5 @@
 use anon_rpc_nym::kind::Kind;
-use anon_rpc_nym::mix::Cover;
+use anon_rpc_nym::mix::{Cover, PENDING_MAX};
 use anon_rpc_nym::sim::CANARIES;
 use anon_rpc_nym::tunnel::EXIT_SILENT;
 use anon_rpc_nym_sim::exit::Manner;
@@ -148,6 +148,13 @@ fn few_blocks(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn keeps_running(_: &Plan, outcome: &Outcome) -> Result<(), String> {
+    match outcome.pending_most {
+        0..=PENDING_MAX => Ok(()),
+        most => Err(format!("{most} packets wait for an ack")),
+    }
 }
 
 fn downloads_at_full_pace(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
@@ -342,6 +349,18 @@ const SCENARIOS: &[Scenario] = &[
             ..Plan::default()
         },
         check: delivered_once,
+    },
+    Scenario {
+        name: "acks stop during a download",
+        plan: || Plan {
+            hop_ms: 120,
+            sleep_at: Some((8 * SECOND, 20 * SECOND)),
+            acks_end_at: 28 * SECOND + 600 * SECOND / 1_000,
+            fetches: vec![(12_000_000, 300)],
+            limit: 70 * SECOND,
+            ..Plan::default()
+        },
+        check: keeps_running,
     },
     Scenario {
         name: "stranger asks for blocks",

@@ -275,6 +275,10 @@ impl Mix {
             && self.queue.len() + self.pending.len() + fragments <= PENDING_MAX
     }
 
+    pub fn unacknowledged(&self) -> usize {
+        self.pending.len()
+    }
+
     pub fn queued(&self) -> usize {
         self.queue.len()
     }

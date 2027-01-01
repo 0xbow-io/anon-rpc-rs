@@ -393,8 +393,8 @@ impl Actor {
             Poll::Pending => false,
             Poll::Ready(fired) => {
                 self.timer = None;
-                if fired.is_err() {
-                    self.end(Failure::Closed);
+                if let Err(error) = fired {
+                    self.end(Failure::Net(error));
                 }
                 true
             }
