@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anon_rpc_nym::address::{Recipient, node_address};
 use anon_rpc_nym::gateway::Identity;
-use anon_rpc_nym::mix::{Cover, Delivered, Mix, Setup};
+use anon_rpc_nym::mix::{Cover, Delivered, Mix, Sends, Setup};
 use anon_rpc_nym::packet::FORWARD_LEN_MAX;
 use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::route::{Gateway, Topology};
@@ -248,7 +248,7 @@ fn round(world: &mut World, rng: &mut Drbg, len: usize, tally: &mut Tally, dump:
     let bytes = sent.clone();
     world
         .mix
-        .send(2, len, move |writer| writer.put(&bytes))
+        .send(2, Sends::Twice, len, move |writer| writer.put(&bytes))
         .unwrap();
     let mut surbs = loop {
         let (raw, arrived) = world.next();
