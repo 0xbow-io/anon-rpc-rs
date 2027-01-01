@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 
-use crate::chunk::Output;
-use crate::hasher::{Hasher, context_key, fill_from};
+use crate::chunk::{ChunkState, Output};
+use crate::hasher::{Hasher, fill_from};
+use crate::kernel;
 use crate::portable::{
-    BLOCK_LEN, BLOCK_LEN_U32, CHUNK_END, CHUNK_LEN, CHUNK_START, Cv, DERIVE_KEY_MATERIAL, IV,
-    KEY_LEN, KEYED_HASH, OUT_LEN, compress_cv, key_words, words,
+    BLOCK_LEN, BLOCK_LEN_U32, CHUNK_END, CHUNK_LEN, CHUNK_START, Cv, DERIVE_KEY_CONTEXT,
+    DERIVE_KEY_MATERIAL, IV, KEY_LEN, KEYED_HASH, OUT_LEN, compress_cv, key_words, parent_words,
+    words,
 };
 use crate::wipe;
 
@@ -35,6 +37,43 @@ pub(crate) fn single_chunk(input: &[u8], key: &Cv, flags: u32) -> Output {
     }
 }
 
+pub(crate) const TREE_CHUNKS_MAX: usize = 16;
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`count` starts at the input's chunks, at most TREE_CHUNKS_MAX, and only falls"
+)]
+fn tree_root(input: &[u8], key: &Cv, flags: u32) -> Output {
+    let mut count = input.len().div_ceil(CHUNK_LEN);
+    assert!(
+        (2..=TREE_CHUNKS_MAX).contains(&count),
+        "an input of 2 to 16 chunks"
+    );
+    let (whole, tail) = input.as_chunks::<CHUNK_LEN>();
+    let mut cvs = [[0u32; 8]; TREE_CHUNKS_MAX];
+    kernel::hash_chunks(whole, key, 0, flags, &mut cvs[..whole.len()]);
+    if !tail.is_empty() {
+        let mut last = ChunkState::new(key, whole.len() as u64, flags);
+        last.update(tail);
+        cvs[whole.len()] = last.output().chaining_value();
+    }
+    let mut parents = [[0u32; 16]; TREE_CHUNKS_MAX / 2];
+    // Bound: each pass pairs `count` values, at most TREE_CHUNKS_MAX, down to half, rounded up.
+    while count > 2 {
+        let pairs = count / 2;
+        for (words, pair) in parents.iter_mut().zip(cvs[..count].as_chunks::<2>().0) {
+            *words = parent_words(&pair[0], &pair[1]);
+        }
+        let odd = cvs[count - 1];
+        kernel::hash_parents(&parents[..pairs], key, flags, &mut cvs[..pairs]);
+        if count % 2 == 1 {
+            cvs[pairs] = odd;
+        }
+        count = count.div_ceil(2);
+    }
+    Output::parent(&cvs[0], &cvs[1], key, flags)
+}
+
 #[derive(Clone, Copy)]
 enum Key<'a> {
     Iv,
@@ -63,9 +102,16 @@ impl Key<'_> {
 fn root(input: &[u8], key: Key<'_>, flags: u32) -> [u8; OUT_LEN] {
     if input.len() <= CHUNK_LEN {
         short_root(input, key, flags)
+    } else if input.len() <= TREE_CHUNKS_MAX * CHUNK_LEN {
+        tree_hash(input, key, flags)
     } else {
         long_root(input, key, flags)
     }
+}
+
+#[inline(never)]
+fn tree_hash(input: &[u8], key: Key<'_>, flags: u32) -> [u8; OUT_LEN] {
+    tree_root(input, &key.words(), flags).root_hash()
 }
 
 #[inline(never)]
@@ -87,9 +133,11 @@ fn long_root(input: &[u8], key: Key<'_>, flags: u32) -> [u8; OUT_LEN] {
 #[inline(always)]
 fn wipe_after(len: usize) {
     if len <= CHUNK_LEN {
-        wipe::wipe_short_frames();
+        wipe::frames::<{ wipe::CHUNK_FRAMES }>();
+    } else if len <= TREE_CHUNKS_MAX * CHUNK_LEN {
+        wipe::frames::<{ wipe::TREE_FRAMES }>();
     } else {
-        wipe::wipe_frames();
+        wipe::frames::<{ wipe::HASHER_FRAMES }>();
     }
 }
 
@@ -107,30 +155,46 @@ pub fn keyed_hash(key: &[u8; KEY_LEN], input: &[u8]) -> [u8; OUT_LEN] {
     hash
 }
 
-#[inline]
-pub fn derive_key(context: &str, material: &[u8]) -> [u8; OUT_LEN] {
-    let context_key = context_key(context);
-    let key = root(material, Key::Bytes(&context_key), DERIVE_KEY_MATERIAL);
-    if context.len() <= CHUNK_LEN {
-        wipe_after(material.len());
-    } else {
-        wipe::wipe_frames();
+pub(crate) fn context_key(context: &str) -> [u8; KEY_LEN] {
+    let bytes = context.as_bytes();
+    let key = root(bytes, Key::Iv, DERIVE_KEY_CONTEXT);
+    if bytes.len() > CHUNK_LEN {
+        wipe_after(bytes.len());
     }
     key
 }
 
+#[inline]
+pub fn derive_key(context: &str, material: &[u8]) -> [u8; OUT_LEN] {
+    let context_key = context_key(context);
+    let key = root(material, Key::Bytes(&context_key), DERIVE_KEY_MATERIAL);
+    wipe_after(material.len());
+    key
+}
+
 pub fn hash_xof(input: &[u8], out: &mut [u8]) {
-    xof_root(input, out);
-    wipe::wipe_frames();
+    if input.len() <= TREE_CHUNKS_MAX * CHUNK_LEN {
+        xof_root(input, out);
+        wipe::frames::<{ wipe::TREE_FRAMES }>();
+    } else {
+        long_xof(input, out);
+        wipe::frames::<{ wipe::HASHER_FRAMES }>();
+    }
 }
 
 #[inline(never)]
 fn xof_root(input: &[u8], out: &mut [u8]) {
-    if input.len() <= CHUNK_LEN {
-        fill_from(&single_chunk(input, &IV, 0), 0, out);
+    let output = if input.len() <= CHUNK_LEN {
+        single_chunk(input, &IV, 0)
     } else {
-        let mut hasher = Hasher::new();
-        hasher.absorb(input);
-        fill_from(&hasher.final_output(), 0, out);
-    }
+        tree_root(input, &IV, 0)
+    };
+    fill_from(&output, 0, out);
+}
+
+#[inline(never)]
+fn long_xof(input: &[u8], out: &mut [u8]) {
+    let mut hasher = Hasher::new();
+    hasher.absorb(input);
+    fill_from(&hasher.final_output(), 0, out);
 }

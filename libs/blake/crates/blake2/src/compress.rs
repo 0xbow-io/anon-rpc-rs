@@ -62,11 +62,11 @@ const _: () = assert!(
 
 macro_rules! g {
     ($v:ident, $a:literal, $b:literal, $c:literal, $d:literal, $x:expr, $y:expr) => {
-        $v[$a] = $v[$a].wrapping_add($v[$b]).wrapping_add($x);
+        $v[$a] = $v[$a].wrapping_add($x).wrapping_add($v[$b]);
         $v[$d] = ($v[$d] ^ $v[$a]).rotate_right(32);
         $v[$c] = $v[$c].wrapping_add($v[$d]);
         $v[$b] = ($v[$b] ^ $v[$c]).rotate_right(24);
-        $v[$a] = $v[$a].wrapping_add($v[$b]).wrapping_add($y);
+        $v[$a] = $v[$a].wrapping_add($y).wrapping_add($v[$b]);
         $v[$d] = ($v[$d] ^ $v[$a]).rotate_right(16);
         $v[$c] = $v[$c].wrapping_add($v[$d]);
         $v[$b] = ($v[$b] ^ $v[$c]).rotate_right(63);

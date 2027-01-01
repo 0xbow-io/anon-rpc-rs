@@ -4,8 +4,8 @@ use ct_wipe::Wipe;
 
 use crate::kernel;
 use crate::portable::{
-    BLOCK_LEN, BLOCK_LEN_U32, CHUNK_END, CHUNK_LEN, CHUNK_START, Cv, ROOT, Words, compress_cv,
-    compress_xof, cv_bytes, words,
+    BLOCK_LEN, BLOCK_LEN_U32, CHUNK_END, CHUNK_LEN, CHUNK_START, Cv, OUT_LEN, ROOT, Words,
+    compress_cv, compress_xof, cv_bytes, words,
 };
 
 #[derive(Clone)]
@@ -81,7 +81,7 @@ impl ChunkState {
             if input.is_empty() {
                 return;
             }
-            let block = self.buf;
+            let block = core::mem::replace(&mut self.buf, [0; BLOCK_LEN]);
             self.compress(&block);
             self.buf_len = 0;
         }
@@ -103,18 +103,20 @@ impl ChunkState {
 
     #[inline]
     pub(crate) fn output(&self) -> Output {
-        let mut buf = self.buf;
-        if let Some(unused) = buf.get_mut(self.buf_len..) {
-            unused.fill(0);
-        }
-        let block = words(&buf);
         Output {
             cv: self.cv,
-            block,
+            block: words(&self.buf),
             block_len: block_len(self.buf_len),
             counter: self.counter,
             flags: self.flags | self.start_flag() | CHUNK_END,
         }
+    }
+}
+
+impl ChunkState {
+    #[inline(never)]
+    pub(crate) fn root_unwiped(&self) -> [u8; OUT_LEN] {
+        self.output().root_hash()
     }
 }
 
@@ -165,7 +167,11 @@ impl Output {
         )
     }
 
-    #[inline]
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "each one-shot call compresses in one frame"
+    )]
     pub(crate) fn root_hash(&self) -> [u8; 32] {
         cv_bytes(&compress_cv(
             &self.cv,

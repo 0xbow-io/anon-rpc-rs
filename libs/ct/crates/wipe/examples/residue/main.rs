@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use ct_wipe::{Plain, Secret, Wipe};
 
 mod aead;
+mod blake;
 mod keccak;
 mod owners;
 mod sha2;
@@ -504,6 +505,7 @@ fn libraries() -> usize {
         .into_iter()
         .chain(sha2::LIBRARIES)
         .chain(keccak::LIBRARIES)
+        .chain(blake::LIBRARIES)
         .chain(owners::LIBRARIES.iter().copied())
     {
         let pieces = (library.pieces)();

@@ -6,9 +6,10 @@ use ct_wipe::Wipe;
 
 use crate::chunk::{ChunkState, Output};
 use crate::kernel;
+use crate::oneshot::context_key;
 use crate::portable::{
-    BLOCK_LEN, CHUNK_LEN, Cv, DERIVE_KEY_CONTEXT, DERIVE_KEY_MATERIAL, IV, KEY_LEN, KEYED_HASH,
-    OUT_LEN, block_bytes, key_words, parent_words,
+    BLOCK_LEN, CHUNK_LEN, Cv, DERIVE_KEY_MATERIAL, IV, KEY_LEN, KEYED_HASH, OUT_LEN, block_bytes,
+    key_words, parent_words,
 };
 use crate::wipe;
 
@@ -64,13 +65,6 @@ impl Hasher {
     }
 
     pub fn new_derive_key(context: &str) -> Self {
-        let hasher = Self::derived_unwiped(context);
-        wipe::wipe_frames();
-        hasher
-    }
-
-    #[inline(never)]
-    fn derived_unwiped(context: &str) -> Self {
         Self::with_key(key_words(&context_key(context)), DERIVE_KEY_MATERIAL)
     }
 
@@ -79,11 +73,11 @@ impl Hasher {
             let before = (self.chunk.blocks_compressed(), self.stack_len);
             self.buffer_unwiped(input);
             if (self.chunk.blocks_compressed(), self.stack_len) != before {
-                wipe::wipe_short_frames();
+                wipe::frames::<{ wipe::CHUNK_FRAMES }>();
             }
         } else {
             self.absorb(input);
-            wipe::wipe_frames();
+            wipe::frames::<{ wipe::TREE_FRAMES }>();
         }
         self
     }
@@ -212,13 +206,15 @@ impl Hasher {
     }
 
     pub fn finalize(&self) -> [u8; OUT_LEN] {
-        let hash = self.root_unwiped();
         if self.stack_len == 0 {
-            wipe::wipe_short_frames();
+            let hash = self.chunk.root_unwiped();
+            wipe::frames::<{ wipe::CHUNK_FRAMES }>();
+            hash
         } else {
-            wipe::wipe_frames();
+            let hash = self.root_unwiped();
+            wipe::frames::<{ wipe::MERGE_FRAMES }>();
+            hash
         }
-        hash
     }
 
     #[inline(never)]
@@ -228,7 +224,7 @@ impl Hasher {
 
     pub fn finalize_xof(&self) -> OutputReader {
         let reader = self.reader_unwiped();
-        wipe::wipe_frames();
+        wipe::frames::<{ wipe::MERGE_FRAMES }>();
         reader
     }
 
@@ -308,22 +304,6 @@ fn subtree_halves(subtree: &[u8], key: &Cv, counter: u64, flags: u32) -> [Cv; 2]
     [cvs[0], cvs[1]]
 }
 
-#[inline(never)]
-pub(crate) fn context_key(context: &str) -> [u8; KEY_LEN] {
-    let bytes = context.as_bytes();
-    if bytes.len() <= CHUNK_LEN {
-        return crate::oneshot::single_chunk(bytes, &IV, DERIVE_KEY_CONTEXT).root_hash();
-    }
-    long_context_key(bytes)
-}
-
-#[inline(never)]
-fn long_context_key(bytes: &[u8]) -> [u8; KEY_LEN] {
-    let mut hasher = Hasher::with_key(IV, DERIVE_KEY_CONTEXT);
-    hasher.absorb(bytes);
-    hasher.root_unwiped()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutputExhausted;
 
@@ -363,7 +343,7 @@ impl OutputReader {
         let end = self.position.checked_add(len).ok_or(OutputExhausted)?;
         fill_unwiped(&self.output, self.position, out);
         self.position = end;
-        wipe::wipe_frames();
+        wipe::frames::<{ wipe::TREE_FRAMES }>();
         Ok(())
     }
 }

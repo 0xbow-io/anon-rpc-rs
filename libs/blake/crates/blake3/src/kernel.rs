@@ -73,6 +73,15 @@ fn neon_chunks(
     let wide_done = wide.len() * neon::DEGREE_X2;
     let chunks = chunks.get(wide_done..).unwrap_or_default();
     let out = out.get_mut(wide_done..).unwrap_or_default();
+    if chunks.len() > neon::DEGREE {
+        let lane = |j: usize| chunks.get(j).or(chunks.first()).unwrap_or(&[0; CHUNK_LEN]);
+        let counters = core::array::from_fn(|j| c.wrapping_add(j as u64));
+        let cvs = neon::hash_chunks_x2(core::array::from_fn(lane), key, &counters, flags);
+        for (slot, cv) in out.iter_mut().zip(cvs.iter()).take(chunks.len()) {
+            *slot = *cv;
+        }
+        return wide_done + chunks.len();
+    }
     let (groups, rest) = chunks.as_chunks::<{ neon::DEGREE }>();
     let outs = out.as_chunks_mut::<{ neon::DEGREE }>().0;
     for (group, cvs) in groups.iter().zip(outs.iter_mut()) {
@@ -104,7 +113,7 @@ fn neon_chunks(
     target_feature = "neon",
     target_endian = "little"
 ))]
-const NEON_PARTIAL_MIN: usize = 2;
+const NEON_PARTIAL_MIN: usize = 3;
 
 pub(crate) fn hash_parents(children: &[Words], key: &Cv, flags: u32, out: &mut [Cv]) {
     assert!(

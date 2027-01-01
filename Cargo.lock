@@ -317,6 +317,8 @@ dependencies = [
 name = "ct-wipe"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "blake2-hash",
+ "blake3-hash",
  "ecc-k256",
  "ecc-p256",
  "ecc-p384",

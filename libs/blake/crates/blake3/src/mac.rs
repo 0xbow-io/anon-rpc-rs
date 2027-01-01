@@ -7,7 +7,7 @@ use ct_wipe::Wipe;
 
 use crate::chunk::ChunkState;
 use crate::hasher::Hasher;
-use crate::oneshot::single_chunk;
+use crate::oneshot::{hash, single_chunk};
 use crate::portable::{BLOCK_LEN, CHUNK_LEN, IV, OUT_LEN};
 use crate::wipe;
 
@@ -46,6 +46,8 @@ impl fmt::Display for HkdfError {
 
 impl core::error::Error for HkdfError {}
 
+const CHUNK_DATA_BYTES_MAX: usize = CHUNK_LEN - BLOCK_LEN;
+
 #[expect(
     clippy::indexing_slicing,
     reason = "a key of at most 64 bytes fits the 64-byte block"
@@ -53,13 +55,48 @@ impl core::error::Error for HkdfError {}
 fn padded_key(key: &[u8]) -> [u8; BLOCK_LEN] {
     let mut block = [0u8; BLOCK_LEN];
     if key.len() > BLOCK_LEN {
-        let mut hasher = Hasher::new();
-        hasher.absorb(key);
-        block[..OUT_LEN].copy_from_slice(&hasher.root_unwiped());
+        block[..OUT_LEN].copy_from_slice(&hash(key));
     } else {
         block[..key.len()].copy_from_slice(key);
     }
     block
+}
+
+#[derive(Clone)]
+struct ChunkMac {
+    inner: ChunkState,
+    outer_block: [u8; BLOCK_LEN],
+}
+
+impl ChunkMac {
+    fn new(key: &[u8]) -> Self {
+        let mut block = padded_key(key);
+        xor_pad(&mut block, IPAD);
+        let mut inner = ChunkState::new(&IV, 0, 0);
+        inner.update(&block);
+        xor_pad(&mut block, IPAD ^ OPAD);
+        let mac = Self {
+            inner,
+            outer_block: block,
+        };
+        block.wipe();
+        mac
+    }
+
+    #[inline(never)]
+    fn tag_unwiped(&mut self, parts: &[&[u8]]) -> [u8; OUT_LEN] {
+        for part in parts {
+            self.inner.update(part);
+        }
+        outer(&self.outer_block, &self.inner.output().root_hash())
+    }
+}
+
+impl Drop for ChunkMac {
+    fn drop(&mut self) {
+        self.inner.wipe();
+        self.outer_block.wipe();
+    }
 }
 
 fn xor_pad(block: &mut [u8; BLOCK_LEN], pad: u8) {
@@ -83,7 +120,7 @@ impl fmt::Debug for Hmac {
 impl Hmac {
     pub fn new(key: &[u8]) -> Self {
         let mac = Self::new_unwiped(key);
-        wipe::wipe_frames();
+        wipe::frames::<{ wipe::TREE_FRAMES }>();
         mac
     }
 
@@ -105,9 +142,9 @@ impl Hmac {
         self
     }
 
-    pub fn finalize(self) -> [u8; OUT_LEN] {
+    pub fn finalize(&self) -> [u8; OUT_LEN] {
         let tag = self.tag();
-        wipe::wipe_frames();
+        wipe::frames::<{ wipe::MERGE_FRAMES }>();
         tag
     }
 
@@ -116,7 +153,7 @@ impl Hmac {
         outer(&self.outer_block, &self.inner.root_unwiped())
     }
 
-    pub fn verify(self, tag: &[u8]) -> Result<(), MacError> {
+    pub fn verify(&self, tag: &[u8]) -> Result<(), MacError> {
         let mut expected = self.finalize();
         let equal = tag.len() == OUT_LEN && bool::from(expected.as_slice().ct_eq(tag));
         expected.wipe();
@@ -139,28 +176,31 @@ fn outer(outer_block: &[u8; BLOCK_LEN], inner: &[u8; OUT_LEN]) -> [u8; OUT_LEN] 
 }
 
 pub fn hmac(key: &[u8], data: &[u8]) -> [u8; OUT_LEN] {
-    let tag = hmac_unwiped(key, data);
-    wipe::wipe_frames();
-    tag
+    if data.len() <= CHUNK_DATA_BYTES_MAX {
+        let tag = short_hmac(key, data);
+        wipe::frames::<{ wipe::MERGE_FRAMES }>();
+        tag
+    } else {
+        let tag = long_hmac(key, data);
+        wipe::frames::<{ wipe::HASHER_FRAMES }>();
+        tag
+    }
 }
 
 #[inline(never)]
-fn hmac_unwiped(key: &[u8], data: &[u8]) -> [u8; OUT_LEN] {
+fn short_hmac(key: &[u8], data: &[u8]) -> [u8; OUT_LEN] {
+    ChunkMac::new(key).tag_unwiped(&[data])
+}
+
+#[inline(never)]
+fn long_hmac(key: &[u8], data: &[u8]) -> [u8; OUT_LEN] {
     let mut block = padded_key(key);
     xor_pad(&mut block, IPAD);
-    let inner = if data.len() <= CHUNK_LEN - BLOCK_LEN {
-        let mut chunk = ChunkState::new(&IV, 0, 0);
-        chunk.update(&block);
-        chunk.update(data);
-        chunk.output().root_hash()
-    } else {
-        let mut hasher = Hasher::new();
-        hasher.absorb(&block);
-        hasher.absorb(data);
-        hasher.root_unwiped()
-    };
+    let mut hasher = Hasher::new();
+    hasher.absorb(&block);
+    hasher.absorb(data);
     xor_pad(&mut block, IPAD ^ OPAD);
-    outer(&block, &inner)
+    outer(&block, &hasher.root_unwiped())
 }
 
 pub fn hmac_verify(key: &[u8], data: &[u8], tag: &[u8]) -> Result<(), MacError> {
@@ -205,6 +245,42 @@ impl Prk {
         if info.len() > HKDF_INFO_PARTS_MAX {
             return Err(HkdfError::TooManyInfoParts);
         }
+        let info_len = info
+            .iter()
+            .fold(0usize, |sum, part| sum.saturating_add(part.len()));
+        if info_len < CHUNK_DATA_BYTES_MAX - OUT_LEN {
+            self.expand_in_chunks(info, okm)?;
+            wipe::frames::<{ wipe::MERGE_FRAMES }>();
+        } else {
+            self.expand_streamed(info, okm)?;
+            wipe::frames::<{ wipe::HASHER_FRAMES }>();
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn expand_in_chunks(&self, info: &[&[u8]], okm: &mut [u8]) -> Result<(), HkdfError> {
+        let keyed = ChunkMac::new(&self.0);
+        let mut previous = [0u8; OUT_LEN];
+        let mut previous_len = 0;
+        for (index, block) in okm.chunks_mut(OUT_LEN).enumerate() {
+            let mut mac = keyed.clone();
+            mac.inner
+                .update(previous.get(..previous_len).unwrap_or_default());
+            for part in info {
+                mac.inner.update(part);
+            }
+            let counter = u8::try_from(index + 1).map_err(|_| HkdfError::OutputTooLong)?;
+            previous = mac.tag_unwiped(&[&[counter]]);
+            previous_len = OUT_LEN;
+            let len = block.len();
+            block.copy_from_slice(previous.get(..len).unwrap_or_default());
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn expand_streamed(&self, info: &[&[u8]], okm: &mut [u8]) -> Result<(), HkdfError> {
         let keyed = Hmac::new(&self.0);
         let mut previous = [0u8; OUT_LEN];
         let mut previous_len = 0;
@@ -221,7 +297,6 @@ impl Prk {
             let len = block.len();
             block.copy_from_slice(previous.get(..len).unwrap_or_default());
         }
-        previous.wipe();
         Ok(())
     }
 }
