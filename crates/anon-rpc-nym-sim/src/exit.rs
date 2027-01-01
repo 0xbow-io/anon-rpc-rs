@@ -17,6 +17,9 @@ const RESERVE: usize = 10;
 const WANTED: u32 = 20;
 const ASK_AGAIN: u64 = 10_000_000_000;
 const BUNDLE_LEN_MAX: usize = 1500;
+const RTO_MS_MIN: u64 = 1_000;
+const RTO_HOPS: u64 = 25;
+const FLIGHT_BYTES: u32 = 1 << 20;
 
 pub const CLIENT_V4: Ipv4Addr = Ipv4Addr::new(10, 0, 3, 7);
 pub const CLIENT_V6: Ipv6Addr = Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 3, 7);
@@ -49,7 +52,7 @@ pub enum Manner {
     StrangerAnswersFirst,
 }
 
-fn peer(server: SocketAddr, seed: u64) -> Peer {
+fn peer(server: SocketAddr, seed: u64, rto_ms: u64) -> Peer {
     let ipv4 = match server {
         SocketAddr::V4(server) => *server.ip(),
         SocketAddr::V6(_) => Ipv4Addr::new(192, 0, 2, 9),
@@ -61,7 +64,8 @@ fn peer(server: SocketAddr, seed: u64) -> Peer {
         window_bytes: 65_536,
         window_shift: Some(4),
         sack: true,
-        rto_ms: 1_000,
+        rto_ms,
+        flight_bytes: FLIGHT_BYTES,
         isn_near_wrap: seed.is_multiple_of(2),
         udp_echo_port: None,
         answers_ping: true,
@@ -81,13 +85,13 @@ struct Caller {
 }
 
 impl Caller {
-    fn new(server: SocketAddr, seed: u64) -> Self {
+    fn new(server: SocketAddr, seed: u64, rto_ms: u64) -> Self {
         Self {
             blocks: VecDeque::new(),
             queue: VecDeque::new(),
             stream: None,
             asked_at: None,
-            peer: peer(server, seed),
+            peer: peer(server, seed, rto_ms),
             datagrams: VecDeque::new(),
         }
     }
@@ -100,6 +104,7 @@ pub struct Exit {
     reassembly: Reassembly,
     server: SocketAddr,
     seed: u64,
+    rto_ms: u64,
     tag: [u8; 16],
     caller: Caller,
     others: BTreeMap<[u8; 16], Caller>,
@@ -115,7 +120,14 @@ pub struct Exit {
 }
 
 impl Exit {
-    pub fn new(rng: &mut Drbg, gateway: [u8; 32], server: SocketAddr, seed: u64) -> Self {
+    pub fn new(
+        rng: &mut Drbg,
+        gateway: [u8; 32],
+        server: SocketAddr,
+        seed: u64,
+        hop_ms: u64,
+    ) -> Self {
+        let rto_ms = RTO_MS_MIN.max(hop_ms * RTO_HOPS);
         let private = rng.array();
         let key = ed25519::SigningKey::from_seed(&rng.array());
         Self {
@@ -129,8 +141,9 @@ impl Exit {
             reassembly: Reassembly::default(),
             server,
             seed,
+            rto_ms,
             tag: [0; 16],
-            caller: Caller::new(server, seed),
+            caller: Caller::new(server, seed, rto_ms),
             others: BTreeMap::new(),
             fresh: None,
             manner: Manner::Honest,
@@ -148,9 +161,9 @@ impl Exit {
         if tag == self.tag {
             return;
         }
-        let (server, seed) = (self.server, self.seed);
+        let (server, seed, rto_ms) = (self.server, self.seed, self.rto_ms);
         let next = self.others.remove(&tag);
-        let next = next.unwrap_or_else(|| Caller::new(server, seed));
+        let next = next.unwrap_or_else(|| Caller::new(server, seed, rto_ms));
         let last = std::mem::replace(&mut self.caller, next);
         self.others
             .insert(std::mem::replace(&mut self.tag, tag), last);

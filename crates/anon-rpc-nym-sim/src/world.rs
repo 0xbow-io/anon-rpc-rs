@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use anon_rpc_nym::exit::Addresses;
 use anon_rpc_nym::kind::Kind;
 use anon_rpc_nym::link::Address;
-use anon_rpc_nym::mix::{Counters, Cover};
+use anon_rpc_nym::mix::{Counters, Cover, Sends};
 use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::tunnel::{Config, Event, Now, Tunnel};
 use tcpip::sim::peer::{content, serve_request};
@@ -402,7 +402,13 @@ impl World {
                 let Some(len) = stack.poll_transmit(&mut packet, self.now) else {
                     break;
                 };
-                assert!(self.client.send_packet(&packet[..len], clock(self.now)));
+                let packet = &packet[..len];
+                let sends = if tcpip::is_bare_ack(packet) {
+                    Sends::Once
+                } else {
+                    Sends::Twice
+                };
+                assert!(self.client.send_packet(packet, sends, clock(self.now)));
             }
         }
         self.client.tick(clock(self.now));

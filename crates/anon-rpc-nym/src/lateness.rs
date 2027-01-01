@@ -9,11 +9,15 @@ const SAMPLE_MAX: u64 = 15_000 * MILLI;
 const HIGH: u64 = 1_000 * MILLI;
 const MEAN_WEIGHT: u64 = 8;
 const SPREAD_WEIGHT: u64 = 4;
+const FLOOR_SPAN: u64 = 60_000 * MILLI;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lateness {
     mean: u64,
     spread: u64,
+    floor: Option<u64>,
+    next_floor: Option<u64>,
+    floor_since: u64,
 }
 
 fn clock(now: u64) -> u32 {
@@ -39,8 +43,15 @@ pub fn since(id: [u8; FRAGMENT_ID_LEN], now: u64) -> Option<u64> {
 }
 
 impl Lateness {
-    pub fn observe(&mut self, late: u64) {
+    pub fn observe(&mut self, late: u64, now: u64) {
         let late = late.min(SAMPLE_MAX);
+        if now.saturating_sub(self.floor_since) >= FLOOR_SPAN {
+            self.floor = self.next_floor.take();
+            self.floor_since = now;
+        }
+        let least = |held: Option<u64>| Some(held.map_or(late, |held| held.min(late)));
+        self.floor = least(self.floor);
+        self.next_floor = least(self.next_floor);
         let off = late.abs_diff(self.mean);
         self.mean = (self.mean * (MEAN_WEIGHT - 1) + late) / MEAN_WEIGHT;
         self.spread = (self.spread * (SPREAD_WEIGHT - 1) + off) / SPREAD_WEIGHT;
@@ -58,6 +69,9 @@ impl Lateness {
     }
 
     pub fn is_high(&self) -> bool {
-        self.mean > HIGH && !sim_canary!("acks-never-late")
+        let floor = self
+            .floor
+            .filter(|_| !sim_canary!("late-mixnet-reads-as-a-queue"));
+        self.mean > floor.unwrap_or(0) + HIGH && !sim_canary!("acks-never-late")
     }
 }

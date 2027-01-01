@@ -141,11 +141,20 @@ fn delivered_once(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
 
 fn few_blocks(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
     served(plan, outcome)?;
-    if outcome.blocks_most > 220 {
+    if outcome.blocks_most > 300 {
         return Err(format!(
             "the exit holds {} reply blocks",
             outcome.blocks_most
         ));
+    }
+    Ok(())
+}
+
+fn downloads_at_full_pace(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let took = outcome.at - outcome.ready_at.ok_or("no exit was ready")?;
+    if took > 128 * SECOND / 10 {
+        return Err(format!("the download took {} ms", took / 1_000_000));
     }
     Ok(())
 }
@@ -272,6 +281,15 @@ const SCENARIOS: &[Scenario] = &[
         check: fresh_blocks,
     },
     Scenario {
+        name: "download over a late mixnet",
+        plan: || Plan {
+            hop_ms: 120,
+            fetches: vec![(1_500_000, 300)],
+            ..Plan::default()
+        },
+        check: downloads_at_full_pace,
+    },
+    Scenario {
         name: "blocks run out",
         plan: || Plan {
             fetches: vec![(600_000, 100)],
@@ -347,14 +365,20 @@ const SCENARIOS: &[Scenario] = &[
 
 const CAUGHT_BY: &[(&str, &str)] = &[
     ("acks-never-late", "slow uplink"),
+    ("blocks-ignore-demand", "download over a late mixnet"),
     ("exit-any-connect-reply", "stale connect reply"),
     ("exit-left-quiet", "reduced cover, idle"),
     ("fragment-finished-set-reopened", "exit sends twice"),
     ("gateway-skip-signature", "impostor gateway"),
+    (
+        "late-mixnet-reads-as-a-queue",
+        "download over a late mixnet",
+    ),
     ("link-full-stays-due", "stalled gateway"),
     ("link-silence-ignored", "stalled gateway"),
     ("aged-directory-mixes", "aged directory"),
     ("link-waits-for-the-claim", "link"),
+    ("mix-copies-everything", "download over a late mixnet"),
     ("mix-never-resends", "lossy"),
     ("mix-sends-one-copy", "small calls, lossy"),
     ("silent-exit-waits-in-full", "silent exit"),

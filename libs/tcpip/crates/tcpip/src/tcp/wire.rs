@@ -1,4 +1,4 @@
-use crate::ip::Refused;
+use crate::ip::{self, Refused};
 use crate::seq::Seq;
 
 pub const TCP_HEADER_BYTES: usize = 20;
@@ -67,6 +67,18 @@ impl Segment<'_> {
         }
         length
     }
+}
+
+pub fn is_bare_ack(packet: &[u8]) -> bool {
+    let Ok(ip) = ip::parse(packet, false) else {
+        return false;
+    };
+    let (Some(offset), Some(flags)) = (ip.payload.get(12), ip.payload.get(13)) else {
+        return false;
+    };
+    ip.protocol == ip::PROTOCOL_TCP
+        && flags & (ACK | FIN | SYN | RST) == ACK
+        && usize::from(offset >> 4) * 4 == ip.payload.len()
 }
 
 fn be16(bytes: &[u8], at: usize) -> Result<u16, Refused> {

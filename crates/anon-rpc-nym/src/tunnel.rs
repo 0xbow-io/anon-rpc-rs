@@ -9,7 +9,7 @@ use crate::exit::{self, Addresses, Connect, FrameKind, Incoming, Version};
 use crate::gateway::{Identity, Pushed};
 use crate::kind::Kind;
 use crate::link::{Address, Link};
-use crate::mix::{Counters, Cover, Delivered, Mix, Setup};
+use crate::mix::{Counters, Cover, Delivered, Mix, Sends, Setup};
 use crate::rng::Drbg;
 use crate::route::{ExitNode, Topology};
 
@@ -189,9 +189,11 @@ impl Tunnel {
         self.sequence = 1;
         let request = self.rng.u64();
         let stream = self.stream;
-        let opened = self.mix.send(OPEN_BLOCKS, exit::HEADER_LEN, |writer| {
-            exit::put_header(writer, stream, FrameKind::Open, 0);
-        });
+        let opened = self
+            .mix
+            .send(OPEN_BLOCKS, Sends::Twice, exit::HEADER_LEN, |writer| {
+                exit::put_header(writer, stream, FrameKind::Open, 0);
+            });
         let version = if node.reports_mtu {
             Version::V10
         } else {
@@ -205,7 +207,7 @@ impl Tunnel {
             nanos: 0,
         };
         let len = exit::connect_len(&connect);
-        let sent = self.mix.send(DATA_BLOCKS, len, |writer| {
+        let sent = self.mix.send(DATA_BLOCKS, Sends::Twice, len, |writer| {
             exit::put_connect(writer, &connect);
         });
         if opened.is_err() || sent.is_err() {
@@ -306,11 +308,11 @@ impl Tunnel {
         self.is_connected() && self.mix.queued() < QUEUE_LOW && self.mix.has_room(2)
     }
 
-    pub fn send_packet(&mut self, packet: &[u8], now: Now) -> bool {
+    pub fn send_packet(&mut self, packet: &[u8], sends: Sends, now: Now) -> bool {
         let _dit = dit::Guard::set();
         let (stream, sequence) = (self.stream, self.sequence);
         let len = exit::data_len(packet.len());
-        let sent = self.mix.send(DATA_BLOCKS, len, |writer| {
+        let sent = self.mix.send(DATA_BLOCKS, sends, len, |writer| {
             exit::put_data(writer, stream, sequence, packet);
         });
         if sent.is_ok() {

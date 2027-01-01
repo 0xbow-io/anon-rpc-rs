@@ -60,5 +60,6 @@ pub use stack::{
     Accepted, CONTROL_MAX, ConnectError, NANOS_PER_MS, RESETS_PER_SECOND, Stack, Stats,
     StreamError, StreamId, StreamState, TIME_WAIT_MAX,
 };
+pub use tcp::wire::is_bare_ack;
 pub use tcp::{CloseReason, State};
 pub use udp::{UDP_QUEUE_DATAGRAMS_MAX, UDP_SOCKETS_MAX, UdpError, UdpId};

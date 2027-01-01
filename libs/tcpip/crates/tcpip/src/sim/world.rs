@@ -5,7 +5,9 @@ use std::vec::Vec;
 
 use super::check::{Key, Observer};
 use super::path::{Path, Side, Tag};
-use super::peer::{FLAG_PEER_CLOSES, Peer, PeerConfig, Service, content, serve_request};
+use super::peer::{
+    FLAG_PEER_CLOSES, PEER_FLIGHT_BYTES_MAX, Peer, PeerConfig, Service, content, serve_request,
+};
 use crate::{
     Accepted, Addresses, Config, EchoOutcome, Refused, Stack, StreamId, StreamState,
     UDP_QUEUE_DATAGRAMS_MAX,
@@ -368,6 +370,7 @@ fn peer_config(scenario: &Scenario) -> PeerConfig {
         window_shift: scenario.window_shift,
         sack: scenario.sack,
         rto_ms: 2 * (scenario.rtt_ms + scenario.jitter_ms) + 1_000,
+        flight_bytes: PEER_FLIGHT_BYTES_MAX,
         isn_near_wrap: scenario.isn_near_wrap,
         udp_echo_port: Some(PORT_UDP),
         answers_ping: true,

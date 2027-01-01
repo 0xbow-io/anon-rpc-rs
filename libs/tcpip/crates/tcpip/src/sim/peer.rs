@@ -36,6 +36,7 @@ pub struct PeerConfig {
     pub window_shift: Option<u8>,
     pub sack: bool,
     pub rto_ms: u64,
+    pub flight_bytes: u32,
     pub isn_near_wrap: bool,
     pub udp_echo_port: Option<u16>,
     pub answers_ping: bool,
@@ -96,6 +97,7 @@ pub struct PeerConn {
     probe_at: Option<u64>,
     ack_due: bool,
     synack_due: bool,
+    flight_bytes: u32,
     window_small: bool,
     served: bool,
 }
@@ -423,6 +425,7 @@ impl Peer {
         self.conns.push(PeerConn {
             tuple,
             service,
+            flight_bytes: self.config.flight_bytes,
             received: Vec::new(),
             consumed: 0,
             fin_received: false,
@@ -670,7 +673,7 @@ fn next_send(conn: &mut PeerConn) -> Option<(Seq, usize, usize, u8)> {
     } else {
         edge.since(conn.snd_nxt)
     };
-    let room = window_room.min(PEER_FLIGHT_BYTES_MAX.saturating_sub(flight));
+    let room = window_room.min(conn.flight_bytes.saturating_sub(flight));
     let next_hole = conn
         .sacked
         .iter()

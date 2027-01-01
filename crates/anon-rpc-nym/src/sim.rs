@@ -22,6 +22,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client sends packets through the nodes of a directory that has expired.",
     },
     Canary {
+        name: "blocks-ignore-demand",
+        sentence: "The exit gets the same few reply blocks during a download as when idle, so it waits for more.",
+    },
+    Canary {
         name: "exit-any-connect-reply",
         sentence: "A connect reply opens the exit whichever request it answers.",
     },
@@ -38,6 +42,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A gateway is accepted whatever its handshake signature says.",
     },
     Canary {
+        name: "late-mixnet-reads-as-a-queue",
+        sentence: "A mixnet that is always slow makes the client send less, as if its own uplink had a queue.",
+    },
+    Canary {
         name: "link-full-stays-due",
         sentence: "A full send buffer leaves the mix timer due, so the client spins.",
     },
@@ -48,6 +56,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "link-waits-for-the-claim",
         sentence: "The client sends no packet before the gateway answers its proof and its bandwidth claim.",
+    },
+    Canary {
+        name: "mix-copies-everything",
+        sentence: "Bare acknowledgements are sent twice, in slots that could carry reply blocks.",
     },
     Canary {
         name: "mix-never-resends",

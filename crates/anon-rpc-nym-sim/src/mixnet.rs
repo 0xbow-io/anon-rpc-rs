@@ -91,7 +91,7 @@ impl Mixnet {
         let exits: Vec<Exit> = (0..EXITS)
             .map(|index| {
                 let home = gateways[index % GATEWAYS];
-                let mut exit = Exit::new(rng, home, server, rng_seed(index));
+                let mut exit = Exit::new(rng, home, server, rng_seed(index), faults.hop_ms);
                 exit.manner = manners[index];
                 exit
             })

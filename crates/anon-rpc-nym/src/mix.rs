@@ -32,6 +32,9 @@ pub const SENDS_MAX: u8 = 6;
 pub const COPIES_MAX: u8 = 1;
 const BLOCKS_HELD_MAX: usize = 200;
 const BLOCKS_IDLE_TARGET: usize = 120;
+const BLOCKS_TARGET_MAX: usize = 480;
+const SPENT_SPAN: u64 = 1_000 * MILLI;
+const SPENT_SPANS_AHEAD: usize = 2;
 pub const BLOCKS_ASKED_MAX: u32 = 50;
 const BLOCKS_PER_MESSAGE: usize = 3;
 const BLOCKS_PER_REFILL: u32 = 3;
@@ -115,6 +118,47 @@ impl Pace {
     }
 }
 
+#[derive(Default)]
+struct Spending {
+    since: u64,
+    last: usize,
+    current: usize,
+}
+
+impl Spending {
+    fn roll(&mut self, now: u64) {
+        let past = now.saturating_sub(self.since);
+        if past >= SPENT_SPAN {
+            self.last = if past < 2 * SPENT_SPAN {
+                self.current
+            } else {
+                0
+            };
+            self.current = 0;
+            self.since = now;
+        }
+    }
+
+    fn count(&mut self, now: u64) {
+        self.roll(now);
+        self.current += 1;
+    }
+
+    fn target(&self) -> usize {
+        if sim_canary!("blocks-ignore-demand") {
+            return BLOCKS_IDLE_TARGET;
+        }
+        let ahead = self.last.max(self.current) * SPENT_SPANS_AHEAD;
+        (BLOCKS_IDLE_TARGET + ahead).min(BLOCKS_TARGET_MAX)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sends {
+    Once,
+    Twice,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counters {
     pub real_sent: u64,
@@ -153,6 +197,7 @@ pub struct Mix {
     queue: VecDeque<Queued>,
     pending: Vec<Pending>,
     keys: ReplyKeys,
+    spending: Spending,
     blocks_asked: VecDeque<u32>,
     reassembly: Reassembly,
     cover: [u8; packet::CONTENT_LEN],
@@ -200,6 +245,7 @@ impl Mix {
             queue: VecDeque::new(),
             pending: Vec::new(),
             keys: ReplyKeys::default(),
+            spending: Spending::default(),
             blocks_asked: VecDeque::new(),
             reassembly: Reassembly::default(),
             cover: packet::cover_content(),
@@ -240,6 +286,7 @@ impl Mix {
         self.queue.clear();
         self.pending.clear();
         self.keys.clear();
+        self.spending = Spending::default();
         self.blocks_asked.clear();
     }
 
@@ -269,6 +316,7 @@ impl Mix {
     pub fn send(
         &mut self,
         blocks_min: usize,
+        sends: Sends,
         data_len: usize,
         write: impl FnOnce(&mut Writer<'_>),
     ) -> Result<(), Full> {
@@ -284,12 +332,16 @@ impl Mix {
         self.put_blocks(blocks, &mut writer).map_err(|_| Full)?;
         write(&mut writer);
         assert!(writer.left() == 0, "the caller stated the length it writes");
-        self.enqueue(&bytes, COPIES_MAX);
+        let copies = match sends {
+            Sends::Once if !sim_canary!("mix-copies-everything") => 0,
+            Sends::Once | Sends::Twice => COPIES_MAX,
+        };
+        self.enqueue(&bytes, copies);
         Ok(())
     }
 
     fn blocks_for(&self, least: usize, data_len: usize) -> usize {
-        if self.keys.unspent() >= BLOCKS_HELD_MAX {
+        if self.keys.unspent() >= BLOCKS_HELD_MAX.max(self.spending.target()) {
             return least;
         }
         let spare = fragment::padding_left(message::len(least, data_len));
@@ -333,9 +385,12 @@ impl Mix {
     fn answer_block_requests(&mut self) {
         if self.blocks_asked.is_empty()
             && self.established
-            && self.keys.unspent() < BLOCKS_IDLE_TARGET
+            && self.keys.unspent() < self.spending.target()
         {
             self.ask_blocks(BLOCKS_PER_REFILL);
+        }
+        if !self.has_room(1) {
+            return;
         }
         let Some(wanted) = self.blocks_asked.front_mut() else {
             return;
@@ -366,6 +421,7 @@ impl Mix {
     }
 
     pub fn observe_backlog(&mut self, congested: bool, now: u64) {
+        self.spending.roll(now);
         self.pace.observe(congested || self.lateness.is_high(), now);
     }
 
@@ -511,7 +567,7 @@ impl Mix {
         let id = self.ack_key.open(content);
         if let Some(late) = lateness::since(id, now) {
             self.counters.cover_acks += 1;
-            return self.lateness.observe(late);
+            return self.lateness.observe(late, now);
         }
         let id = FragmentId::from_bytes(id);
         let found = self.pending.iter().position(|sent| sent.queued.id == id);
@@ -545,6 +601,7 @@ impl Mix {
         };
         crypt::stream(key.key(), &mut content);
         self.counters.replies += 1;
+        self.spending.count(now);
         let Ok(Some(message)) = self.reassembly.insert(&content, now) else {
             return Ok(Delivered::Nothing);
         };

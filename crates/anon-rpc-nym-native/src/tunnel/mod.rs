@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use anon_rpc_nym::exit::Addresses;
 use anon_rpc_nym::kind::Kind;
-use anon_rpc_nym::mix::Cover;
+use anon_rpc_nym::mix::{Cover, Sends};
 use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::route::Topology;
 use anon_rpc_nym::tunnel::{self as core, Event as CoreEvent, Now, Tunnel};
@@ -354,9 +354,14 @@ impl Actor {
             let Some(len) = stack.poll_transmit(&mut packet, now.nanos) else {
                 return;
             };
-            let sent = packet
-                .get(..len)
-                .is_some_and(|packet| self.core.send_packet(packet, now));
+            let sent = packet.get(..len).is_some_and(|packet| {
+                let sends = if tcpip::is_bare_ack(packet) {
+                    Sends::Once
+                } else {
+                    Sends::Twice
+                };
+                self.core.send_packet(packet, sends, now)
+            });
             if !sent {
                 return;
             }
