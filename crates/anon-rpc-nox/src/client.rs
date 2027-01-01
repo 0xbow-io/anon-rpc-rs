@@ -15,7 +15,7 @@ use crate::route::{self, Avoid, Route};
 use crate::sphinx::{self, DELIVERY_ID_LEN, PAYLOAD_MAX};
 use crate::surb::{self, Recovery, Surb};
 use crate::topology::LAYER_EXIT;
-use crate::tunnel::{Exchange, Heard, RTT_FIRST_MS, Tunnel};
+use crate::tunnel::{Again, Exchange, Heard, RTT_FIRST_MS, Tunnel};
 use ecc_field::dit;
 
 pub const TUNNELS_MAX: usize = 32;
@@ -31,7 +31,11 @@ pub const RECLAIM_MS: u64 = 10;
 pub const RESTED_CLAIM_MS: u64 = 500;
 pub const SUPERSEDED_MS: u64 = 2_000;
 pub const RESTED_IDS_MAX: usize = 2;
-pub const ROUTE_FAILURES_MAX: u32 = 4;
+pub const REDIALS_MAX: u32 = 1;
+pub const REDIAL_MS_MIN: u64 = 250;
+pub const REDIAL_MS_MAX: u64 = 1_000;
+pub const PROBE_MS_MAX: u64 = 3_000;
+pub const LEFT_CLAIM_MS: u64 = 1_000;
 pub const FRAGMENT_DATA: usize = PAYLOAD_MAX - FORWARD_FRAGMENT_OVERHEAD;
 pub const FRAGMENTS_MAX: usize = 8;
 const _: () =
@@ -96,6 +100,12 @@ impl Slot {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Sent {
+    slot: Option<usize>,
+    entry: usize,
+}
+
 struct Pending {
     id: Id,
     slot: usize,
@@ -124,13 +134,17 @@ pub struct Client {
     avoid_gateways: Avoid,
     slots: Vec<Option<Slot>>,
     pending: Vec<Pending>,
-    queue: VecDeque<(Request, Option<usize>, usize)>,
-    in_flight: Vec<(u64, Option<usize>, usize)>,
+    queue: VecDeque<(Request, Sent)>,
+    in_flight: Vec<(u64, Sent)>,
     claims: Vec<Claim>,
     acks: Vec<(usize, Id)>,
     next_token: u64,
     next_generation: u64,
     route_failures: u32,
+    failed_token: u64,
+    hold_until_ms: u64,
+    left_claim_ms: u64,
+    probe_until_ms: Option<u64>,
     rtt_ms: u64,
     last_active_ms: u64,
     polled_ms: u64,
@@ -164,6 +178,10 @@ impl Client {
             next_token: 1,
             next_generation: 1,
             route_failures: 0,
+            failed_token: 0,
+            hold_until_ms: 0,
+            left_claim_ms: 0,
+            probe_until_ms: None,
             rtt_ms: RTT_FIRST_MS,
             last_active_ms: now_ms,
             polled_ms: now_ms,
@@ -187,6 +205,9 @@ impl Client {
         check_target(host, port)
             .map_err(|refusal| Error::new(Kind::ExitRefused, refusal.sentence()))?;
         self.reap();
+        if self.idle() {
+            self.gateway_works();
+        }
         let free = self.slots.iter().position(Option::is_none);
         let slot = match free {
             Some(slot) => slot,
@@ -314,6 +335,11 @@ impl Client {
         }
         let mut blocks = Vec::new();
         for _ in 0..count {
+            if self.pending.len() >= PENDING_MAX
+                && !sim_canary!("full-client-keeps-old-reply-blocks")
+            {
+                self.drop_oldest_block();
+            }
             let back = self.route.back(&self.nodes).ok_or(Error::new(
                 Kind::DirectoryStale,
                 "the route names a member the directory lacks",
@@ -341,6 +367,30 @@ impl Client {
             blocks.push(block);
         }
         Ok(blocks)
+    }
+
+    fn drop_oldest_block(&mut self) {
+        let mut held = [0_usize; TUNNELS_MAX];
+        for pending in &self.pending {
+            if let Some(held) = held.get_mut(pending.slot) {
+                *held += 1;
+            }
+        }
+        let fullest = held
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, held)| **held)
+            .map(|(slot, _)| slot);
+        let oldest = self
+            .pending
+            .iter()
+            .enumerate()
+            .filter(|(_, pending)| Some(pending.slot) == fullest)
+            .min_by_key(|(_, pending)| pending.born_ms)
+            .map(|(at, _)| at);
+        if let Some(at) = oldest {
+            self.pending.remove(at);
+        }
     }
 
     fn expire(&mut self, now_ms: u64) {
@@ -454,7 +504,11 @@ impl Client {
                 body: packet,
                 wait_ms: 0,
             };
-            self.queue.push_back((request, slot, route.entry));
+            let sent = Sent {
+                slot,
+                entry: route.entry,
+            };
+            self.queue.push_back((request, sent));
         }
         Ok(())
     }
@@ -464,13 +518,28 @@ impl Client {
     pub fn poll_request(&mut self, now_ms: u64) -> Option<Request> {
         let _dit = dit::Guard::set();
         self.polled_ms = now_ms;
-        self.drive_tunnels(now_ms);
-        if let Some((mut request, slot, entry)) = self.queue.pop_front() {
-            request.token = self.token();
-            self.in_flight.push((request.token, slot, entry));
-            return Some(request);
+        if now_ms < self.hold_until_ms || self.probe_until_ms.is_some_and(|until| now_ms < until) {
+            return None;
         }
-        self.poll_claim(now_ms)
+        self.drive_tunnels(now_ms);
+        let request = if let Some((mut request, sent)) = self.queue.pop_front() {
+            request.token = self.token();
+            self.in_flight.push((request.token, sent));
+            Some(request)
+        } else {
+            self.poll_claim(now_ms)
+        };
+        let probes = request.is_some()
+            && self.route_failures > REDIALS_MAX
+            && !sim_canary!("redials-never-pause");
+        self.probe_until_ms = probes.then(|| now_ms.saturating_add(PROBE_MS_MAX));
+        request
+    }
+
+    fn gateway_works(&mut self) {
+        self.route_failures = 0;
+        self.hold_until_ms = 0;
+        self.probe_until_ms = None;
     }
 
     fn drive_tunnels(&mut self, now_ms: u64) {
@@ -483,10 +552,12 @@ impl Client {
             }
             let exit = place.exit;
             let exchange = place.tunnel.poll_exchange(now_ms);
-            if exchange.as_ref().is_some_and(|exchange| exchange.copy)
-                && !sim_canary!("route-keeps-dead-mix")
-            {
-                self.route = route::change_mixes(&self.nodes, self.route, &mut self.rng);
+            match exchange.as_ref().map(|exchange| exchange.again) {
+                Some(Again::NewMixes) if !sim_canary!("route-keeps-dead-mix") => {
+                    self.route = route::change_mixes(&self.nodes, self.route, &mut self.rng);
+                }
+                Some(Again::NewGateway) => self.leave_gateway(),
+                _ => {}
             }
             if let Some(exchange) = exchange
                 && let Err(error) = self.send(slot, exit, &exchange, now_ms)
@@ -510,14 +581,6 @@ impl Client {
         }
         place.noticed = true;
         let exit = place.exit;
-        let silent = matches!(error.kind, Kind::ExitUnavailable | Kind::StreamTimeout);
-        if silent && self.route_failures > 0 && !sim_canary!("route-blames-exit-for-gateway") {
-            place.tunnel.blame(Error::new(
-                Kind::GatewayUnavailable,
-                "the entry gateways did not take the packets",
-            ));
-            return;
-        }
         if matches!(
             error.kind,
             Kind::ExitUnavailable | Kind::StreamTimeout | Kind::ReplyBlocksExhausted
@@ -567,6 +630,9 @@ impl Client {
             let Some(Some(slot)) = self.slots.get(pending.slot) else {
                 continue;
             };
+            if now_ms < self.entry_claims_at(pending.entry) {
+                continue;
+            }
             if slot.asked {
                 return Some((pending.entry, true));
             }
@@ -584,6 +650,14 @@ impl Client {
             }
         }
         expected.or(rested.filter(|_| self.claims.is_empty() || sim_canary!("claims-pile-up")))
+    }
+
+    fn entry_claims_at(&self, entry: usize) -> u64 {
+        if entry == self.route.entry {
+            0
+        } else {
+            self.left_claim_ms
+        }
     }
 
     fn claim_ids(&mut self, entry: usize) -> Vec<Id> {
@@ -672,12 +746,15 @@ impl Client {
     }
 
     pub fn deadline(&self) -> Option<u64> {
+        let held_ms = self.probe_until_ms.unwrap_or(0).max(self.hold_until_ms);
         self.slots
             .iter()
             .flatten()
             .filter(|slot| !slot.released && slot.rested_ms.is_none())
             .filter_map(|slot| slot.tunnel.deadline())
             .chain(self.reclaim_at())
+            .chain((held_ms > self.polled_ms).then_some(held_ms))
+            .map(|at| at.max(held_ms))
             .min()
     }
 
@@ -687,7 +764,8 @@ impl Client {
             .filter(|pending| !pending.claimed)
             .filter_map(|pending| {
                 let slot = self.slots.get(pending.slot)?.as_ref()?;
-                slot.claims_at(pending.seq)
+                let at = slot.claims_at(pending.seq)?;
+                Some(at.max(self.entry_claims_at(pending.entry)))
             })
             .filter(|at| *at > self.polled_ms)
             .min()
@@ -704,11 +782,17 @@ impl Client {
         if let Some(at) = self
             .in_flight
             .iter()
-            .position(|(sent, _, _)| *sent == token)
+            .position(|(token_sent, _)| *token_sent == token)
         {
-            let (_, _, entry) = self.in_flight.swap_remove(at);
+            let (_, sent) = self.in_flight.swap_remove(at);
             if matches!(answer, Answer::Refused | Answer::Unreachable) {
-                self.gateway_failed(entry, now_ms);
+                self.packet_lost(sent, now_ms);
+                self.gateway_failed(sent.entry, token, now_ms);
+                return;
+            }
+            self.gateway_works();
+            if let Some(Some(place)) = sent.slot.and_then(|slot| self.slots.get_mut(slot)) {
+                place.tunnel.on_accepted(now_ms);
             }
             return;
         }
@@ -717,11 +801,16 @@ impl Client {
         };
         let claim = self.claims.swap_remove(at);
         match answer {
-            Answer::Batch(body) => self.on_batch(claim.entry, body, now_ms),
-            Answer::Empty | Answer::Accepted => {}
+            Answer::Batch(body) => self.on_batch(claim.entry, token, body, now_ms),
+            Answer::Empty | Answer::Accepted => self.gateway_works(),
             Answer::Refused | Answer::Unreachable => {
-                self.gateway_failed(claim.entry, now_ms);
-                self.pending.retain(|pending| pending.entry != claim.entry);
+                for place in self.slots_waiting_at(claim.entry) {
+                    place.tunnel.on_deaf();
+                }
+                self.gateway_failed(claim.entry, token, now_ms);
+                if claim.entry != self.route.entry {
+                    self.left_claim_ms = now_ms.saturating_add(LEFT_CLAIM_MS);
+                }
             }
         }
         let claims = &self.claims;
@@ -733,9 +822,29 @@ impl Client {
         }
     }
 
-    fn on_batch(&mut self, entry: usize, body: &[u8], now_ms: u64) {
+    fn slots_waiting_at(&mut self, entry: usize) -> impl Iterator<Item = &mut Slot> {
+        let pending = &self.pending;
+        self.slots
+            .iter_mut()
+            .enumerate()
+            .filter_map(move |(at, place)| {
+                let place = place.as_mut().filter(|place| place.rested_ms.is_none())?;
+                let waits = pending.iter().any(|pending| {
+                    pending.slot == at && pending.entry == entry && pending.seq == place.seq
+                });
+                waits.then_some(place)
+            })
+    }
+
+    fn packet_lost(&mut self, sent: Sent, now_ms: u64) {
+        if let Some(Some(place)) = sent.slot.and_then(|slot| self.slots.get_mut(slot)) {
+            place.tunnel.on_lost(now_ms);
+        }
+    }
+
+    fn on_batch(&mut self, entry: usize, token: u64, body: &[u8], now_ms: u64) {
         let Ok(mut batch) = claim::read_batch(body) else {
-            self.gateway_failed(entry, now_ms);
+            self.gateway_failed(entry, token, now_ms);
             return;
         };
         // Bound: a batch holds at most `IDS_MAX` items, checked by `read_batch`.
@@ -753,7 +862,7 @@ impl Client {
             let pending = self.pending.remove(at);
             self.on_reply(&pending, item.data, now_ms);
         }
-        self.route_failures = 0;
+        self.gateway_works();
     }
 
     fn on_reply(&mut self, pending: &Pending, data: &[u8], now_ms: u64) {
@@ -843,21 +952,37 @@ impl Client {
         self.avoid_exits.list()
     }
 
-    fn gateway_failed(&mut self, entry: usize, now_ms: u64) {
-        let _ = now_ms;
-        if entry != self.route.entry || sim_canary!("route-keeps-dead-gateway") {
+    fn gateway_failed(&mut self, entry: usize, token: u64, now_ms: u64) {
+        let known = token < self.failed_token || entry != self.route.entry;
+        if known || sim_canary!("route-keeps-dead-gateway") {
             return;
         }
-        if let Some(node) = self.nodes.get(entry) {
+        self.failed_token = self.next_token;
+        self.route_failures = self.route_failures.saturating_add(1);
+        if self.route_failures <= REDIALS_MAX {
+            return;
+        }
+        if !sim_canary!("redials-never-pause") {
+            let doublings = (self.route_failures - REDIALS_MAX - 1).min(REDIAL_MS_MAX.ilog2());
+            let wait_ms = (REDIAL_MS_MIN << doublings).min(REDIAL_MS_MAX);
+            self.hold_until_ms = now_ms.saturating_add(wait_ms);
+        }
+        let (left, kept) = core::mem::take(&mut self.queue)
+            .into_iter()
+            .partition::<VecDeque<_>, _>(|(_, sent)| sent.entry == entry);
+        self.queue = kept;
+        for (_, sent) in left {
+            self.packet_lost(sent, now_ms);
+        }
+        for place in self.slots_waiting_at(entry) {
+            place.tunnel.on_gateway_left(now_ms);
+        }
+        self.leave_gateway();
+    }
+
+    fn leave_gateway(&mut self) {
+        if let Some(node) = self.nodes.get(self.route.entry) {
             self.avoid_gateways.add(node.member.address);
-        }
-        self.route_failures += 1;
-        if self.route_failures > ROUTE_FAILURES_MAX {
-            let error = Error::new(Kind::GatewayUnavailable, "every entry gateway failed");
-            for slot in self.slots.iter_mut().flatten() {
-                slot.tunnel.set_failed(error);
-            }
-            return;
         }
         if let Ok(route) = route::choose_gateway(
             &self.nodes,

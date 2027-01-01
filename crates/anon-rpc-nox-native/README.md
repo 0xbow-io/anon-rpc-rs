@@ -104,6 +104,8 @@ model in `anon-rpc-nox-sim`. Its scenarios:
 
 - A client that closes; one entry down; every entry down; every exit on the
   stored avoid list; the client limit; an open past the tunnel limit.
+- A link that drops for 6 seconds, flaps for 50 ms, stalls for 12 seconds or
+  stays down, and a client at its tunnel limit whose link flaps 12 times.
 - Streams that rest: one that wakes, one that ends for another key, and one that
   nobody takes back.
 - Quiet tunnels: a kept-alive idle stream, a finished stream that the app keeps

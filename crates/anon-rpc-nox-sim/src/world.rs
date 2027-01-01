@@ -73,6 +73,7 @@ pub struct World {
     pub faults: Faults,
     pub lose_hop: Option<u64>,
     pub dead: Vec<bool>,
+    pub claims_down: bool,
     rng: Drbg,
     events: BTreeMap<(u64, u64), Event>,
     order: u64,
@@ -110,6 +111,7 @@ impl World {
             faults,
             lose_hop: None,
             dead: vec![false; count],
+            claims_down: false,
             rng: Drbg::new(seed),
             events: BTreeMap::new(),
             order: 0,
@@ -235,7 +237,7 @@ impl World {
     }
 
     pub fn post_claim(&mut self, client: usize, token: u64, host: &str, body: &[u8], now_ms: u64) {
-        let node = self.node_by_host(host);
+        let node = self.node_by_host(host).filter(|_| !self.claims_down);
         let when = now_ms + self.latency();
         let Some(entry) = node.filter(|node| !self.dead.get(*node).copied().unwrap_or(true)) else {
             self.at(

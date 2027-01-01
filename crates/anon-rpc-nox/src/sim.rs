@@ -42,10 +42,6 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Every client draws from the same random stream, so isolation keys share reply blocks.",
     },
     Canary {
-        name: "route-blames-exit-for-gateway",
-        sentence: "A tunnel that dies because no entry takes its packets is blamed on its exit.",
-    },
-    Canary {
         name: "route-keeps-dead-mix",
         sentence: "A tunnel that dies silently is retried through the same mixes.",
     },
@@ -91,6 +87,22 @@ pub const DRIVER_CANARIES: &[Canary] = &[
     Canary {
         name: "tunnel-counts-asks-as-losses",
         sentence: "An exit that answers and asks for more reply blocks counts as a lost copy, so quiet and slow tunnels die.",
+    },
+    Canary {
+        name: "lost-exchange-waits-for-its-copy",
+        sentence: "A call whose gateway connection closed waits for the copy timer before it is sent again.",
+    },
+    Canary {
+        name: "exit-blamed-for-a-stalled-link",
+        sentence: "A call that no entry gateway has taken yet counts against the exit's time to answer.",
+    },
+    Canary {
+        name: "full-client-keeps-old-reply-blocks",
+        sentence: "A client that holds its most reply blocks fails the tunnel that asks for more instead of dropping the oldest.",
+    },
+    Canary {
+        name: "redials-never-pause",
+        sentence: "A client whose link is down tries its gateways again without a pause.",
     },
 ];
 

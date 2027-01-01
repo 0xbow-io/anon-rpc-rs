@@ -61,15 +61,17 @@ impl Name {
     }
 
     pub(crate) fn redials(self, lost: &NetError) -> bool {
-        let tunnel_lost = match lost {
-            NetError::Reset => true,
-            NetError::Failed(kind) => {
-                matches!(*kind, "ExitUnavailable" | "GatewayUnavailable")
-                    && !sim_canary!("lost-gateway-fails-the-call")
+        let gateway_kinds = !sim_canary!("lost-gateway-fails-the-call");
+        match (self, lost) {
+            (Name::Nym, NetError::Reset) => true,
+            (Name::Nym, NetError::Failed("ExitUnavailable" | "GatewayUnavailable")) => {
+                gateway_kinds
+            }
+            (Name::Nox, NetError::Failed("ExitUnavailable")) => {
+                !sim_canary!("lost-exit-fails-the-nox-call")
             }
             _ => false,
-        };
-        self == Name::Nym && tunnel_lost
+        }
     }
 
     pub(crate) fn with_kind(self, error: Error, kind: &str) -> Error {

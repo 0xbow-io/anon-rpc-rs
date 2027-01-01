@@ -1,7 +1,7 @@
 use anon_rpc_nox::sim::{CANARIES, arm};
 use anon_rpc_nox_sim::run::run;
 
-const SEEDS: std::ops::Range<u64> = 0..440;
+const SEEDS: std::ops::Range<u64> = 0..480;
 const LANES: u64 = 4;
 
 fn failing(seed: u64) -> Option<String> {

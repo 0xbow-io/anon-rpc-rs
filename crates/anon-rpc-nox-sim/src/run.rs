@@ -32,10 +32,11 @@ pub enum Scenario {
     Starved,
     EntriesDown,
     OneLoss,
+    ClaimsRefused,
 }
 
 impl Scenario {
-    pub const ALL: [Scenario; 11] = [
+    pub const ALL: [Scenario; 12] = [
         Scenario::Clean,
         Scenario::Lossy,
         Scenario::DeadEntry,
@@ -47,6 +48,7 @@ impl Scenario {
         Scenario::Starved,
         Scenario::EntriesDown,
         Scenario::OneLoss,
+        Scenario::ClaimsRefused,
     ];
 }
 
@@ -265,6 +267,7 @@ fn setup(scenario: Scenario, world: &mut World, rng: &mut Drbg) -> (Faults, u64)
                 }
             }
         }
+        Scenario::ClaimsRefused => world.claims_down = true,
         Scenario::OneLoss => world.lose_hop = Some(rng.below(LOSE_HOP_MAX)),
         Scenario::Background => pause = 40_000 + rng.below(160_000),
         _ => {}
@@ -557,14 +560,14 @@ fn isolation_check(peers: &[Peer]) -> Result<(), String> {
 fn judge(scenario: Scenario, peers: &[Peer]) -> Result<(), String> {
     for (at, peer) in peers.iter().enumerate() {
         for (index, stream) in peer.streams.iter().enumerate() {
-            if scenario == Scenario::EntriesDown {
+            if matches!(scenario, Scenario::EntriesDown | Scenario::ClaimsRefused) {
                 let blamed = stream
                     .seen
                     .iter()
                     .any(|kind| *kind != Kind::GatewayUnavailable);
                 if stream.failure != Some(Kind::GatewayUnavailable) || blamed {
                     return Err(format!(
-                        "client {at} stream {index}: every entry down gave {:?}",
+                        "client {at} stream {index}: {scenario:?} gave {:?}",
                         stream.seen
                     ));
                 }

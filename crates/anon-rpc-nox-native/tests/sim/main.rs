@@ -62,8 +62,29 @@ const SLOW_TUNNELS: u32 = 10;
 const HALF_FRAME: usize = 10;
 const PROMPT_MS: u64 = 5_000;
 const CLAIMS_STEADY_MAX: usize = 2;
+const LINK_TUNNELS: u32 = 4;
+const LINK_DOWN_MS: u64 = 6_000;
+const LINK_STALL_MS: u64 = 12_000;
+const CROWD_REPLY_LEN: u32 = 200_000;
+const CROWD_FLAPS: u32 = 12;
+const CROWD_FLAP_GAP_MS: u64 = 400;
+const LINK_FLAP_MS: u64 = 50;
+const LINK_BACK_MS_MAX: u64 = 3_000;
+const DROP_DIALS_MAX: usize = 50;
+const FLAP_MS_MAX: u64 = 1_400;
+const LINK_GONE_MS_MAX: u64 = 25_000;
+const LINK_REFUSAL_MS: u64 = 5;
+const LINK_LEAD_MS: u64 = 60;
+
+#[derive(Clone, Copy, Default)]
+struct Link {
+    down_until_ms: u64,
+    stalled_until_ms: u64,
+}
 
 struct Shared {
+    link: Link,
+    cuts: Vec<oneshot::Sender<()>>,
     mixnet: Mixnet,
     waiters: Vec<(u64, oneshot::Sender<Reply>)>,
     next: u64,
@@ -130,17 +151,57 @@ impl Transport for Sim {
         if conn.is_none() {
             self.shared.lock().expect("the model").dials += 1;
         }
-        let posted: Vec<_> = requests
-            .into_iter()
-            .map(|request| self.post(request))
-            .collect();
+        let mut sim = self.clone();
         Box::pin(async move {
-            let mut answers = Vec::new();
-            for answer in posted {
-                answers.push(answer.await);
-            }
-            (Some(()), answers)
+            let count = requests.len();
+            let mut lost = pin!(sim.clone().link_lost());
+            let mut work = pin!(async move {
+                let link = sim.link();
+                if link.down_until_ms > sim.net.now_ms() {
+                    return std::future::pending().await;
+                }
+                let _ = sim.net.sleep_until_ms(link.stalled_until_ms).await;
+                let posted: Vec<_> = requests
+                    .into_iter()
+                    .map(|request| sim.post(request))
+                    .collect();
+                let mut answers = Vec::new();
+                for answer in posted {
+                    answers.push(answer.await);
+                }
+                answers
+            });
+            poll_fn(|cx| {
+                if lost.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready((None, vec![Delivered::Unreachable; count]));
+                }
+                work.as_mut().poll(cx).map(|answers| (Some(()), answers))
+            })
+            .await
         })
+    }
+}
+
+impl Sim {
+    fn link(&self) -> Link {
+        self.shared.lock().expect("the model").link
+    }
+
+    async fn link_lost(self) {
+        let cut = {
+            let mut shared = self.shared.lock().expect("the model");
+            let down = shared.link.down_until_ms > self.net.now_ms();
+            (!down).then(|| {
+                let (cut, lost) = oneshot::channel::<()>();
+                shared.cuts.push(cut);
+                lost
+            })
+        };
+        if let Some(cut) = cut {
+            let _ = cut.await;
+        }
+        let refused_ms = self.net.now_ms() + LINK_REFUSAL_MS;
+        let _ = self.net.sleep_until_ms(refused_ms).await;
     }
 }
 
@@ -315,6 +376,15 @@ impl Case {
 
     fn with<T>(&self, change: impl FnOnce(&mut Shared) -> T) -> T {
         change(&mut self.shared.lock().expect("the model"))
+    }
+
+    fn set_link(&self, link: Link) {
+        self.with(|shared| {
+            shared.link = link;
+            if link.down_until_ms > 0 {
+                shared.cuts.clear();
+            }
+        });
     }
 
     fn fetches(&self) -> u64 {
@@ -936,6 +1006,142 @@ async fn back_after_hours(case: Case) -> Result<(), String> {
         .map_err(|error| format!("an open after hours away: {error}"))
 }
 
+async fn calls_through(case: &Case, nox: &Nox, trouble: fn(u64) -> Link) -> Result<u64, String> {
+    let mut open = Vec::new();
+    for at in 0..LINK_TUNNELS {
+        open.push(exchange(case, nox, &at.to_be_bytes()).await?);
+    }
+    let requests: Vec<_> = (0..LINK_TUNNELS)
+        .map(|at| frame(3_000, &at.to_be_bytes()))
+        .collect();
+    for (stream, request) in open.iter_mut().zip(&requests) {
+        write_all(&mut **stream, request).await?;
+    }
+    case.sleep(LINK_LEAD_MS).await;
+    let started = case.net.now_ms();
+    case.set_link(trouble(started));
+    let fresh = spawned(&case.net, nox.connect(TARGET, 443));
+    let fresh = fresh.await.map_err(|_| "an open was dropped")?;
+    greet(case, fresh).await?;
+    for (stream, request) in open.iter_mut().zip(&requests) {
+        within(
+            &case.net,
+            EXCHANGE_MS,
+            read_exact(&mut **stream, &frame_reply(request)),
+        )
+        .await
+        .unwrap_or(Err("a call never got its answer".to_owned()))?;
+    }
+    Ok(case.net.now_ms() - started)
+}
+
+fn down(now: u64) -> Link {
+    Link {
+        down_until_ms: now + LINK_DOWN_MS,
+        ..Link::default()
+    }
+}
+
+fn flap(now: u64) -> Link {
+    Link {
+        down_until_ms: now + LINK_FLAP_MS,
+        ..Link::default()
+    }
+}
+
+fn stall(now: u64) -> Link {
+    Link {
+        stalled_until_ms: now + LINK_STALL_MS,
+        ..Link::default()
+    }
+}
+
+async fn link_drops(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let took = calls_through(&case, &nox, down).await?;
+    let dials = case.with(|shared| shared.dials);
+    check(
+        dials <= DROP_DIALS_MAX,
+        &format!("the client dialed {dials} times over one lost link"),
+    )?;
+    check(
+        took <= LINK_DOWN_MS + LINK_BACK_MS_MAX,
+        &format!("calls took {took} ms over a link that was down for {LINK_DOWN_MS}"),
+    )
+}
+
+async fn link_flaps(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let took = calls_through(&case, &nox, flap).await?;
+    check(
+        took <= FLAP_MS_MAX,
+        &format!("calls took {took} ms after every connection closed once"),
+    )
+}
+
+async fn crowded_flaps(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let mut open = Vec::new();
+    for at in 0..TUNNELS_MAX {
+        open.push(exchange(&case, &nox, &at.to_be_bytes()).await?);
+    }
+    let request = frame(CROWD_REPLY_LEN, b"crowd");
+    for stream in &mut open {
+        write_all(&mut **stream, &request).await?;
+    }
+    for _ in 0..CROWD_FLAPS {
+        case.set_link(flap(case.net.now_ms()));
+        case.sleep(CROWD_FLAP_GAP_MS).await;
+    }
+    for stream in &mut open {
+        let reply = frame_reply(&request);
+        within(&case.net, EXCHANGE_MS, read_exact(&mut **stream, &reply))
+            .await
+            .unwrap_or(Err("a call never got its answer".to_owned()))?;
+    }
+    Ok(())
+}
+
+async fn link_stalls(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let took = calls_through(&case, &nox, stall).await?;
+    check(
+        took <= LINK_STALL_MS + LINK_BACK_MS_MAX,
+        &format!("calls took {took} ms over a link that stalled for {LINK_STALL_MS}"),
+    )
+}
+
+async fn link_stays_down(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    exchange(&case, &nox, b"before").await.map(drop)?;
+    let down_until_ms = case.net.now_ms() + EXCHANGE_MS;
+    case.set_link(Link {
+        down_until_ms,
+        ..Link::default()
+    });
+    let started = case.net.now_ms();
+    let Err(error) = exchange(&case, &nox, b"offline").await else {
+        return Err("a call worked without a link".to_owned());
+    };
+    let took = case.net.now_ms() - started;
+    check(
+        error.contains("GatewayUnavailable"),
+        &format!("a call without a link failed with {error}"),
+    )?;
+    check(
+        took <= LINK_GONE_MS_MAX,
+        &format!("a call without a link failed after {took} ms"),
+    )?;
+    case.sleep(EXCHANGE_MS).await;
+    let started = case.net.now_ms();
+    exchange(&case, &nox, b"back").await.map(drop)?;
+    let took = case.net.now_ms() - started;
+    check(
+        took <= LINK_BACK_MS_MAX,
+        &format!("the first call once the link was back took {took} ms"),
+    )
+}
+
 struct Scenario {
     name: &'static str,
     run: fn(Case) -> BoxFuture<Result<(), String>>,
@@ -973,6 +1179,11 @@ const SCENARIOS: &[Scenario] = &[
     scenario!("exits replaced", exits_replaced),
     scenario!("directory down", directory_down),
     scenario!("back after hours", back_after_hours),
+    scenario!("link drops", link_drops),
+    scenario!("link flaps", link_flaps),
+    scenario!("link stalls", link_stalls),
+    scenario!("crowded flaps", crowded_flaps),
+    scenario!("link stays down", link_stays_down),
 ];
 
 const CAUGHT_BY: &[(&str, &str)] = &[
@@ -1003,6 +1214,10 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("directory-used-past-usable", "back after hours"),
     ("refresh-retries-at-once", "directory down"),
     ("refresh-keeps-stale-client", "exits replaced"),
+    ("lost-exchange-waits-for-its-copy", "link flaps"),
+    ("exit-blamed-for-a-stalled-link", "link stalls"),
+    ("redials-never-pause", "link drops"),
+    ("full-client-keeps-old-reply-blocks", "crowded flaps"),
 ];
 
 fn dirs() -> Dirs {
@@ -1031,6 +1246,8 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
     let mixnet = Mixnet::new(members, faults, &key, &[]);
     let (kick, kicks) = mpsc::channel(KICKS_MAX);
     let shared = Arc::new(Mutex::new(Shared {
+        link: Link::default(),
+        cuts: Vec::new(),
         mixnet,
         waiters: Vec::new(),
         next: 0,

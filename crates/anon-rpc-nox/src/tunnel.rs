@@ -31,6 +31,15 @@ pub const HELD_MAX: usize = 64;
 pub const COALESCE_MS: u64 = 3;
 pub const LIFETIME_MS: u64 = 600_000;
 pub const BYTES_MAX: u64 = 64 * 1024 * 1024;
+pub const LINK_LOST_MS: u64 = 15_000;
+pub const STUCK_COPIES: u32 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Again {
+    First,
+    NewMixes,
+    NewGateway,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Exchange {
@@ -41,7 +50,7 @@ pub struct Exchange {
     pub ack_offset: u64,
     pub surbs: u32,
     pub hold_ms: u32,
-    pub copy: bool,
+    pub again: Again,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +85,10 @@ pub struct Tunnel {
     need_more: bool,
     more_waits: bool,
     starved: bool,
+    accepted: bool,
+    unaccepted: u32,
+    lost_since: Option<u64>,
+    ask_again: bool,
     copies: u32,
     relistens: u32,
     batch_data: bool,
@@ -144,6 +157,10 @@ impl Tunnel {
             need_more: false,
             more_waits: false,
             starved: false,
+            accepted: false,
+            unaccepted: 0,
+            lost_since: None,
+            ask_again: false,
             copies: 0,
             relistens: 0,
             batch_data: false,
@@ -221,12 +238,6 @@ impl Tunnel {
         self.failed.is_some() || (self.at_eof() && self.shutdown_sent && self.outbox.is_empty())
     }
 
-    pub fn blame(&mut self, error: Error) {
-        if self.failed.is_some() {
-            self.failed = Some(error);
-        }
-    }
-
     pub fn set_failed(&mut self, error: Error) {
         if self.failed.is_none() {
             self.failed = Some(error);
@@ -249,6 +260,8 @@ impl Tunnel {
 
     fn exchange_held(&mut self, now_ms: u64, hold_ms: u32) -> Exchange {
         self.asked_ms = now_ms;
+        self.accepted = false;
+        self.ask_again = false;
         self.surbs_out = self.surbs_next;
         self.need_more = false;
         self.more_waits = false;
@@ -262,7 +275,7 @@ impl Tunnel {
             ack_offset: self.delivered,
             surbs: self.surbs_next,
             hold_ms,
-            copy: false,
+            again: Again::First,
         }
     }
 
@@ -276,6 +289,9 @@ impl Tunnel {
         }
         if !self.sent {
             return self.poll_open(now_ms);
+        }
+        if self.ask_again && (!self.acked || self.listening()) {
+            return Some(self.exchange(now_ms));
         }
         let silent = now_ms >= self.asked_ms + u64::from(HOLD_MS) + GRACE_MS;
         if !self.acked {
@@ -293,6 +309,7 @@ impl Tunnel {
             self.take_outbox();
             self.acked = false;
             self.copies = 0;
+            self.unaccepted = 0;
             self.nudged = false;
             self.first_asked_ms = now_ms;
             let hold_ms = if flush || close { HOLD_MS } else { ASK_HOLD_MS };
@@ -328,7 +345,8 @@ impl Tunnel {
             return most;
         }
         let first = (3 * self.rtt_ms).clamp(COPY_AFTER_MIN_MS, most);
-        (first << self.copies.min(COPIES_MAX)).min(most)
+        let waits = self.copies.saturating_add(self.unaccepted);
+        (first << waits.min(COPIES_MAX)).min(most)
     }
 
     fn gap_after(&self) -> u64 {
@@ -338,7 +356,7 @@ impl Tunnel {
     fn poll_unconfirmed(&mut self, now_ms: u64) -> Option<Exchange> {
         if !self.outbox.is_empty() && !self.nudged && now_ms >= self.asked_ms + NUDGE_MS {
             self.nudged = true;
-            self.copies += 1;
+            self.copies += u32::from(self.accepted);
             return Some(self.exchange_held(now_ms, NUDGE_HOLD_MS));
         }
         (now_ms >= self.asked_ms + self.copy_after())
@@ -365,7 +383,59 @@ impl Tunnel {
         Some(self.exchange(now_ms))
     }
 
+    pub fn on_accepted(&mut self, now_ms: u64) {
+        if !self.acked && !self.accepted {
+            self.asked_ms = now_ms;
+        }
+        self.accepted = true;
+    }
+
+    pub fn on_lost(&mut self, now_ms: u64) {
+        if self.sent && !self.acked {
+            self.ask_again = !sim_canary!("lost-exchange-waits-for-its-copy");
+            self.note_lost(now_ms, now_ms);
+        }
+    }
+
+    pub fn on_deaf(&mut self) {
+        self.accepted = false;
+    }
+
+    pub fn on_gateway_left(&mut self, now_ms: u64) {
+        if self.sent && self.acked && self.listening() {
+            self.ask_again = true;
+            self.note_lost(now_ms, now_ms);
+        }
+    }
+
+    fn note_lost(&mut self, since_ms: u64, now_ms: u64) {
+        let since_ms = *self.lost_since.get_or_insert(since_ms);
+        if now_ms >= since_ms.saturating_add(LINK_LOST_MS) {
+            self.set_failed(fail(
+                Kind::GatewayUnavailable,
+                "no entry gateway took the packets in time",
+            ));
+        }
+    }
+
+    fn copy_unaccepted(&mut self, now_ms: u64) -> Option<Exchange> {
+        self.unaccepted += 1;
+        self.note_lost(self.asked_ms, now_ms);
+        let again = if self.unaccepted >= STUCK_COPIES {
+            Again::NewGateway
+        } else {
+            Again::First
+        };
+        let exchange = self.exchange(now_ms);
+        self.failed
+            .is_none()
+            .then_some(Exchange { again, ..exchange })
+    }
+
     fn copy(&mut self, now_ms: u64) -> Option<Exchange> {
+        if !self.acked && !self.accepted && !sim_canary!("exit-blamed-for-a-stalled-link") {
+            return self.copy_unaccepted(now_ms);
+        }
         self.copies += 1;
         let opening = !self.acked && self.seq == 0;
         if self.copies > if opening { OPEN_COPIES_MAX } else { COPIES_MAX } {
@@ -385,9 +455,13 @@ impl Tunnel {
             self.failed = Some(error);
             return None;
         }
-        let copy = !self.acked;
+        let again = if self.acked {
+            Again::First
+        } else {
+            Again::NewMixes
+        };
         Some(Exchange {
-            copy,
+            again,
             ..self.exchange(now_ms)
         })
     }
@@ -404,7 +478,9 @@ impl Tunnel {
         self.shutdown_sent = false;
         self.sent = false;
         self.acked = false;
+        self.ask_again = false;
         self.copies = 0;
+        self.unaccepted = 0;
         self.started_ms = now_ms;
         true
     }
@@ -412,6 +488,9 @@ impl Tunnel {
     pub fn deadline(&self) -> Option<u64> {
         if self.failed.is_some() {
             return None;
+        }
+        if self.ask_again && (!self.acked || self.listening()) {
+            return Some(self.asked_ms);
         }
         let mut soonest = self.started_ms + LIFETIME_MS;
         if self.sent && !self.acked {
@@ -470,6 +549,7 @@ impl Tunnel {
         if seq > self.seq {
             return;
         }
+        self.lost_since = None;
         if seq == self.seq {
             if !self.acked {
                 let waited = now_ms.saturating_sub(self.first_asked_ms);
@@ -562,7 +642,7 @@ impl Tunnel {
             ack_offset: self.delivered,
             surbs: 0,
             hold_ms: HOLD_MS,
-            copy: false,
+            again: Again::First,
         })
     }
 }

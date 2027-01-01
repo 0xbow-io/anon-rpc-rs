@@ -3562,45 +3562,69 @@ fn drops_a_connection_idle_for_fifteen_seconds() {
 
 const PARTIAL_WRITE_BYTES: usize = 8;
 
-const NYM_LOSSES: [(usize, NetError, Loss); 4] = [
+const MIXNET_LOSSES: [(Name, usize, NetError, Loss); 6] = [
     (
+        Name::Nym,
         2,
         NetError::Reset,
         Loss {
             name: "tls lost in the handshake over Nym",
             https: true,
-            ..NYM_LOSS
+            ..MIXNET_LOSS
         },
     ),
     (
+        Name::Nym,
         2,
         NetError::Failed("GatewayUnavailable"),
         Loss {
             name: "tls lost with the gateway over Nym",
             https: true,
-            ..NYM_LOSS
+            ..MIXNET_LOSS
         },
     ),
     (
+        Name::Nym,
         1,
         NetError::Failed("RemoteConnectionRefused"),
         Loss {
             name: "tls refused by the server over Nym",
             https: true,
-            ..NYM_LOSS
+            ..MIXNET_LOSS
         },
     ),
     (
+        Name::Nym,
         1,
         NetError::Reset,
         Loss {
             name: "plain lost after the request over Nym",
-            ..NYM_LOSS
+            ..MIXNET_LOSS
+        },
+    ),
+    (
+        Name::Nox,
+        2,
+        NetError::Failed("ExitUnavailable"),
+        Loss {
+            name: "tls lost with the exit over Nox",
+            https: true,
+            ..MIXNET_LOSS
+        },
+    ),
+    (
+        Name::Nox,
+        1,
+        NetError::Failed("GatewayUnavailable"),
+        Loss {
+            name: "tls lost without a link over Nox",
+            https: true,
+            ..MIXNET_LOSS
         },
     ),
 ];
 
-const NYM_LOSS: Loss = Loss {
+const MIXNET_LOSS: Loss = Loss {
     name: "",
     https: false,
     connected: true,
@@ -4000,9 +4024,9 @@ fn judge_losses(canary: Option<&str>) -> Result<(), String> {
     if let Err(why) = judge_loss(canary, after, Staged::over_tor(partial)) {
         wrong.push(format!("lost after part of the request: {why}"));
     }
-    for (opened, lost, loss) in &NYM_LOSSES {
+    for (network, opened, lost, loss) in &MIXNET_LOSSES {
         let staged = Staged {
-            network: Name::Nym,
+            network: *network,
             opened: *opened,
             script: script(vec![Act::Fail(lost.clone())]),
         };
@@ -4026,6 +4050,10 @@ fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
             (
                 "nym-handshake-lost-once-fails-the-call",
                 "tls lost in the handshake over Nym",
+            ),
+            (
+                "lost-exit-fails-the-nox-call",
+                "tls lost with the exit over Nox",
             ),
             (
                 "lost-gateway-fails-the-call",
