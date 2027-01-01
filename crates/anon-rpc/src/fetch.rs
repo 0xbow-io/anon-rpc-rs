@@ -675,6 +675,7 @@ pub(crate) async fn connect(
             Transport::Plain(opened.stream),
             opened.started_ms,
             origin,
+            context.shelf.live(),
         ));
     }
     secure(context, route, origin, url, opened).await
@@ -690,7 +691,13 @@ pub(crate) async fn secure(
     let (negotiated, started_ms) =
         handshake(context, route, &origin, url, opened, Hello::Http1).await?;
     let (Negotiated::Http1(tls) | Negotiated::Http2(tls)) = negotiated;
-    Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
+    let live = context.shelf.live();
+    Ok(Conn::new(
+        Transport::Tls(Box::new(tls)),
+        started_ms,
+        origin,
+        live,
+    ))
 }
 
 type Tls = tls_stream::TlsStream<Box<dyn poll_loop::ByteStream>>;
@@ -712,7 +719,13 @@ async fn negotiate(
     Ok(match negotiated {
         Negotiated::Http2(tls) => Chosen::Http2(Box::new(tls)),
         Negotiated::Http1(tls) => {
-            Chosen::Http1(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
+            let live = context.shelf.live();
+            Chosen::Http1(Conn::new(
+                Transport::Tls(Box::new(tls)),
+                started_ms,
+                origin,
+                live,
+            ))
         }
     })
 }

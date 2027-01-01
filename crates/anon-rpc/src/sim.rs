@@ -176,6 +176,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A network that needs a stream per call opens no spare connections after its first call.",
     },
     Canary {
+        name: "spares-ignore-other-hosts",
+        sentence: "Each host's first call tops up its own spares although the client has enough connections, so a screen that calls many hosts opens far more tunnels than it uses.",
+    },
+    Canary {
         name: "shelf-forgets-waiting-calls",
         sentence: "A connection that frees up goes to the shelf while a call to its origin waits out a new handshake.",
     },

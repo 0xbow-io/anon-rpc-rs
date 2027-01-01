@@ -15,7 +15,7 @@ use crate::{
     Body, Error, ErrorCode, Headers,
     body::Stream,
     fetch::Origin,
-    shelf::{Lone, Shelf},
+    shelf::{Live, Lone, Shelf},
 };
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
@@ -80,6 +80,7 @@ pub(crate) struct Conn {
     pub(crate) reusable: bool,
     pub(crate) lone: Option<Lone>,
     outbox: Vec<u8>,
+    _live: Arc<Live>,
 }
 
 pub(crate) struct Inbox {
@@ -165,7 +166,12 @@ impl Inbox {
 }
 
 impl Conn {
-    pub(crate) fn new(transport: Transport, since_ms: u64, origin: Origin) -> Box<Conn> {
+    pub(crate) fn new(
+        transport: Transport,
+        since_ms: u64,
+        origin: Origin,
+        live: Arc<Live>,
+    ) -> Box<Conn> {
         Box::new(Conn {
             transport,
             since_ms,
@@ -175,6 +181,7 @@ impl Conn {
             reusable: true,
             lone: None,
             outbox: Vec::new(),
+            _live: live,
         })
     }
 

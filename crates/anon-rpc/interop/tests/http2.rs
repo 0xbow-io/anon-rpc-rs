@@ -2878,12 +2878,17 @@ struct Ran {
     offers: Vec<bool>,
 }
 
-async fn intact_of(worker: &Arc<AnonRpcWorker>, net: &Arc<dyn Net>, together: usize) -> usize {
+async fn intact_of(
+    worker: &Arc<AnonRpcWorker>,
+    net: &Arc<dyn Net>,
+    together: usize,
+    origins: usize,
+) -> usize {
     let mut intact = 0;
     let calls: Vec<Call> = (0..together)
         .map(|id| Call {
             id: u64::try_from(id).unwrap(),
-            origin: 0,
+            origin: u16::try_from(id % origins).unwrap(),
             key: None,
             length: BODY_BYTES_MAX,
             body: 0,
@@ -2918,6 +2923,17 @@ async fn intact_of(worker: &Arc<AnonRpcWorker>, net: &Arc<dyn Net>, together: us
 }
 
 fn calls_over(name: Name, seed: u64, opens: usize, turns: &[usize], canary: Option<&str>) -> Ran {
+    calls_to(1, name, seed, opens, turns, canary)
+}
+
+fn calls_to(
+    origins: usize,
+    name: Name,
+    seed: u64,
+    opens: usize,
+    turns: &[usize],
+    canary: Option<&str>,
+) -> Ran {
     let world = World::new(seed);
     anon_rpc::sim::arm(canary);
     let net = world.net();
@@ -2947,7 +2963,7 @@ fn calls_over(name: Name, seed: u64, opens: usize, turns: &[usize], canary: Opti
         let mut intact = 0;
         let mut after = Vec::new();
         for together in turns {
-            intact += intact_of(&task_worker, &task_net, together).await;
+            intact += intact_of(&task_worker, &task_net, together, origins).await;
             sleep(&task_net, SHUTDOWN_SETTLE_MS).await;
             after.push(*kept.lock().unwrap());
         }
@@ -3011,6 +3027,28 @@ fn a_first_call_over_nox_leaves_spares() {
     assert_ne!(
         after[0], ready,
         "the check misses a first call without spares"
+    );
+}
+
+#[test]
+fn a_busy_nox_client_opens_no_spares() {
+    let calls = 1 + NOX_SPARES;
+    let kept = |seed, canary| calls_to(2, Name::Nox, seed, usize::MAX, &[calls], canary).kept;
+    let one_each = Kept {
+        open: calls,
+        resting: calls,
+    };
+    for seed in [0, 1, 2] {
+        assert_eq!(
+            kept(seed, None),
+            [one_each],
+            "seed {seed}: {calls} calls to two hosts opened spares"
+        );
+    }
+    assert_ne!(
+        kept(0, Some("spares-ignore-other-hosts")),
+        [one_each],
+        "the check misses spares for each host"
     );
 }
 

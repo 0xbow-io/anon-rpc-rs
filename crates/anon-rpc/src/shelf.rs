@@ -129,10 +129,13 @@ pub(crate) enum Fit {
     Drop,
 }
 
+pub(crate) struct Live;
+
 struct Core {
     closed: AtomicBool,
     keyed_epoch: AtomicU64,
     leads: AtomicU64,
+    live: Arc<Live>,
 }
 
 pub(crate) struct Shelf {
@@ -463,6 +466,7 @@ impl Shelf {
                 closed: AtomicBool::new(false),
                 keyed_epoch: AtomicU64::new(0),
                 leads: AtomicU64::new(0),
+                live: Arc::new(Live),
             }),
         }
     }
@@ -553,16 +557,22 @@ impl Shelf {
         .flatten()
     }
 
+    pub(crate) fn live(&self) -> Arc<Live> {
+        Arc::clone(&self.core.live)
+    }
+
     pub(crate) fn spoken_for(&self, origin: &Origin) -> usize {
         with_held(|held| {
             let Some(mine) = self.mine(held) else {
                 return 0;
             };
             still_wanted(&mut mine.wanted);
-            let idle = mine.idle.iter().filter(|idle| idle.conn.origin == *origin);
-            let wanted = mine.wanted.iter().filter(|wanted| wanted.origin == *origin);
-            let coming = mine.coming.iter().filter(|coming| coming.origin == *origin);
-            idle.count() + wanted.count() + coming.count()
+            if sim_canary!("spares-ignore-other-hosts") {
+                let idle = mine.idle.iter().filter(|idle| idle.conn.origin == *origin);
+                return idle.count();
+            }
+            let others = Arc::strong_count(&self.core.live).saturating_sub(2);
+            others + mine.wanted.len() + mine.coming.len()
         })
         .unwrap_or(0)
     }
