@@ -2,7 +2,7 @@ use std::{sync::Arc, task};
 
 use channel::{mpsc, oneshot};
 use http_url::{Host, ParseError, Url};
-use poll_loop::{Net, NetError};
+use poll_loop::Net;
 use tls_stream::{Negotiated, TlsConfig, TlsError};
 
 use crate::{
@@ -742,8 +742,7 @@ async fn handshake(
             }
             Err(error) => error,
         };
-        let redial = matches!(error, TlsError::Net(NetError::Reset))
-            && network.redials_lost_handshakes()
+        let redial = matches!(&error, TlsError::Net(lost) if network.redials(lost))
             && !sim_canary!("nym-handshake-lost-once-fails-the-call");
         if !redial || handshakes == HANDSHAKES_MAX {
             return Err(tls_error(network, &error));

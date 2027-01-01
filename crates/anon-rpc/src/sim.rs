@@ -20,6 +20,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The host a keyed call waits for reaches the network without its key.",
     },
     Canary {
+        name: "lost-gateway-fails-the-call",
+        sentence: "A call over Nym fails when its gateway or exit is lost before the server answers.",
+    },
+    Canary {
         name: "nym-handshake-lost-once-fails-the-call",
         sentence: "A call over Nym fails when the server resets its first TLS handshake.",
     },

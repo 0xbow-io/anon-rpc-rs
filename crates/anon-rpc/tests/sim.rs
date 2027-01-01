@@ -3562,9 +3562,10 @@ fn drops_a_connection_idle_for_fifteen_seconds() {
 
 const PARTIAL_WRITE_BYTES: usize = 8;
 
-const NYM_LOSSES: [(usize, Loss); 2] = [
+const NYM_LOSSES: [(usize, NetError, Loss); 4] = [
     (
         2,
+        NetError::Reset,
         Loss {
             name: "tls lost in the handshake over Nym",
             https: true,
@@ -3572,7 +3573,26 @@ const NYM_LOSSES: [(usize, Loss); 2] = [
         },
     ),
     (
+        2,
+        NetError::Failed("GatewayUnavailable"),
+        Loss {
+            name: "tls lost with the gateway over Nym",
+            https: true,
+            ..NYM_LOSS
+        },
+    ),
+    (
         1,
+        NetError::Failed("RemoteConnectionRefused"),
+        Loss {
+            name: "tls refused by the server over Nym",
+            https: true,
+            ..NYM_LOSS
+        },
+    ),
+    (
+        1,
+        NetError::Reset,
         Loss {
             name: "plain lost after the request over Nym",
             ..NYM_LOSS
@@ -3980,11 +4000,11 @@ fn judge_losses(canary: Option<&str>) -> Result<(), String> {
     if let Err(why) = judge_loss(canary, after, Staged::over_tor(partial)) {
         wrong.push(format!("lost after part of the request: {why}"));
     }
-    for (opened, loss) in &NYM_LOSSES {
+    for (opened, lost, loss) in &NYM_LOSSES {
         let staged = Staged {
             network: Name::Nym,
             opened: *opened,
-            script: script(&[Act::Fail(NetError::Reset)]),
+            script: script(vec![Act::Fail(lost.clone())]),
         };
         if let Err(why) = judge_loss(canary, loss, staged) {
             wrong.push(format!("{}: {why}", loss.name));
@@ -4006,6 +4026,10 @@ fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
             (
                 "nym-handshake-lost-once-fails-the-call",
                 "tls lost in the handshake over Nym",
+            ),
+            (
+                "lost-gateway-fails-the-call",
+                "tls lost with the gateway over Nym",
             ),
         ],
     );

@@ -1,3 +1,5 @@
+use poll_loop::NetError;
+
 use crate::{Error, ErrorCode, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,8 +60,16 @@ impl Name {
         }
     }
 
-    pub(crate) const fn redials_lost_handshakes(self) -> bool {
-        matches!(self, Name::Nym)
+    pub(crate) fn redials(self, lost: &NetError) -> bool {
+        let tunnel_lost = match lost {
+            NetError::Reset => true,
+            NetError::Failed(kind) => {
+                matches!(*kind, "ExitUnavailable" | "GatewayUnavailable")
+                    && !sim_canary!("lost-gateway-fails-the-call")
+            }
+            _ => false,
+        };
+        self == Name::Nym && tunnel_lost
     }
 
     pub(crate) fn with_kind(self, error: Error, kind: &str) -> Error {
