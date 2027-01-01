@@ -11,6 +11,8 @@ import anonrpc.Failure
 import anonrpc.PoolGroup
 import anonrpc.PoolInit
 import anonrpc.ReplacingInit
+import anonrpc.NoxInit
+import anonrpc.NymInit
 import anonrpc.TorInit
 import anonrpc.WorkerPool
 import anonrpc.WorkerStart
@@ -121,6 +123,18 @@ class AnonRpcModule(private val context: ReactApplicationContext) : NativeAnonRp
         create(workerId, logs = true) {
             val init = TorInit.fromWire(initJson.toByteArray())
             AnonRpcWorker.tor(WorkerStart(tor = init).withAppRoots(context).tor!!)
+        }
+
+    override fun createNym(workerId: Double, initJson: String): String? =
+        create(workerId, logs = true) {
+            val init = NymInit.fromWire(initJson.toByteArray())
+            AnonRpcWorker.nym(WorkerStart(nym = init).withAppRoots(context).nym!!)
+        }
+
+    override fun createNox(workerId: Double, initJson: String): String? =
+        create(workerId, logs = true) {
+            val init = NoxInit.fromWire(initJson.toByteArray())
+            AnonRpcWorker.nox(WorkerStart(nox = init).withAppRoots(context).nox!!)
         }
 
     override fun createDirect(workerId: Double): String? =

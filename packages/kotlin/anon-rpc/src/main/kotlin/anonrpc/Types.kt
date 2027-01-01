@@ -19,7 +19,8 @@ class AnonRpcException @JvmOverloads constructor(
     /**
      * The failure's other properties (§8), such as `torKind`, the Tor client's kind
      * for a failed Tor stream, which tells an exit that failed to open a stream
-     * from a destination that refused it.
+     * from a destination that refused it. Nym and Nox failures carry `nymKind`
+     * and `noxKind`.
      */
     val details: Map<String, AnonRpcValue> = emptyMap(),
 ) : IOException(message)
@@ -49,6 +50,84 @@ class TorConfig private constructor(internal val init: TorInit) {
         @JvmStatic
         fun default(context: Context): TorConfig = TorConfig(
             TorInit(dataRoot = AnonRpcWorker.dataRoot(context), cacheRoot = AnonRpcWorker.cacheRoot(context)),
+        )
+    }
+}
+
+/**
+ * Where the Nym client keeps its state and verified directory, and how it runs.
+ * Workers with equal configurations share one directory.
+ */
+class NymConfig private constructor(internal val init: NymInit) {
+    /**
+     * Persistent state in [stateDir]; the network directory, which can be
+     * downloaded again, in [cacheDir]. At most [maxClients] clients are open at
+     * once, one for each isolation key: at the limit a new key closes the client
+     * that has been idle longest, and waits when none is idle.
+     */
+    @JvmOverloads
+    constructor(stateDir: File, cacheDir: File, maxClients: Int? = null, cover: NymCover? = null) :
+        this(NymInit(stateDir = stateDir.path, cacheDir = cacheDir.path, maxClients = maxClients?.toDouble(), cover = cover))
+
+    override fun equals(other: Any?): Boolean = other is NymConfig && other.init == init
+
+    override fun hashCode(): Int = init.hashCode()
+
+    override fun toString(): String = "NymConfig($init)"
+
+    companion object {
+        /**
+         * State where the library keeps it under the app's no-backup
+         * directory, cache under its cache directory.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun default(context: Context, maxClients: Int? = null, cover: NymCover? = null): NymConfig = NymConfig(
+            NymInit(
+                dataRoot = AnonRpcWorker.dataRoot(context),
+                cacheRoot = AnonRpcWorker.cacheRoot(context),
+                maxClients = maxClients?.toDouble(),
+                cover = cover,
+            ),
+        )
+    }
+}
+
+/**
+ * Where the client of the Nox demo network keeps its state and directory, and how
+ * it runs. Nox is a testnet of a few nodes that one team runs. Don't rely on it
+ * for privacy.
+ */
+class NoxConfig private constructor(internal val init: NoxInit) {
+    /**
+     * Persistent state in [stateDir]; the network directory, which can be
+     * downloaded again, in [cacheDir]. At most [maxClients] clients are open at
+     * once, one for each isolation key: at the limit a new key closes the client
+     * that has been idle longest, and waits when none is idle.
+     */
+    @JvmOverloads
+    constructor(stateDir: File, cacheDir: File, maxClients: Int? = null) :
+        this(NoxInit(stateDir = stateDir.path, cacheDir = cacheDir.path, maxClients = maxClients?.toDouble()))
+
+    override fun equals(other: Any?): Boolean = other is NoxConfig && other.init == init
+
+    override fun hashCode(): Int = init.hashCode()
+
+    override fun toString(): String = "NoxConfig($init)"
+
+    companion object {
+        /**
+         * State where the library keeps it under the app's no-backup
+         * directory, cache under its cache directory.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun default(context: Context, maxClients: Int? = null): NoxConfig = NoxConfig(
+            NoxInit(
+                dataRoot = AnonRpcWorker.dataRoot(context),
+                cacheRoot = AnonRpcWorker.cacheRoot(context),
+                maxClients = maxClients?.toDouble(),
+            ),
         )
     }
 }

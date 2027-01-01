@@ -16,7 +16,13 @@ const TOOLING: &[(&str, &str)] = &[
         "crates/anon-rpc/interop",
         "the worker's tests against hyper and rustls peers",
     ),
+    ("crates/anon-rpc-nox-sim", "the simulator"),
+    ("crates/anon-rpc-nym-sim", "the simulator"),
     ("crates/anon-rpc-tor-sim", "the simulator"),
+    (
+        "crates/anon-rpc-nym/oracle",
+        "the official Nym crates that the client is compared with",
+    ),
     (
         "crates/anon-rpc-tor-sim/arti",
         "the simulator's Arti differentials and the kind vectors' generator",

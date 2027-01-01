@@ -1,7 +1,7 @@
-use anon_rpc::{Body, Request, TorConfig};
+use anon_rpc::{Body, NoxConfig, NymConfig, Request, TorConfig};
 use anon_rpc_wire::{
-    BodyForm, BufferedRequest, BufferedView, HeadView, LogEntry, PoolGroup, PoolInit,
-    ReplacingInit, RequestHead, TorInit, parse,
+    BodyForm, BufferedRequest, BufferedView, HeadView, LogEntry, NoxInit, NymInit, PoolGroup,
+    PoolInit, ReplacingInit, RequestHead, TorInit, parse,
 };
 
 use crate::{
@@ -12,6 +12,20 @@ use crate::{
 
 pub(crate) fn tor_config(bytes: &[u8]) -> Result<TorConfig, AbiError> {
     let config = parse::<TorInit>(bytes, "Tor configuration")?.config();
+    #[cfg(target_os = "ios")]
+    crate::exclude_from_backup(&config.state_dir)?;
+    Ok(config)
+}
+
+pub(crate) fn nym_config(bytes: &[u8]) -> Result<NymConfig, AbiError> {
+    let config = parse::<NymInit>(bytes, "Nym configuration")?.config()?;
+    #[cfg(target_os = "ios")]
+    crate::exclude_from_backup(&config.state_dir)?;
+    Ok(config)
+}
+
+pub(crate) fn nox_config(bytes: &[u8]) -> Result<NoxConfig, AbiError> {
+    let config = parse::<NoxInit>(bytes, "Nox configuration")?.config()?;
     #[cfg(target_os = "ios")]
     crate::exclude_from_backup(&config.state_dir)?;
     Ok(config)

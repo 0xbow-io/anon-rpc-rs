@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 
-use anon_rpc::vectors::{Events, NoEvents, Tor, TorError};
+use anon_rpc::vectors::{Events, NoEvents, Name, Network, NetworkError};
 use anon_rpc::{AnonRpcWorker, Body, ErrorCode, Request, RequestFields, TlsRoots, Value};
 use http_body_util::{BodyExt as _, Full};
 use hyper::Uri;
@@ -418,15 +418,19 @@ struct Loopback {
     hellos: Arc<Hellos>,
 }
 
-impl Tor for Loopback {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for Loopback {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(Loopback {
             net: Arc::clone(&self.net),
             hellos: Arc::clone(&self.hellos),
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -438,14 +442,14 @@ impl Tor for Loopback {
         &self,
         _host: String,
         port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let net = Arc::clone(&self.net);
         let hellos = Arc::clone(&self.hellos);
         Box::pin(async move {
             let inner = net
                 .connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
                 .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))?;
+                .map_err(|error| NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string()))?;
             let stream: Box<dyn ByteStream> = Box::new(Hello {
                 inner,
                 hellos,
@@ -824,7 +828,6 @@ fn child(client: &str, scenario: &str, ports: Vec<u16>, timed: bool) -> String {
     if client.starts_with("anon-rpc") {
         let config = poll_loop::RuntimeConfig {
             name: "anon-rpc-burst".to_owned(),
-            storage_dir: None,
         };
         let loop_runtime = poll_loop::Runtime::start(config).expect("the loop");
         let driver = (std::env::var("BENCH_DRIVER").as_deref() != Ok("0"))

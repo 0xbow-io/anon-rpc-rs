@@ -7,6 +7,10 @@ extension AnonRpcWorker {
     public enum Start: Sendable {
         /// As `tor(config:)`.
         case tor(TorConfig = .default)
+        /// As `nym(config:)`.
+        case nym(NymConfig = .default)
+        /// As `nox(config:)`, over a demo network.
+        case nox(NoxConfig = .default)
         /// As `direct()`: for tests only.
         case direct
 
@@ -16,6 +20,16 @@ extension AnonRpcWorker {
             case .tor(let config):
                 WorkerStart(
                     tor: TorInit(stateDir: config.stateDirectory?.path, cacheDir: config.cacheDirectory?.path))
+            case .nym(let config):
+                WorkerStart(
+                    nym: NymInit(
+                        stateDir: config.stateDirectory?.path, cacheDir: config.cacheDirectory?.path,
+                        maxClients: config.maxClients.map(Double.init), cover: config.cover))
+            case .nox(let config):
+                WorkerStart(
+                    nox: NoxInit(
+                        stateDir: config.stateDirectory?.path, cacheDir: config.cacheDirectory?.path,
+                        maxClients: config.maxClients.map(Double.init)))
             case .direct:
                 WorkerStart(direct: true)
             }

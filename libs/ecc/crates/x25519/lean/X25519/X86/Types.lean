@@ -21,4 +21,11 @@ set_option maxRecDepth 2048
 
 namespace x25519.x86
 
+/-- [x25519::unclamped::ClampedChain]
+    Source: 'src/unclamped.rs', lines 46:0-46:32
+    Visibility: public -/
+@[reducible]
+def unclamped.ClampedChain :=
+  ecc_field.element.Fe ecc_25519.scalar.Order 4#usize
+
 end x25519.x86

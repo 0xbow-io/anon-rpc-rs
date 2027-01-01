@@ -60,15 +60,6 @@ def U8.Insts.Ct_wipeWipePlain : ct_wipe.wipe.Plain Std.U8 := {
   coredefaultDefaultInst := core.default.DefaultU8
 }
 
-/-- Trait implementation: [ct_wipe::wipe::{impl ct_wipe::wipe::Plain for u128}]
-    Source: 'libs/ct/crates/wipe/src/wipe.rs', lines 36:29-36:46; this code is generated from a macro invocation at: 'libs/ct/crates/wipe/src/wipe.rs', lines 39:0-41:1
-    Name pattern: [ct_wipe::wipe::Plain<u128>] -/
-@[reducible, rust_trait_impl "ct_wipe::wipe::Plain<u128>"]
-def U128.Insts.Ct_wipeWipePlain : ct_wipe.wipe.Plain Std.U128 := {
-  coremarkerCopyInst := core.marker.CopyU128
-  coredefaultDefaultInst := core.default.DefaultU128
-}
-
 /-- Trait implementation: [ct_wipe::wipe::{impl ct_wipe::wipe::Plain for u64}]
     Source: 'libs/ct/crates/wipe/src/wipe.rs', lines 36:29-36:46; this code is generated from a macro invocation at: 'libs/ct/crates/wipe/src/wipe.rs', lines 39:0-41:1
     Name pattern: [ct_wipe::wipe::Plain<u64>] -/
@@ -76,6 +67,15 @@ def U128.Insts.Ct_wipeWipePlain : ct_wipe.wipe.Plain Std.U128 := {
 def U64.Insts.Ct_wipeWipePlain : ct_wipe.wipe.Plain Std.U64 := {
   coremarkerCopyInst := core.marker.CopyU64
   coredefaultDefaultInst := core.default.DefaultU64
+}
+
+/-- Trait implementation: [ct_wipe::wipe::{impl ct_wipe::wipe::Plain for u128}]
+    Source: 'libs/ct/crates/wipe/src/wipe.rs', lines 36:29-36:46; this code is generated from a macro invocation at: 'libs/ct/crates/wipe/src/wipe.rs', lines 39:0-41:1
+    Name pattern: [ct_wipe::wipe::Plain<u128>] -/
+@[reducible, rust_trait_impl "ct_wipe::wipe::Plain<u128>"]
+def U128.Insts.Ct_wipeWipePlain : ct_wipe.wipe.Plain Std.U128 := {
+  coremarkerCopyInst := core.marker.CopyU128
+  coredefaultDefaultInst := core.default.DefaultU128
 }
 
 /-- Trait implementation: [ct_wipe::wipe::{impl ct_wipe::wipe::Wipe for T}]
@@ -1870,8 +1870,349 @@ def aes.armv8.gcm
   | 10 => aes.armv8.gcm_aes 10#usize keys powers j0 aad buffer lengths «open»
   | _ => aes.armv8.gcm_aes 14#usize keys powers j0 aad buffer lengths «open»
 
+/-- [aes_gcm::aes::armv8::siv_middle_rounds]: loop body 1:
+    Source: 'src/aes/armv8.rs', lines 574:8-577:9 -/
+@[rust_loop_body]
+def aes.armv8.siv_middle_rounds_loop0_loop0.body
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (round : Std.Usize)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize) (k : Std.Usize)
+  :
+  Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t
+    8#usize) × Std.Usize) (Array core.core_arch.arm_shared.neon.uint8x16_t
+    8#usize))
+  := do
+  if k < aes.armv8.CTR_LANES
+  then
+    let uxt ← Array.index_usize s k
+    let uxt1 ← Array.index_usize rk round
+    let uxt2 ← core.core_arch.arm_shared.neon.generated.vaeseq_u8 uxt uxt1
+    let uxt3 ← core.core_arch.arm_shared.neon.generated.vaesmcq_u8 uxt2
+    let a ← Array.update s k uxt3
+    let k1 ← k + 1#usize
+    ok (cont (a, k1))
+  else ok (done s)
+
+/-- [aes_gcm::aes::armv8::siv_middle_rounds]: loop 1:
+    Source: 'src/aes/armv8.rs', lines 574:8-577:9 -/
+@[rust_loop]
+def aes.armv8.siv_middle_rounds_loop0_loop0
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  (round : Std.Usize) (k : Std.Usize) :
+  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  := do
+  loop
+    (fun (s1, k1) => aes.armv8.siv_middle_rounds_loop0_loop0.body rk round s1
+      k1)
+    (s, k)
+
+/-- [aes_gcm::aes::armv8::siv_middle_rounds]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 571:4-579:5 -/
+@[rust_loop_body]
+def aes.armv8.siv_middle_rounds_loop0.body
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  (round : Std.Usize) :
+  Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t
+    8#usize) × Std.Usize) (Array core.core_arch.arm_shared.neon.uint8x16_t
+    8#usize))
+  := do
+  let i ← round + 1#usize
+  if i < NR
+  then
+    let s1 ← aes.armv8.siv_middle_rounds_loop0_loop0 rk s round 0#usize
+    let round1 ← round + 1#usize
+    ok (cont (s1, round1))
+  else ok (done s)
+
+/-- [aes_gcm::aes::armv8::siv_middle_rounds]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 571:4-579:5 -/
+@[rust_loop]
+def aes.armv8.siv_middle_rounds_loop0
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  (round : Std.Usize) :
+  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  := do
+  loop
+    (fun (s1, round1) => aes.armv8.siv_middle_rounds_loop0.body NR rk s1
+      round1)
+    (s, round)
+
+/-- [aes_gcm::aes::armv8::siv_middle_rounds]:
+    Source: 'src/aes/armv8.rs', lines 565:0-580:1 -/
+@[reducible]
+def aes.armv8.siv_middle_rounds
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize) :
+  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  := do
+  aes.armv8.siv_middle_rounds_loop0 NR rk s 0#usize
+
+/-- [aes_gcm::aes::armv8::siv_counter_block]:
+    Source: 'src/aes/armv8.rs', lines 555:0-557:1 -/
+def aes.armv8.siv_counter_block
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (n : Std.U32) :
+  Result core.core_arch.arm_shared.neon.uint8x16_t
+  := do
+  let i ← lift (core.num.U32.wrapping_add first n)
+  let uxt ←
+    core.core_arch.arm_shared.neon.generated.vsetq_lane_u32 0#i32 i base
+  core.core_arch.arm_shared.neon.generated.vreinterpretq_u8_u32 uxt
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 600:4-603:5 -/
+@[rust_loop_body]
+def aes.armv8.siv_ctr_aes_loop0.body
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t
+    15#usize) × Std.Usize) (Array core.core_arch.arm_shared.neon.uint8x16_t
+    15#usize))
+  := do
+  if i <= NR
+  then
+    let a ← Array.index_usize keys i
+    let uxt ← aes.armv8.load a
+    let a1 ← Array.update rk i uxt
+    let i1 ← i + 1#usize
+    ok (cont (a1, i1))
+  else ok (done rk)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 600:4-603:5 -/
+@[rust_loop]
+def aes.armv8.siv_ctr_aes_loop0
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (i : Std.Usize) :
+  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  := do
+  loop
+    (fun (rk1, i1) => aes.armv8.siv_ctr_aes_loop0.body NR keys rk1 i1)
+    (rk, i)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop body 2:
+    Source: 'src/aes/armv8.rs', lines 615:8-619:9 -/
+@[rust_loop_body]
+def aes.armv8.siv_ctr_aes_loop1_loop0.body
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (n : Std.U32) (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  (k : Std.Usize) (step : Std.U32) :
+  Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t
+    8#usize) × Std.Usize × Std.U32) (Array
+    core.core_arch.arm_shared.neon.uint8x16_t 8#usize))
+  := do
+  if k < aes.armv8.CTR_LANES
+  then
+    let i ← lift (core.num.U32.wrapping_add n step)
+    let uxt ← aes.armv8.siv_counter_block base first i
+    let a ← Array.update s k uxt
+    let k1 ← k + 1#usize
+    let step1 ← step + 1#u32
+    ok (cont (a, k1, step1))
+  else ok (done s)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop 2:
+    Source: 'src/aes/armv8.rs', lines 615:8-619:9 -/
+@[rust_loop]
+def aes.armv8.siv_ctr_aes_loop1_loop0
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (n : Std.U32) (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  (k : Std.Usize) (step : Std.U32) :
+  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  := do
+  loop
+    (fun (s1, k1, step1) => aes.armv8.siv_ctr_aes_loop1_loop0.body base first n
+      s1 k1 step1)
+    (s, k, step)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop body 3:
+    Source: 'src/aes/armv8.rs', lines 623:8-628:9 -/
+@[rust_loop_body]
+def aes.armv8.siv_ctr_aes_loop1_loop1.body
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (offset : Std.Usize)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize)
+  (buffer : Slice Std.U8) (k : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
+  := do
+  if k < aes.armv8.CTR_LANES
+  then
+    let uxt ← Array.index_usize s k
+    let i ← NR - 1#usize
+    let uxt1 ← Array.index_usize rk i
+    let uxt2 ← core.core_arch.arm_shared.neon.generated.vaeseq_u8 uxt uxt1
+    let uxt3 ← Array.index_usize rk NR
+    let pad ← core.core_arch.arm_shared.neon.generated.veorq_u8 uxt2 uxt3
+    let i1 ← 16#usize * k
+    let «at» ← offset + i1
+    let uxt4 ← aes.armv8.load_at buffer «at»
+    let uxt5 ← core.core_arch.arm_shared.neon.generated.veorq_u8 uxt4 pad
+    let buffer1 ← aes.armv8.store_at buffer «at» uxt5
+    let k1 ← k + 1#usize
+    ok (cont (buffer1, k1))
+  else ok (done buffer)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop 3:
+    Source: 'src/aes/armv8.rs', lines 623:8-628:9 -/
+@[rust_loop]
+def aes.armv8.siv_ctr_aes_loop1_loop1
+  (NR : Std.Usize) (buffer : Slice Std.U8)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (offset : Std.Usize)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t 8#usize) (k : Std.Usize)
+  :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (buffer1, k1) => aes.armv8.siv_ctr_aes_loop1_loop1.body NR rk offset s
+      buffer1 k1)
+    (buffer, k)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop body 1:
+    Source: 'src/aes/armv8.rs', lines 610:4-631:5 -/
+@[rust_loop_body]
+def aes.armv8.siv_ctr_aes_loop1.body
+  (NR : Std.Usize) (uxt : core.core_arch.arm_shared.neon.uint8x16_t)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (len : Std.Usize) (buffer : Slice Std.U8) (offset : Std.Usize) (n : Std.U32)
+  :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.U32) ((Slice Std.U8)
+    × Std.Usize × Std.U32))
+  := do
+  let i ← len - offset
+  let i1 ← 16#usize * aes.armv8.CTR_LANES
+  if i >= i1
+  then
+    let s := Array.repeat 8#usize uxt
+    let s1 ← aes.armv8.siv_ctr_aes_loop1_loop0 base first n s 0#usize 0#u32
+    let s2 ← aes.armv8.siv_middle_rounds NR rk s1
+    let buffer1 ←
+      aes.armv8.siv_ctr_aes_loop1_loop1 NR buffer rk offset s2 0#usize
+    let n1 ← lift (core.num.U32.wrapping_add n aes.armv8.CTR_STEP)
+    let offset1 ← offset + i1
+    ok (cont (buffer1, offset1, n1))
+  else ok (done (buffer, offset, n))
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop 1:
+    Source: 'src/aes/armv8.rs', lines 610:4-631:5 -/
+@[rust_loop]
+def aes.armv8.siv_ctr_aes_loop1
+  (NR : Std.Usize) (uxt : core.core_arch.arm_shared.neon.uint8x16_t)
+  (buffer : Slice Std.U8)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (len : Std.Usize) (offset : Std.Usize) (n : Std.U32) :
+  Result ((Slice Std.U8) × Std.Usize × Std.U32)
+  := do
+  loop
+    (fun (buffer1, offset1, n1) => aes.armv8.siv_ctr_aes_loop1.body NR uxt rk
+      base first len buffer1 offset1 n1)
+    (buffer, offset, n)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop body 4:
+    Source: 'src/aes/armv8.rs', lines 633:4-638:5 -/
+@[rust_loop_body]
+def aes.armv8.siv_ctr_aes_loop2.body
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (len : Std.Usize) (buffer : Slice Std.U8) (offset : Std.Usize) (n : Std.U32)
+  :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.U32) ((Slice Std.U8)
+    × Std.Usize × Std.U32))
+  := do
+  let i ← len - offset
+  if i >= 16#usize
+  then
+    let uxt ← aes.armv8.siv_counter_block base first n
+    let pad ← aes.armv8.encrypt_block NR rk uxt
+    let uxt1 ← aes.armv8.load_at buffer offset
+    let uxt2 ← core.core_arch.arm_shared.neon.generated.veorq_u8 uxt1 pad
+    let buffer1 ← aes.armv8.store_at buffer offset uxt2
+    let n1 ← lift (core.num.U32.wrapping_add n 1#u32)
+    let offset1 ← offset + 16#usize
+    ok (cont (buffer1, offset1, n1))
+  else ok (done (buffer, offset, n))
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]: loop 4:
+    Source: 'src/aes/armv8.rs', lines 633:4-638:5 -/
+@[rust_loop]
+def aes.armv8.siv_ctr_aes_loop2
+  (NR : Std.Usize) (buffer : Slice Std.U8)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (len : Std.Usize) (offset : Std.Usize) (n : Std.U32) :
+  Result ((Slice Std.U8) × Std.Usize × Std.U32)
+  := do
+  loop
+    (fun (buffer1, offset1, n1) => aes.armv8.siv_ctr_aes_loop2.body NR rk base
+      first len buffer1 offset1 n1)
+    (buffer, offset, n)
+
+/-- [aes_gcm::aes::armv8::siv_ctr_aes]:
+    Source: 'src/aes/armv8.rs', lines 588:0-648:1 -/
+def aes.armv8.siv_ctr_aes
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (initial : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
+  Result (Slice Std.U8)
+  := do
+  massert ((NR = 10#usize) || (NR = 14#usize))
+  let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
+  let rk := Array.repeat 15#usize uxt
+  let rk1 ← aes.armv8.siv_ctr_aes_loop0 NR keys rk 0#usize
+  let uxt1 ← aes.armv8.load initial
+  let base ←
+    core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u8 uxt1
+  let i ← Array.index_usize initial 0#usize
+  let i1 ← Array.index_usize initial 1#usize
+  let i2 ← Array.index_usize initial 2#usize
+  let i3 ← Array.index_usize initial 3#usize
+  let first ←
+    lift (core.num.U32.from_le_bytes (Array.make 4#usize [ i, i1, i2, i3 ]))
+  let len := Slice.len buffer
+  let (buffer1, offset, n) ←
+    aes.armv8.siv_ctr_aes_loop1 NR uxt buffer rk1 base first len 0#usize 0#u32
+  let (buffer2, offset1, n1) ←
+    aes.armv8.siv_ctr_aes_loop2 NR buffer1 rk1 base first len offset n
+  if offset1 < len
+  then
+    let pad := Array.repeat 16#usize 0#u8
+    let uxt2 ← aes.armv8.siv_counter_block base first n1
+    let uxt3 ← aes.armv8.encrypt_block NR rk1 uxt2
+    let pad1 ← aes.armv8.store pad uxt3
+    let buffer3 ← aes.armv8.xor_tail buffer2 offset1 pad1
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+        U8.Insts.Ct_wipeWipePlain) pad1
+    ok buffer3
+  else ok buffer2
+
+/-- [aes_gcm::aes::armv8::siv_ctr]:
+    Source: 'src/aes/armv8.rs', lines 531:0-551:1 -/
+def aes.armv8.siv_ctr
+  (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
+  (initial : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
+  Result (Slice Std.U8)
+  := do
+  let b ← aes.armv8.available
+  massert b
+  massert ((rounds = 10#usize) || (rounds = 14#usize))
+  match rounds.val with
+  | 10 => aes.armv8.siv_ctr_aes 10#usize keys initial buffer
+  | _ => aes.armv8.siv_ctr_aes 14#usize keys initial buffer
+
 /-- [aes_gcm::aes::armv8::encrypt_one_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 563:4-566:5 -/
+    Source: 'src/aes/armv8.rs', lines 683:4-686:5 -/
 @[rust_loop_body]
 def aes.armv8.encrypt_one_aes_loop.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1891,7 +2232,7 @@ def aes.armv8.encrypt_one_aes_loop.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::encrypt_one_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 563:4-566:5 -/
+    Source: 'src/aes/armv8.rs', lines 683:4-686:5 -/
 @[rust_loop]
 def aes.armv8.encrypt_one_aes_loop
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1904,7 +2245,7 @@ def aes.armv8.encrypt_one_aes_loop
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::encrypt_one_aes]:
-    Source: 'src/aes/armv8.rs', lines 555:0-570:1 -/
+    Source: 'src/aes/armv8.rs', lines 675:0-690:1 -/
 def aes.armv8.encrypt_one_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (block : Array Std.U8 16#usize) :
@@ -1920,7 +2261,7 @@ def aes.armv8.encrypt_one_aes
   aes.armv8.store out uxt2
 
 /-- [aes_gcm::aes::armv8::encrypt_one]:
-    Source: 'src/aes/armv8.rs', lines 531:0-546:1 -/
+    Source: 'src/aes/armv8.rs', lines 651:0-666:1 -/
 def aes.armv8.encrypt_one
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (block : Array Std.U8 16#usize) :
@@ -1934,7 +2275,7 @@ def aes.armv8.encrypt_one
   | _ => aes.armv8.encrypt_one_aes 14#usize keys block
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 796:4-800:5 -/
+    Source: 'src/aes/armv8.rs', lines 916:4-920:5 -/
 @[rust_loop_body]
 def aes.armv8.ctr_group_loop0.body
   {N : Std.Usize} (base : core.core_arch.arm_shared.neon.uint32x4_t)
@@ -1956,7 +2297,7 @@ def aes.armv8.ctr_group_loop0.body
   else ok (done (s, k))
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 796:4-800:5 -/
+    Source: 'src/aes/armv8.rs', lines 916:4-920:5 -/
 @[rust_loop]
 def aes.armv8.ctr_group_loop0
   {N : Std.Usize} (base : core.core_arch.arm_shared.neon.uint32x4_t)
@@ -1971,7 +2312,7 @@ def aes.armv8.ctr_group_loop0
     (s, k, step)
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop body 2:
-    Source: 'src/aes/armv8.rs', lines 806:8-809:9 -/
+    Source: 'src/aes/armv8.rs', lines 926:8-929:9 -/
 @[rust_loop_body]
 def aes.armv8.ctr_group_loop1_loop0.body
   {N : Std.Usize}
@@ -1994,7 +2335,7 @@ def aes.armv8.ctr_group_loop1_loop0.body
   else ok (done (s, k))
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop 2:
-    Source: 'src/aes/armv8.rs', lines 806:8-809:9 -/
+    Source: 'src/aes/armv8.rs', lines 926:8-929:9 -/
 @[rust_loop]
 def aes.armv8.ctr_group_loop1_loop0
   {N : Std.Usize}
@@ -2008,7 +2349,7 @@ def aes.armv8.ctr_group_loop1_loop0
     (s, k)
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 803:4-811:5 -/
+    Source: 'src/aes/armv8.rs', lines 923:4-931:5 -/
 @[rust_loop_body]
 def aes.armv8.ctr_group_loop1.body
   (NR : Std.Usize) {N : Std.Usize}
@@ -2028,7 +2369,7 @@ def aes.armv8.ctr_group_loop1.body
   else ok (done s)
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 803:4-811:5 -/
+    Source: 'src/aes/armv8.rs', lines 923:4-931:5 -/
 @[rust_loop]
 def aes.armv8.ctr_group_loop1
   (NR : Std.Usize) {N : Std.Usize}
@@ -2042,7 +2383,7 @@ def aes.armv8.ctr_group_loop1
     (s, k, round)
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop body 3:
-    Source: 'src/aes/armv8.rs', lines 814:4-818:5 -/
+    Source: 'src/aes/armv8.rs', lines 934:4-938:5 -/
 @[rust_loop_body]
 def aes.armv8.ctr_group_loop2.body
   (NR : Std.Usize) {N : Std.Usize}
@@ -2068,7 +2409,7 @@ def aes.armv8.ctr_group_loop2.body
   else ok (done lanes)
 
 /-- [aes_gcm::aes::armv8::ctr_group]: loop 3:
-    Source: 'src/aes/armv8.rs', lines 814:4-818:5 -/
+    Source: 'src/aes/armv8.rs', lines 934:4-938:5 -/
 @[rust_loop]
 def aes.armv8.ctr_group_loop2
   (NR : Std.Usize) {N : Std.Usize}
@@ -2082,7 +2423,7 @@ def aes.armv8.ctr_group_loop2
     (lanes, k)
 
 /-- [aes_gcm::aes::armv8::ctr_group]:
-    Source: 'src/aes/armv8.rs', lines 777:0-819:1 -/
+    Source: 'src/aes/armv8.rs', lines 897:0-939:1 -/
 def aes.armv8.ctr_group
   (NR : Std.Usize) (N : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -2106,7 +2447,7 @@ def aes.armv8.ctr_group
   aes.armv8.ctr_group_loop2 NR rk lanes s2 0#usize
 
 /-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 636:4-639:5 -/
+    Source: 'src/aes/armv8.rs', lines 756:4-759:5 -/
 @[rust_loop_body]
 def aes.armv8.ctr_xor_aes_loop.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -2126,7 +2467,7 @@ def aes.armv8.ctr_xor_aes_loop.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 636:4-639:5 -/
+    Source: 'src/aes/armv8.rs', lines 756:4-759:5 -/
 @[rust_loop]
 def aes.armv8.ctr_xor_aes_loop
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -2139,7 +2480,7 @@ def aes.armv8.ctr_xor_aes_loop
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::ctr_xor_aes]:
-    Source: 'src/aes/armv8.rs', lines 620:0-643:1 -/
+    Source: 'src/aes/armv8.rs', lines 740:0-763:1 -/
 def aes.armv8.ctr_xor_aes
   (NR : Std.Usize) (N : Std.Usize)
   (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -2170,7 +2511,7 @@ def aes.armv8.ctr_xor_aes
   aes.armv8.ctr_group NR N rk1 base first 0#u32 data
 
 /-- [aes_gcm::aes::armv8::ctr_xor_rounds]:
-    Source: 'src/aes/armv8.rs', lines 594:0-611:1 -/
+    Source: 'src/aes/armv8.rs', lines 714:0-731:1 -/
 def aes.armv8.ctr_xor_rounds
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (counter : Array Std.U8 16#usize) (data : Slice Std.U8) :
@@ -2193,7 +2534,7 @@ def aes.armv8.ctr_xor_rounds
   | _ => aes.armv8.ctr_xor_aes NR 4#usize keys counter data
 
 /-- [aes_gcm::aes::armv8::ctr_xor]:
-    Source: 'src/aes/armv8.rs', lines 573:0-591:1 -/
+    Source: 'src/aes/armv8.rs', lines 693:0-711:1 -/
 def aes.armv8.ctr_xor
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (counter : Array Std.U8 16#usize) (data : Slice Std.U8) :
@@ -2207,7 +2548,7 @@ def aes.armv8.ctr_xor
   | _ => aes.armv8.ctr_xor_rounds 14#usize keys counter data
 
 /-- [aes_gcm::aes::armv8::ctr_half]:
-    Source: 'src/aes/armv8.rs', lines 749:0-768:1 -/
+    Source: 'src/aes/armv8.rs', lines 869:0-888:1 -/
 def aes.armv8.ctr_half
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -2237,7 +2578,7 @@ def aes.armv8.ctr_half
   else ok ((offset, n), buffer)
 
 /-- [aes_gcm::aes::armv8::ctr_blocks]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 720:4-730:5 -/
+    Source: 'src/aes/armv8.rs', lines 840:4-850:5 -/
 @[rust_loop_body]
 def aes.armv8.ctr_blocks_loop0.body
   (NR : Std.Usize)
@@ -2265,7 +2606,7 @@ def aes.armv8.ctr_blocks_loop0.body
   else ok (done (buffer, offset, n))
 
 /-- [aes_gcm::aes::armv8::ctr_blocks]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 720:4-730:5 -/
+    Source: 'src/aes/armv8.rs', lines 840:4-850:5 -/
 @[rust_loop]
 def aes.armv8.ctr_blocks_loop0
   (NR : Std.Usize)
@@ -2281,7 +2622,7 @@ def aes.armv8.ctr_blocks_loop0
     (buffer, offset, n)
 
 /-- [aes_gcm::aes::armv8::ctr_blocks]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 735:4-739:5 -/
+    Source: 'src/aes/armv8.rs', lines 855:4-859:5 -/
 @[rust_loop_body]
 def aes.armv8.ctr_blocks_loop1.body
   (NR : Std.Usize)
@@ -2307,7 +2648,7 @@ def aes.armv8.ctr_blocks_loop1.body
   else ok (done (buffer, offset, n))
 
 /-- [aes_gcm::aes::armv8::ctr_blocks]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 735:4-739:5 -/
+    Source: 'src/aes/armv8.rs', lines 855:4-859:5 -/
 @[rust_loop]
 def aes.armv8.ctr_blocks_loop1
   (NR : Std.Usize)
@@ -2323,7 +2664,7 @@ def aes.armv8.ctr_blocks_loop1
     (buffer, offset, n)
 
 /-- [aes_gcm::aes::armv8::ctr_blocks]:
-    Source: 'src/aes/armv8.rs', lines 709:0-741:1 -/
+    Source: 'src/aes/armv8.rs', lines 829:0-861:1 -/
 def aes.armv8.ctr_blocks
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -2341,7 +2682,7 @@ def aes.armv8.ctr_blocks
   ok ((offset1, n1), buffer3)
 
 /-- [aes_gcm::aes::armv8::ctr_run_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 685:4-688:5 -/
+    Source: 'src/aes/armv8.rs', lines 805:4-808:5 -/
 @[rust_loop_body]
 def aes.armv8.ctr_run_aes_loop.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -2361,7 +2702,7 @@ def aes.armv8.ctr_run_aes_loop.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::ctr_run_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 685:4-688:5 -/
+    Source: 'src/aes/armv8.rs', lines 805:4-808:5 -/
 @[rust_loop]
 def aes.armv8.ctr_run_aes_loop
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -2374,7 +2715,7 @@ def aes.armv8.ctr_run_aes_loop
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::ctr_run_aes]:
-    Source: 'src/aes/armv8.rs', lines 673:0-701:1 -/
+    Source: 'src/aes/armv8.rs', lines 793:0-821:1 -/
 def aes.armv8.ctr_run_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (counter : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
@@ -2407,7 +2748,7 @@ def aes.armv8.ctr_run_aes
   else ok (pad, buffer1)
 
 /-- [aes_gcm::aes::armv8::ctr_run]:
-    Source: 'src/aes/armv8.rs', lines 646:0-666:1 -/
+    Source: 'src/aes/armv8.rs', lines 766:0-786:1 -/
 def aes.armv8.ctr_run
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (counter : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
@@ -2421,7 +2762,7 @@ def aes.armv8.ctr_run
   | _ => aes.armv8.ctr_run_aes 14#usize keys counter buffer
 
 /-- [aes_gcm::aes::armv8::invert_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 846:4-849:5 -/
+    Source: 'src/aes/armv8.rs', lines 966:4-969:5 -/
 @[rust_loop_body]
 def aes.armv8.invert_aes_loop.body
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
@@ -2443,7 +2784,7 @@ def aes.armv8.invert_aes_loop.body
   else ok (done inverse)
 
 /-- [aes_gcm::aes::armv8::invert_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 846:4-849:5 -/
+    Source: 'src/aes/armv8.rs', lines 966:4-969:5 -/
 @[rust_loop]
 def aes.armv8.invert_aes_loop
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
@@ -2456,7 +2797,7 @@ def aes.armv8.invert_aes_loop
     (inverse, i)
 
 /-- [aes_gcm::aes::armv8::invert_aes]:
-    Source: 'src/aes/armv8.rs', lines 840:0-851:1 -/
+    Source: 'src/aes/armv8.rs', lines 960:0-971:1 -/
 def aes.armv8.invert_aes
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize) :
   Result (Array (Array Std.U8 16#usize) 15#usize)
@@ -2470,7 +2811,7 @@ def aes.armv8.invert_aes
   aes.armv8.invert_aes_loop keys rounds a3 1#usize
 
 /-- [aes_gcm::aes::armv8::invert]:
-    Source: 'src/aes/armv8.rs', lines 821:0-832:1 -/
+    Source: 'src/aes/armv8.rs', lines 941:0-952:1 -/
 def aes.armv8.invert
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize) :
   Result (Array (Array Std.U8 16#usize) 15#usize)
@@ -2481,7 +2822,7 @@ def aes.armv8.invert
   aes.armv8.invert_aes keys rounds
 
 /-- [aes_gcm::aes::armv8::decrypt_one_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 888:4-891:5 -/
+    Source: 'src/aes/armv8.rs', lines 1008:4-1011:5 -/
 @[rust_loop_body]
 def aes.armv8.decrypt_one_aes_loop.body
   (NR : Std.Usize) (inverse : Slice (Array Std.U8 16#usize))
@@ -2500,7 +2841,7 @@ def aes.armv8.decrypt_one_aes_loop.body
   else ok (done s)
 
 /-- [aes_gcm::aes::armv8::decrypt_one_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 888:4-891:5 -/
+    Source: 'src/aes/armv8.rs', lines 1008:4-1011:5 -/
 @[rust_loop]
 def aes.armv8.decrypt_one_aes_loop
   (NR : Std.Usize) (inverse : Slice (Array Std.U8 16#usize))
@@ -2513,7 +2854,7 @@ def aes.armv8.decrypt_one_aes_loop
     (s, round)
 
 /-- [aes_gcm::aes::armv8::decrypt_one_aes]:
-    Source: 'src/aes/armv8.rs', lines 879:0-896:1 -/
+    Source: 'src/aes/armv8.rs', lines 999:0-1016:1 -/
 def aes.armv8.decrypt_one_aes
   (NR : Std.Usize) (inverse : Slice (Array Std.U8 16#usize))
   (block : Array Std.U8 16#usize) :
@@ -2534,7 +2875,7 @@ def aes.armv8.decrypt_one_aes
   aes.armv8.store block uxt3
 
 /-- [aes_gcm::aes::armv8::decrypt_one]:
-    Source: 'src/aes/armv8.rs', lines 854:0-870:1 -/
+    Source: 'src/aes/armv8.rs', lines 974:0-990:1 -/
 def aes.armv8.decrypt_one
   (inverse : Slice (Array Std.U8 16#usize)) (rounds : Std.Usize)
   (block : Array Std.U8 16#usize) :
@@ -3753,18 +4094,42 @@ def aes.Aes.encrypt1
     ok block1
 
 /-- [aes_gcm::block::AES128_KEY_LEN]
-    Source: 'src/block.rs', lines 23:0-23:37
+    Source: 'src/block.rs', lines 15:0-15:37
     Visibility: public -/
 @[global_simps, irreducible] def block.AES128_KEY_LEN : Std.Usize := 16#usize
 
+/-- [aes_gcm::block::AES256_KEY_LEN]
+    Source: 'src/block.rs', lines 16:0-16:37
+    Visibility: public -/
+@[global_simps, irreducible] def block.AES256_KEY_LEN : Std.Usize := 32#usize
+
 /-- [aes_gcm::block::BLOCK_LEN]
-    Source: 'src/block.rs', lines 24:0-24:32
+    Source: 'src/block.rs', lines 17:0-17:32
     Visibility: public -/
 @[global_simps, irreducible] def block.BLOCK_LEN : Std.Usize := 16#usize
 
 /-- [aes_gcm::block::AES128_ROUNDS]
-    Source: 'src/block.rs', lines 25:0-25:32 -/
+    Source: 'src/block.rs', lines 18:0-18:32 -/
 @[global_simps, irreducible] def block.AES128_ROUNDS : Std.Usize := 10#usize
+
+/-- [aes_gcm::block::AES256_ROUNDS]
+    Source: 'src/block.rs', lines 19:0-19:32 -/
+@[global_simps, irreducible] def block.AES256_ROUNDS : Std.Usize := 14#usize
+
+/-- [aes_gcm::block::SIV_BATCH]
+    Source: 'src/block.rs', lines 20:0-20:27 -/
+@[global_simps, irreducible] def block.SIV_BATCH : Std.Usize := 4#usize
+
+/-- [aes_gcm::block::SIV_STEP]
+    Source: 'src/block.rs', lines 21:0-21:24 -/
+@[global_simps, irreducible] def block.SIV_STEP : Std.U32 := 4#u32
+
+/-- [aes_gcm::block::_]
+    Source: 'src/block.rs', lines 22:0-25:2 -/
+@[global_simps, irreducible]
+def block._ : Result Unit := do
+  let i ← lift (UScalar.cast .Usize block.SIV_STEP)
+  massert (i = block.SIV_BATCH)
 
 /-- [aes_gcm::block::{aes_gcm::block::Aes128Enc}::new]:
     Source: 'src/block.rs', lines 30:4-32:5
@@ -3785,8 +4150,381 @@ def block.Aes128Enc.encrypt
   := do
   aes.Aes.encrypt1 self octets
 
+/-- [aes_gcm::block::{aes_gcm::block::Aes256Enc}::keyed]:
+    Source: 'src/block.rs', lines 61:4-73:5 -/
+def block.Aes256Enc.keyed
+  (key : Array Std.U8 32#usize) (backend : aes.Backend) :
+  Result block.Aes256Enc
+  := do
+  let b ←
+    aes.Backend.Insts.CoreCmpPartialEqBackend.eq backend aes.Backend.Armv8
+  if b
+  then
+    let s ← lift (Array.to_slice key)
+    let a ← aes.armv8.expand s
+    ok { keys := a, backend }
+  else
+    let s ← lift (Array.to_slice key)
+    let words ← aes.key_expansion s
+    let keys ← aes.round_keys words
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 4#usize
+        (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) words
+    ok { keys, backend }
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes256Enc}::new]:
+    Source: 'src/block.rs', lines 51:4-53:5
+    Visibility: public -/
+def block.Aes256Enc.new
+  (key : Array Std.U8 32#usize) : Result block.Aes256Enc := do
+  let b ← aes.Backend.detect
+  block.Aes256Enc.keyed key b
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes256Enc}::is_accelerated]:
+    Source: 'src/block.rs', lines 75:4-77:5
+    Visibility: public -/
+def block.Aes256Enc.is_accelerated (self : block.Aes256Enc) : Result Bool := do
+  core.cmp.PartialEq.ne.trait_default aes.Backend.Insts.CoreCmpPartialEqBackend
+    self.backend aes.Backend.Portable
+
+/-- [aes_gcm::block::encrypt4_sliced]:
+    Source: 'src/block.rs', lines 141:0-148:1 -/
+def block.encrypt4_sliced
+  (sliced : Array (Array Std.U64 8#usize) 15#usize)
+  (blocks : Array (Array Std.U8 16#usize) 4#usize) :
+  Result (Array (Array Std.U8 16#usize) 4#usize)
+  := do
+  let q ← aes.bitsliced.pack blocks
+  let q1 ← aes.bitsliced.encrypt sliced block.AES256_ROUNDS q
+  let out ← aes.bitsliced.unpack q1
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+      (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) out
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U64.Insts.Ct_wipeWipePlain) q1
+  ok out
+
+/-- [aes_gcm::block::sliced_keys]: loop body 0:
+    Source: 'src/block.rs', lines 134:4-137:5 -/
+@[rust_loop_body]
+def block.sliced_keys_loop.body
+  (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (sliced : Array (Array Std.U64 8#usize) 15#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U64 8#usize) 15#usize) × Std.Usize)
+    (Array (Array Std.U64 8#usize) 15#usize))
+  := do
+  if i < aes.MAX_ROUND_KEYS
+  then
+    let a ← Array.index_usize keys i
+    let a1 ← aes.bitsliced.pack (Array.make 4#usize [ a, a, a, a ])
+    let a2 ← Array.update sliced i a1
+    let i1 ← i + 1#usize
+    ok (cont (a2, i1))
+  else ok (done sliced)
+
+/-- [aes_gcm::block::sliced_keys]: loop 0:
+    Source: 'src/block.rs', lines 134:4-137:5 -/
+@[rust_loop]
+def block.sliced_keys_loop
+  (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (sliced : Array (Array Std.U64 8#usize) 15#usize) (i : Std.Usize) :
+  Result (Array (Array Std.U64 8#usize) 15#usize)
+  := do
+  loop
+    (fun (sliced1, i1) => block.sliced_keys_loop.body keys sliced1 i1)
+    (sliced, i)
+
+/-- [aes_gcm::block::sliced_keys]:
+    Source: 'src/block.rs', lines 130:0-139:1 -/
+def block.sliced_keys
+  (keys : Array (Array Std.U8 16#usize) 15#usize) :
+  Result (Array (Array Std.U64 8#usize) 15#usize)
+  := do
+  let a := Array.repeat 8#usize 0#u64
+  let sliced := Array.repeat 15#usize a
+  block.sliced_keys_loop keys sliced 0#usize
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes256Enc}::encrypt4]:
+    Source: 'src/block.rs', lines 91:4-103:5
+    Visibility: public -/
+def block.Aes256Enc.encrypt4
+  (self : block.Aes256Enc) (blocks : Array (Array Std.U8 16#usize) 4#usize) :
+  Result (Array (Array Std.U8 16#usize) 4#usize)
+  := do
+  match self.backend with
+  | aes.Backend.Portable =>
+    let sliced ← block.sliced_keys self.keys
+    let blocks1 ← block.encrypt4_sliced sliced blocks
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 8#usize
+        (ct_wipe.wipe.Wipe.Blanket U64.Insts.Ct_wipeWipePlain)) sliced
+    ok blocks1
+  | aes.Backend.Armv8 =>
+    aes.armv8.encrypt4 self.keys block.AES256_ROUNDS blocks
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes256Enc}::encrypt]:
+    Source: 'src/block.rs', lines 79:4-89:5
+    Visibility: public -/
+def block.Aes256Enc.encrypt
+  (self : block.Aes256Enc) (octets : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let b ←
+    aes.Backend.Insts.CoreCmpPartialEqBackend.eq self.backend aes.Backend.Armv8
+  if b
+  then aes.armv8.encrypt_one self.keys block.AES256_ROUNDS octets
+  else
+    let a := Array.repeat 16#usize 0#u8
+    let a1 := Array.repeat 16#usize 0#u8
+    let a2 := Array.repeat 16#usize 0#u8
+    let blocks ←
+      block.Aes256Enc.encrypt4 self (Array.make 4#usize [ octets, a, a1, a2 ])
+    let octets1 ← Array.index_usize blocks 0#usize
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+        (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) blocks
+    ok octets1
+
+/-- [aes_gcm::block::{aes_gcm::block::Lanes<'_0>}::encrypt4]:
+    Source: 'src/block.rs', lines 158:4-164:5 -/
+def block.Lanes.encrypt4
+  (self : block.Lanes) (blocks : Array (Array Std.U8 16#usize) 4#usize) :
+  Result (Array (Array Std.U8 16#usize) 4#usize)
+  := do
+  let ⟨ sliced ⟩ := self
+  block.encrypt4_sliced sliced blocks
+
+/-- [aes_gcm::block::siv_ctr_with]: loop body 1:
+    Source: 'src/block.rs', lines 183:8-188:9 -/
+@[rust_loop_body]
+def block.siv_ctr_with_loop0_loop0.body
+  (first : Std.U32) (n : Std.U32)
+  (blocks : Array (Array Std.U8 16#usize) 4#usize) (k : Std.Usize)
+  (step : Std.U32) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 4#usize) × Std.Usize ×
+    Std.U32) (Array (Array Std.U8 16#usize) 4#usize))
+  := do
+  if k < block.SIV_BATCH
+  then
+    let i ← lift (core.num.U32.wrapping_add first n)
+    let counter ← lift (core.num.U32.wrapping_add i step)
+    let (a, index_mut_back) ← Array.index_mut_usize blocks k
+    let (s, index_mut_back1) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) a
+        { «end» := 4#usize }
+    let a1 ← lift (core.num.U32.to_le_bytes counter)
+    let s1 ← lift (Array.to_slice a1)
+    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+    let k1 ← k + 1#usize
+    let step1 ← step + 1#u32
+    let a2 := index_mut_back1 s2
+    let a3 := index_mut_back a2
+    ok (cont (a3, k1, step1))
+  else ok (done blocks)
+
+/-- [aes_gcm::block::siv_ctr_with]: loop 1:
+    Source: 'src/block.rs', lines 183:8-188:9 -/
+@[rust_loop]
+def block.siv_ctr_with_loop0_loop0
+  (first : Std.U32) (n : Std.U32)
+  (blocks : Array (Array Std.U8 16#usize) 4#usize) (k : Std.Usize)
+  (step : Std.U32) :
+  Result (Array (Array Std.U8 16#usize) 4#usize)
+  := do
+  loop
+    (fun (blocks1, k1, step1) => block.siv_ctr_with_loop0_loop0.body first n
+      blocks1 k1 step1)
+    (blocks, k, step)
+
+/-- [aes_gcm::block::siv_ctr_with]: loop body 3:
+    Source: 'src/block.rs', lines 196:12-199:13 -/
+@[rust_loop_body]
+def block.siv_ctr_with_loop0_loop1_loop0.body
+  (offset : Std.Usize) (blocks : Array (Array Std.U8 16#usize) 4#usize)
+  (k : Std.Usize) («end» : Std.Usize) (buffer : Slice Std.U8) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
+  := do
+  let i1 ← offset + i
+  if i1 < «end»
+  then
+    let a ← Array.index_usize blocks k
+    let i2 ← Array.index_usize a i
+    let i3 ← Slice.index_usize buffer i1
+    let i4 ← lift (i3 ^^^ i2)
+    let s ← Slice.update buffer i1 i4
+    let i5 ← i + 1#usize
+    ok (cont (s, i5))
+  else ok (done buffer)
+
+/-- [aes_gcm::block::siv_ctr_with]: loop 3:
+    Source: 'src/block.rs', lines 196:12-199:13 -/
+@[rust_loop]
+def block.siv_ctr_with_loop0_loop1_loop0
+  (buffer : Slice Std.U8) (offset : Std.Usize)
+  (blocks : Array (Array Std.U8 16#usize) 4#usize) (k : Std.Usize)
+  («end» : Std.Usize) (i : Std.Usize) :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (buffer1, i1) => block.siv_ctr_with_loop0_loop1_loop0.body offset
+      blocks k «end» buffer1 i1)
+    (buffer, i)
+
+/-- [aes_gcm::block::siv_ctr_with]: loop body 2:
+    Source: 'src/block.rs', lines 192:8-202:9 -/
+@[rust_loop_body]
+def block.siv_ctr_with_loop0_loop1.body
+  (len : Std.Usize) (blocks : Array (Array Std.U8 16#usize) 4#usize)
+  (buffer : Slice Std.U8) (offset : Std.Usize) (k : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.Usize) ((Slice
+    Std.U8) × Std.Usize))
+  := do
+  if k < block.SIV_BATCH
+  then
+    if offset < len
+    then
+      let i ← offset + block.BLOCK_LEN
+      let «end» ← lift (core.cmp.impls.OrdUsize.min len i)
+      let buffer1 ←
+        block.siv_ctr_with_loop0_loop1_loop0 buffer offset blocks k «end»
+          0#usize
+      let k1 ← k + 1#usize
+      ok (cont (buffer1, «end», k1))
+    else ok (done (buffer, offset))
+  else ok (done (buffer, offset))
+
+/-- [aes_gcm::block::siv_ctr_with]: loop 2:
+    Source: 'src/block.rs', lines 192:8-202:9 -/
+@[rust_loop]
+def block.siv_ctr_with_loop0_loop1
+  (buffer : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize)
+  (blocks : Array (Array Std.U8 16#usize) 4#usize) (k : Std.Usize) :
+  Result ((Slice Std.U8) × Std.Usize)
+  := do
+  loop
+    (fun (buffer1, offset1, k1) => block.siv_ctr_with_loop0_loop1.body len
+      blocks buffer1 offset1 k1)
+    (buffer, offset, k)
+
+/-- [aes_gcm::block::siv_ctr_with]: loop body 0:
+    Source: 'src/block.rs', lines 178:4-205:5 -/
+@[rust_loop_body]
+def block.siv_ctr_with_loop0.body
+  (initial : Array Std.U8 16#usize)
+  (a : Array (Array Std.U64 8#usize) 15#usize) (first : Std.U32)
+  (len : Std.Usize) (buffer : Slice Std.U8) (offset : Std.Usize) (n : Std.U32)
+  :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.U32) (Slice Std.U8))
+  := do
+  if offset < len
+  then
+    let blocks := Array.repeat 4#usize initial
+    let blocks1 ← block.siv_ctr_with_loop0_loop0 first n blocks 0#usize 0#u32
+    let blocks2 ← block.Lanes.encrypt4 (block.Lanes.Sliced a) blocks1
+    let (buffer1, offset1) ←
+      block.siv_ctr_with_loop0_loop1 buffer len offset blocks2 0#usize
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+        (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) blocks2
+    let n1 ← lift (core.num.U32.wrapping_add n block.SIV_STEP)
+    ok (cont (buffer1, offset1, n1))
+  else ok (done buffer)
+
+/-- [aes_gcm::block::siv_ctr_with]: loop 0:
+    Source: 'src/block.rs', lines 178:4-205:5 -/
+@[rust_loop]
+def block.siv_ctr_with_loop0
+  (initial : Array Std.U8 16#usize) (buffer : Slice Std.U8)
+  (a : Array (Array Std.U64 8#usize) 15#usize) (first : Std.U32)
+  (len : Std.Usize) (offset : Std.Usize) (n : Std.U32) :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (buffer1, offset1, n1) => block.siv_ctr_with_loop0.body initial a
+      first len buffer1 offset1 n1)
+    (buffer, offset, n)
+
+/-- [aes_gcm::block::siv_ctr_with]:
+    Source: 'src/block.rs', lines 172:0-206:1 -/
+def block.siv_ctr_with
+  (initial : Array Std.U8 16#usize) (buffer : Slice Std.U8)
+  (lanes : block.Lanes) :
+  Result (Slice Std.U8)
+  := do
+  let ⟨ a ⟩ := lanes
+  let i ← Array.index_usize initial 0#usize
+  let i1 ← Array.index_usize initial 1#usize
+  let i2 ← Array.index_usize initial 2#usize
+  let i3 ← Array.index_usize initial 3#usize
+  let first ←
+    lift (core.num.U32.from_le_bytes (Array.make 4#usize [ i, i1, i2, i3 ]))
+  let len := Slice.len buffer
+  block.siv_ctr_with_loop0 initial buffer a first len 0#usize 0#u32
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes256Enc}::siv_ctr]:
+    Source: 'src/block.rs', lines 105:4-117:5
+    Visibility: public -/
+def block.Aes256Enc.siv_ctr
+  (self : block.Aes256Enc) (initial : Array Std.U8 16#usize)
+  (buffer : Slice Std.U8) :
+  Result (Slice Std.U8)
+  := do
+  match self.backend with
+  | aes.Backend.Portable =>
+    let sliced ← block.sliced_keys self.keys
+    let buffer1 ←
+      block.siv_ctr_with initial buffer (block.Lanes.Sliced sliced)
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 8#usize
+        (ct_wipe.wipe.Wipe.Blanket U64.Insts.Ct_wipeWipePlain)) sliced
+    ok buffer1
+  | aes.Backend.Armv8 =>
+    aes.armv8.siv_ctr self.keys block.AES256_ROUNDS initial buffer
+
+/-- [aes_gcm::block::{impl core::ops::drop::Drop for aes_gcm::block::Aes256Enc}::drop]:
+    Source: 'src/block.rs', lines 121:4-123:5
+    Visibility: public -/
+def block.Aes256Enc.Insts.CoreOpsDropDrop.drop
+  (self : block.Aes256Enc) : Result block.Aes256Enc := do
+  let a ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+      (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) self.keys
+  ok { self with keys := a }
+
+/-- Trait implementation: [aes_gcm::block::{impl core::ops::drop::Drop for aes_gcm::block::Aes256Enc}]
+    Source: 'src/block.rs', lines 120:0-124:1 -/
+@[reducible]
+def block.Aes256Enc.Insts.CoreOpsDropDrop : core.ops.drop.Drop block.Aes256Enc
+  := {
+  drop := block.Aes256Enc.Insts.CoreOpsDropDrop.drop
+}
+
+/-- [aes_gcm::block::{impl core::clone::Clone for aes_gcm::block::Lanes<'a>}::clone]:
+    Source: 'src/block.rs', lines 150:9-150:14
+    Visibility: public -/
+def block.Lanes.Insts.CoreCloneClone.clone
+  (self : block.Lanes) : Result block.Lanes := do
+  ok self
+
+/-- Trait implementation: [aes_gcm::block::{impl core::clone::Clone for aes_gcm::block::Lanes<'a>}]
+    Source: 'src/block.rs', lines 150:9-150:14 -/
+@[reducible]
+def block.Lanes.Insts.CoreCloneClone : core.clone.Clone block.Lanes := {
+  clone := block.Lanes.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [aes_gcm::block::{impl core::marker::Copy for aes_gcm::block::Lanes<'a>}]
+    Source: 'src/block.rs', lines 150:16-150:20 -/
+@[reducible]
+def block.Lanes.Insts.CoreMarkerCopy : core.marker.Copy block.Lanes := {
+  cloneInst := block.Lanes.Insts.CoreCloneClone
+}
+
 /-- [aes_gcm::block::first_keys]: loop body 0:
-    Source: 'src/block.rs', lines 179:4-182:5 -/
+    Source: 'src/block.rs', lines 342:4-345:5 -/
 @[rust_loop_body]
 def block.first_keys_loop.body
   {T : Type _} (keys : Array T 15#usize) (kept : Array T 11#usize)
@@ -3803,7 +4541,7 @@ def block.first_keys_loop.body
   else ok (done kept)
 
 /-- [aes_gcm::block::first_keys]: loop 0:
-    Source: 'src/block.rs', lines 179:4-182:5 -/
+    Source: 'src/block.rs', lines 342:4-345:5 -/
 @[rust_loop]
 def block.first_keys_loop
   {T : Type _} (keys : Array T 15#usize) (kept : Array T 11#usize)
@@ -3815,7 +4553,7 @@ def block.first_keys_loop
     (kept, i)
 
 /-- [aes_gcm::block::first_keys]:
-    Source: 'src/block.rs', lines 175:0-184:1 -/
+    Source: 'src/block.rs', lines 338:0-347:1 -/
 def block.first_keys
   {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
   (coredefaultDefaultInst : core.default.Default T) (keys : Array T 15#usize) :
@@ -3826,7 +4564,7 @@ def block.first_keys
   block.first_keys_loop keys kept 0#usize
 
 /-- [aes_gcm::block::{aes_gcm::block::Inverse}::armv8]:
-    Source: 'src/block.rs', lines 131:4-138:5 -/
+    Source: 'src/block.rs', lines 294:4-301:5 -/
 def block.Inverse.armv8
   (key : Array Std.U8 16#usize) : Result block.Inverse := do
   let s ← lift (Array.to_slice key)
@@ -3844,13 +4582,13 @@ def block.Inverse.armv8
   ok (block.Inverse.Armv8 a)
 
 /-- [aes_gcm::block::{aes_gcm::block::Inverse}::detect]:
-    Source: 'src/block.rs', lines 104:4-106:5 -/
+    Source: 'src/block.rs', lines 267:4-269:5 -/
 def block.Inverse.detect
   (key : Array Std.U8 16#usize) : Result block.Inverse := do
   block.Inverse.armv8 key
 
 /-- [aes_gcm::block::{aes_gcm::block::Aes128Dec}::new]:
-    Source: 'src/block.rs', lines 73:4-75:5
+    Source: 'src/block.rs', lines 236:4-238:5
     Visibility: public -/
 def block.Aes128Dec.new
   (key : Array Std.U8 16#usize) : Result block.Aes128Dec := do
@@ -3858,7 +4596,7 @@ def block.Aes128Dec.new
   ok i
 
 /-- [aes_gcm::block::{aes_gcm::block::Aes128Dec}::decrypt]:
-    Source: 'src/block.rs', lines 84:4-99:5
+    Source: 'src/block.rs', lines 247:4-262:5
     Visibility: public -/
 def block.Aes128Dec.decrypt
   (self : block.Aes128Dec) (octets : Array Std.U8 16#usize) :
@@ -3869,7 +4607,7 @@ def block.Aes128Dec.decrypt
   aes.armv8.decrypt_one s block.AES128_ROUNDS octets
 
 /-- [aes_gcm::block::{impl core::ops::drop::Drop for aes_gcm::block::Aes128Dec}::drop]:
-    Source: 'src/block.rs', lines 187:4-202:5
+    Source: 'src/block.rs', lines 350:4-365:5
     Visibility: public -/
 def block.Aes128Dec.Insts.CoreOpsDropDrop.drop
   (self : block.Aes128Dec) : Result block.Aes128Dec := do
@@ -3880,7 +4618,7 @@ def block.Aes128Dec.Insts.CoreOpsDropDrop.drop
   ok (block.Inverse.Armv8 inverse1)
 
 /-- Trait implementation: [aes_gcm::block::{impl core::ops::drop::Drop for aes_gcm::block::Aes128Dec}]
-    Source: 'src/block.rs', lines 186:0-203:1 -/
+    Source: 'src/block.rs', lines 349:0-366:1 -/
 @[reducible]
 def block.Aes128Dec.Insts.CoreOpsDropDrop : core.ops.drop.Drop block.Aes128Dec
   := {
@@ -6557,7 +7295,7 @@ def polyval.pmull.Powers.Insts.CoreOpsDropDrop (N : Std.Usize) :
 }
 
 /-- [aes_gcm::polyval::pmull::low]:
-    Source: 'src/polyval/pmull.rs', lines 83:0-85:1 -/
+    Source: 'src/polyval/pmull.rs', lines 97:0-99:1 -/
 def polyval.pmull.low
   (a : core.core_arch.arm_shared.neon.uint64x2_t)
   (b : core.core_arch.arm_shared.neon.uint64x2_t) :
@@ -6569,7 +7307,7 @@ def polyval.pmull.low
   core.core_arch.arm_shared.neon.generated.vreinterpretq_u64_p128 i2
 
 /-- [aes_gcm::polyval::pmull::reduce]:
-    Source: 'src/polyval/pmull.rs', lines 119:0-123:1 -/
+    Source: 'src/polyval/pmull.rs', lines 133:0-137:1 -/
 def polyval.pmull.reduce
   (sums : (core.core_arch.arm_shared.neon.uint64x2_t ×
   core.core_arch.arm_shared.neon.uint64x2_t)) :
@@ -6584,7 +7322,7 @@ def polyval.pmull.reduce
   core.core_arch.arm_shared.neon.generated.veorq_u64 r folded
 
 /-- [aes_gcm::polyval::pmull::high]:
-    Source: 'src/polyval/pmull.rs', lines 89:0-94:1 -/
+    Source: 'src/polyval/pmull.rs', lines 103:0-108:1 -/
 def polyval.pmull.high
   (a : core.core_arch.arm_shared.neon.uint64x2_t)
   (b : core.core_arch.arm_shared.neon.uint64x2_t) :
@@ -6596,7 +7334,7 @@ def polyval.pmull.high
   core.core_arch.arm_shared.neon.generated.vreinterpretq_u64_p128 i
 
 /-- [aes_gcm::polyval::pmull::accumulate]:
-    Source: 'src/polyval/pmull.rs', lines 105:0-115:1 -/
+    Source: 'src/polyval/pmull.rs', lines 119:0-129:1 -/
 def polyval.pmull.accumulate
   (sums : (core.core_arch.arm_shared.neon.uint64x2_t ×
   core.core_arch.arm_shared.neon.uint64x2_t))
@@ -6618,7 +7356,7 @@ def polyval.pmull.accumulate
   ok (uxt6, uxt7)
 
 /-- [aes_gcm::polyval::pmull::factors]:
-    Source: 'src/polyval/pmull.rs', lines 98:0-101:1 -/
+    Source: 'src/polyval/pmull.rs', lines 112:0-115:1 -/
 def polyval.pmull.factors
   (h : core.core_arch.arm_shared.neon.uint64x2_t) :
   Result (core.core_arch.arm_shared.neon.uint64x2_t ×
@@ -6635,7 +7373,7 @@ def polyval.pmull.factors
   ok (uxt3, uxt4)
 
 /-- [aes_gcm::polyval::pmull::mul]:
-    Source: 'src/polyval/pmull.rs', lines 127:0-133:1 -/
+    Source: 'src/polyval/pmull.rs', lines 141:0-147:1 -/
 def polyval.pmull.mul
   (m : core.core_arch.arm_shared.neon.uint64x2_t)
   (h : core.core_arch.arm_shared.neon.uint64x2_t) :
@@ -6647,7 +7385,7 @@ def polyval.pmull.mul
   polyval.pmull.reduce sums
 
 /-- [aes_gcm::polyval::pmull::powers_pmull]: loop body 0:
-    Source: 'src/polyval/pmull.rs', lines 147:4-153:5 -/
+    Source: 'src/polyval/pmull.rs', lines 161:4-167:5 -/
 @[rust_loop_body]
 def polyval.pmull.powers_pmull_loop.body
   {N : Std.Usize} (h1 : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -6673,7 +7411,7 @@ def polyval.pmull.powers_pmull_loop.body
   else ok (done a)
 
 /-- [aes_gcm::polyval::pmull::powers_pmull]: loop 0:
-    Source: 'src/polyval/pmull.rs', lines 147:4-153:5 -/
+    Source: 'src/polyval/pmull.rs', lines 161:4-167:5 -/
 @[rust_loop]
 def polyval.pmull.powers_pmull_loop
   {N : Std.Usize} (h1 : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -6687,7 +7425,7 @@ def polyval.pmull.powers_pmull_loop
     (a, power, i)
 
 /-- [aes_gcm::polyval::pmull::powers_pmull]:
-    Source: 'src/polyval/pmull.rs', lines 140:0-155:1 -/
+    Source: 'src/polyval/pmull.rs', lines 154:0-169:1 -/
 def polyval.pmull.powers_pmull
   (N : Std.Usize) (h : Array Std.U8 16#usize) :
   Result (polyval.pmull.Powers N)
@@ -6715,7 +7453,7 @@ def polyval.pmull.powers
   polyval.pmull.powers_pmull N h
 
 /-- [aes_gcm::polyval::pmull::product]: loop body 0:
-    Source: 'src/polyval/pmull.rs', lines 266:4-268:5 -/
+    Source: 'src/polyval/pmull.rs', lines 324:4-326:5 -/
 @[rust_loop_body]
 def polyval.pmull.product_loop.body
   (iter : core.slice.iter.Iter (core.core_arch.arm_shared.neon.uint64x2_t ×
@@ -6742,7 +7480,7 @@ def polyval.pmull.product_loop.body
     ok (cont (iter1, sums1))
 
 /-- [aes_gcm::polyval::pmull::product]: loop 0:
-    Source: 'src/polyval/pmull.rs', lines 266:4-268:5 -/
+    Source: 'src/polyval/pmull.rs', lines 324:4-326:5 -/
 @[rust_loop]
 def polyval.pmull.product_loop
   (iter : core.slice.iter.Iter (core.core_arch.arm_shared.neon.uint64x2_t ×
@@ -6758,7 +7496,7 @@ def polyval.pmull.product_loop
     (iter, sums)
 
 /-- [aes_gcm::polyval::pmull::product]:
-    Source: 'src/polyval/pmull.rs', lines 263:0-270:1 -/
+    Source: 'src/polyval/pmull.rs', lines 321:0-328:1 -/
 def polyval.pmull.product
   (terms : Slice (core.core_arch.arm_shared.neon.uint64x2_t ×
   core.core_arch.arm_shared.neon.uint64x2_t ×
@@ -6773,7 +7511,7 @@ def polyval.pmull.product
   polyval.pmull.reduce (uxt, uxt1)
 
 /-- [aes_gcm::polyval::pmull::group]:
-    Source: 'src/polyval/pmull.rs', lines 159:0-173:1 -/
+    Source: 'src/polyval/pmull.rs', lines 173:0-187:1 -/
 def polyval.pmull.group
   (factors : Array core.core_arch.arm_shared.neon.uint64x2_t 8#usize)
   (y : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -6805,7 +7543,7 @@ def polyval.pmull.group
   polyval.pmull.reduce sums3
 
 /-- [aes_gcm::polyval::pmull::absorb]: loop body 0:
-    Source: 'src/polyval/pmull.rs', lines 241:4-244:5 -/
+    Source: 'src/polyval/pmull.rs', lines 299:4-302:5 -/
 @[rust_loop_body]
 def polyval.pmull.absorb_loop0.body
   (all : Array core.core_arch.arm_shared.neon.uint64x2_t 8#usize)
@@ -6824,7 +7562,7 @@ def polyval.pmull.absorb_loop0.body
   else ok (done y)
 
 /-- [aes_gcm::polyval::pmull::absorb]: loop 0:
-    Source: 'src/polyval/pmull.rs', lines 241:4-244:5 -/
+    Source: 'src/polyval/pmull.rs', lines 299:4-302:5 -/
 @[rust_loop]
 def polyval.pmull.absorb_loop0
   (y : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -6837,7 +7575,7 @@ def polyval.pmull.absorb_loop0
     (y, i)
 
 /-- [aes_gcm::polyval::pmull::absorb]: loop body 1:
-    Source: 'src/polyval/pmull.rs', lines 232:8-235:9 -/
+    Source: 'src/polyval/pmull.rs', lines 290:8-293:9 -/
 @[rust_loop_body]
 def polyval.pmull.absorb_loop1.body
   (blocks : Slice (Array Std.U8 16#usize))
@@ -6860,7 +7598,7 @@ def polyval.pmull.absorb_loop1.body
   else ok (done y)
 
 /-- [aes_gcm::polyval::pmull::absorb]: loop 1:
-    Source: 'src/polyval/pmull.rs', lines 232:8-235:9 -/
+    Source: 'src/polyval/pmull.rs', lines 290:8-293:9 -/
 @[rust_loop]
 def polyval.pmull.absorb_loop1
   (y : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -6874,7 +7612,7 @@ def polyval.pmull.absorb_loop1
     (y, i)
 
 /-- [aes_gcm::polyval::pmull::absorb]:
-    Source: 'src/polyval/pmull.rs', lines 222:0-259:1 -/
+    Source: 'src/polyval/pmull.rs', lines 280:0-317:1 -/
 def polyval.pmull.absorb
   {N : Std.Usize} (factors : Array core.core_arch.arm_shared.neon.uint64x2_t N)
   (y : core.core_arch.arm_shared.neon.uint64x2_t)
@@ -6933,7 +7671,7 @@ def polyval.pmull.absorb
     polyval.pmull.absorb_loop1 y blocks p1 q1 0#usize
 
 /-- [aes_gcm::polyval::pmull::hash_pmull]: loop body 0:
-    Source: 'src/polyval/pmull.rs', lines 186:4-189:5 -/
+    Source: 'src/polyval/pmull.rs', lines 200:4-203:5 -/
 @[rust_loop_body]
 def polyval.pmull.hash_pmull_loop.body
   {N : Std.Usize} (powers : polyval.pmull.Powers N)
@@ -6953,7 +7691,7 @@ def polyval.pmull.hash_pmull_loop.body
   else ok (done factors)
 
 /-- [aes_gcm::polyval::pmull::hash_pmull]: loop 0:
-    Source: 'src/polyval/pmull.rs', lines 186:4-189:5 -/
+    Source: 'src/polyval/pmull.rs', lines 200:4-203:5 -/
 @[rust_loop]
 def polyval.pmull.hash_pmull_loop
   {N : Std.Usize} (powers : polyval.pmull.Powers N)
@@ -6967,7 +7705,7 @@ def polyval.pmull.hash_pmull_loop
     (powers, factors, i)
 
 /-- [aes_gcm::polyval::pmull::hash_pmull]:
-    Source: 'src/polyval/pmull.rs', lines 181:0-213:1 -/
+    Source: 'src/polyval/pmull.rs', lines 195:0-227:1 -/
 def polyval.pmull.hash_pmull
   {N : Std.Usize} (powers : polyval.pmull.Powers N)
   (lead : Slice (Array Std.U8 16#usize)) (rest : Slice Std.U8) :
@@ -7084,6 +7822,107 @@ def polyval.pmull.hash
   massert b
   polyval.pmull.hash_pmull powers lead rest
 
+/-- [aes_gcm::polyval::pmull::absorb_padded]:
+    Source: 'src/polyval/pmull.rs', lines 255:0-271:1 -/
+def polyval.pmull.absorb_padded
+  {N : Std.Usize} (factors : Array core.core_arch.arm_shared.neon.uint64x2_t N)
+  (y : core.core_arch.arm_shared.neon.uint64x2_t) (data : Slice Std.U8) :
+  Result core.core_arch.arm_shared.neon.uint64x2_t
+  := do
+  let (blocks, «partial») ← core.slice.Slice.as_chunks 16#usize data
+  let y1 ← polyval.pmull.absorb factors y blocks
+  let b ← core.slice.Slice.is_empty «partial»
+  if b
+  then ok y1
+  else
+    let last := Array.repeat 16#usize 0#u8
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut last)
+    let i := Slice.len «partial»
+    let (o, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeToUsizeSlice
+        Std.U8) s { «end» := i }
+    let last1 ←
+      match o with
+      | none => let s1 := get_mut_back none
+                ok (to_slice_mut_back s1)
+      | some head =>
+        do
+        let head1 ←
+          core.slice.Slice.copy_from_slice core.marker.CopyU8 head «partial»
+        let s1 := get_mut_back (some head1)
+        ok (to_slice_mut_back s1)
+    let a ← core.array.from_ref last1
+    let s1 ← lift (Array.to_slice a)
+    let y2 ← polyval.pmull.absorb factors y1 s1
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+        U8.Insts.Ct_wipeWipePlain) last1
+    ok y2
+
+/-- [aes_gcm::polyval::pmull::hash_segments_pmull]: loop body 0:
+    Source: 'src/polyval/pmull.rs', lines 244:4-247:5 -/
+@[rust_loop_body]
+def polyval.pmull.hash_segments_pmull_loop.body
+  {N : Std.Usize} (powers : polyval.pmull.Powers N)
+  (factors : Array core.core_arch.arm_shared.neon.uint64x2_t N) (i : Std.Usize)
+  :
+  Result (ControlFlow ((polyval.pmull.Powers N) × (Array
+    core.core_arch.arm_shared.neon.uint64x2_t N) × Std.Usize) (Array
+    core.core_arch.arm_shared.neon.uint64x2_t N))
+  := do
+  if i < N
+  then
+    let a ← Array.index_usize powers i
+    let uxt ← polyval.pmull.load a
+    let a1 ← Array.update factors i uxt
+    let i1 ← i + 1#usize
+    ok (cont (powers, a1, i1))
+  else ok (done factors)
+
+/-- [aes_gcm::polyval::pmull::hash_segments_pmull]: loop 0:
+    Source: 'src/polyval/pmull.rs', lines 244:4-247:5 -/
+@[rust_loop]
+def polyval.pmull.hash_segments_pmull_loop
+  {N : Std.Usize} (powers : polyval.pmull.Powers N)
+  (factors : Array core.core_arch.arm_shared.neon.uint64x2_t N) (i : Std.Usize)
+  :
+  Result (Array core.core_arch.arm_shared.neon.uint64x2_t N)
+  := do
+  loop
+    (fun (powers1, factors1, i1) => polyval.pmull.hash_segments_pmull_loop.body
+      powers1 factors1 i1)
+    (powers, factors, i)
+
+/-- [aes_gcm::polyval::pmull::hash_segments_pmull]:
+    Source: 'src/polyval/pmull.rs', lines 234:0-251:1 -/
+def polyval.pmull.hash_segments_pmull
+  {N : Std.Usize} (powers : polyval.pmull.Powers N) (aad : Slice Std.U8)
+  (text : Slice Std.U8) (last : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  massert (N >= 2#usize)
+  let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u64 0#u64
+  let factors := Array.repeat N uxt
+  let factors1 ←
+    polyval.pmull.hash_segments_pmull_loop powers factors 0#usize
+  let y ← polyval.pmull.absorb_padded factors1 uxt aad
+  let y1 ← polyval.pmull.absorb_padded factors1 y text
+  let a ← core.array.from_ref last
+  let s ← lift (Array.to_slice a)
+  let uxt1 ← polyval.pmull.absorb factors1 y1 s
+  polyval.pmull.store uxt1
+
+/-- [aes_gcm::polyval::pmull::hash_segments]:
+    Source: 'src/polyval/pmull.rs', lines 64:0-76:1 -/
+def polyval.pmull.hash_segments
+  {N : Std.Usize} (powers : polyval.pmull.Powers N) (aad : Slice Std.U8)
+  (text : Slice Std.U8) (last : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let b ← polyval.pmull.available
+  massert b
+  polyval.pmull.hash_segments_pmull powers aad text last
+
 /-- [aes_gcm::polyval::POLYVAL_KEY_LEN]
     Source: 'src/polyval.rs', lines 8:0-8:38
     Visibility: public -/
@@ -7152,7 +7991,7 @@ def polyval.Uhf.new
        polyval.Uhf.with N h b1
 
 /-- [aes_gcm::polyval::ghash_padded]: loop body 0:
-    Source: 'src/polyval.rs', lines 102:4-105:5 -/
+    Source: 'src/polyval.rs', lines 117:4-120:5 -/
 @[rust_loop_body]
 def polyval.ghash_padded_loop0.body
   (lead : Slice (Array Std.U8 16#usize)) (k : ghash.Key) (i : Std.U128)
@@ -7170,7 +8009,7 @@ def polyval.ghash_padded_loop0.body
   else ok (done (k, i))
 
 /-- [aes_gcm::polyval::ghash_padded]: loop 0:
-    Source: 'src/polyval.rs', lines 102:4-105:5 -/
+    Source: 'src/polyval.rs', lines 117:4-120:5 -/
 @[rust_loop]
 def polyval.ghash_padded_loop0
   (lead : Slice (Array Std.U8 16#usize)) (k : ghash.Key) (i : Std.U128)
@@ -7182,7 +8021,7 @@ def polyval.ghash_padded_loop0
     (k, i, i1)
 
 /-- [aes_gcm::polyval::ghash_padded]: loop body 1:
-    Source: 'src/polyval.rs', lines 109:4-112:5 -/
+    Source: 'src/polyval.rs', lines 124:4-127:5 -/
 @[rust_loop_body]
 def polyval.ghash_padded_loop1.body
   (blocks : Slice (Array Std.U8 16#usize)) (k : ghash.Key) (i : Std.U128)
@@ -7200,7 +8039,7 @@ def polyval.ghash_padded_loop1.body
   else ok (done (k, i))
 
 /-- [aes_gcm::polyval::ghash_padded]: loop 1:
-    Source: 'src/polyval.rs', lines 109:4-112:5 -/
+    Source: 'src/polyval.rs', lines 124:4-127:5 -/
 @[rust_loop]
 def polyval.ghash_padded_loop1
   (k : ghash.Key) (i : Std.U128) (blocks : Slice (Array Std.U8 16#usize))
@@ -7212,7 +8051,7 @@ def polyval.ghash_padded_loop1
     (k, i, i1)
 
 /-- [aes_gcm::polyval::ghash_padded]:
-    Source: 'src/polyval.rs', lines 94:0-122:1 -/
+    Source: 'src/polyval.rs', lines 109:0-137:1 -/
 def polyval.ghash_padded
   (key : ghash.Key) (lead : Slice (Array Std.U8 16#usize))
   (rest : Slice Std.U8) :
@@ -7274,8 +8113,95 @@ def polyval.Uhf.hash
   let s1 ← lift (Array.to_slice (Std.Array.empty Std.U8))
   polyval.Uhf.hash_padded self s s1
 
+/-- [aes_gcm::polyval::reversed_padded]: loop body 0:
+    Source: 'src/polyval.rs', lines 162:4-165:5 -/
+@[rust_loop_body]
+def polyval.reversed_padded_loop.body
+  (blocks : Slice (Array Std.U8 16#usize)) (k : ghash.Key) (i : Std.U128)
+  (i1 : Std.Usize) :
+  Result (ControlFlow (ghash.Key × Std.U128 × Std.Usize) (ghash.Key ×
+    Std.U128))
+  := do
+  let i2 := Slice.len blocks
+  if i1 < i2
+  then
+    let a ← Slice.index_usize blocks i1
+    let hasher ← ghash.Ghash.reversed_block { key := k, y := i } a
+    let i3 ← i1 + 1#usize
+    ok (cont (hasher.key, hasher.y, i3))
+  else ok (done (k, i))
+
+/-- [aes_gcm::polyval::reversed_padded]: loop 0:
+    Source: 'src/polyval.rs', lines 162:4-165:5 -/
+@[rust_loop]
+def polyval.reversed_padded_loop
+  (k : ghash.Key) (i : Std.U128) (blocks : Slice (Array Std.U8 16#usize))
+  (i1 : Std.Usize) :
+  Result (ghash.Key × Std.U128)
+  := do
+  loop
+    (fun (k1, i2, i3) => polyval.reversed_padded_loop.body blocks k1 i2 i3)
+    (k, i, i1)
+
+/-- [aes_gcm::polyval::reversed_padded]:
+    Source: 'src/polyval.rs', lines 158:0-172:1 -/
+def polyval.reversed_padded
+  (hasher : ghash.Ghash) (data : Slice Std.U8) : Result ghash.Ghash := do
+  let (blocks, «partial») ← core.slice.Slice.as_chunks 16#usize data
+  let (k, i) ←
+    polyval.reversed_padded_loop hasher.key hasher.y blocks 0#usize
+  let b ← core.slice.Slice.is_empty «partial»
+  if b
+  then ok { key := k, y := i }
+  else
+    let last := Array.repeat 16#usize 0#u8
+    let i1 := Slice.len «partial»
+    let (s, index_mut_back) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) last
+        { «end» := i1 }
+    let s1 ←
+      core.slice.Slice.copy_from_slice core.marker.CopyU8 s «partial»
+    let last1 := index_mut_back s1
+    let hasher1 ← ghash.Ghash.reversed_block { key := k, y := i } last1
+    let _ ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+        U8.Insts.Ct_wipeWipePlain) last1
+    ok hasher1
+
+/-- [aes_gcm::polyval::ghash_segments]:
+    Source: 'src/polyval.rs', lines 139:0-152:1 -/
+def polyval.ghash_segments
+  (key : ghash.Key) (aad : Slice Std.U8) (text : Slice Std.U8)
+  (last : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let hasher ← ghash.Ghash.new key
+  let g ← polyval.reversed_padded hasher aad
+  let g1 ← polyval.reversed_padded g text
+  let hasher1 ← ghash.Ghash.reversed_block g1 last
+  let digest ← ghash.Ghash.finish hasher1
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut digest)
+  let s1 ← lift (core.slice.Slice.reverse s)
+  ok (to_slice_mut_back s1)
+
+/-- [aes_gcm::polyval::{aes_gcm::polyval::Uhf<N>}::hash_segments]:
+    Source: 'src/polyval.rs', lines 84:4-97:5
+    Visibility: public -/
+def polyval.Uhf.hash_segments
+  {N : Std.Usize} (self : polyval.Uhf N) (aad : Slice Std.U8)
+  (text : Slice Std.U8) (last : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  match self with
+  | polyval.Form.Pmull powers =>
+    polyval.pmull.hash_segments powers aad text last
+  | polyval.Form.Ghash key backend =>
+    let k ← ghash.Key.new key backend
+    polyval.ghash_segments k aad text last
+
 /-- [aes_gcm::polyval::{aes_gcm::polyval::Uhf<N>}::hash_one]:
-    Source: 'src/polyval.rs', lines 84:4-86:5
+    Source: 'src/polyval.rs', lines 99:4-101:5
     Visibility: public -/
 def polyval.Uhf.hash_one
   {N : Std.Usize} (self : polyval.Uhf N) (block : Array Std.U8 16#usize) :

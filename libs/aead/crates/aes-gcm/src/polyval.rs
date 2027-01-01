@@ -81,6 +81,21 @@ impl<const N: usize> Uhf<N> {
         }
     }
 
+    pub fn hash_segments(
+        &self,
+        aad: &[u8],
+        text: &[u8],
+        last: &[u8; POLYVAL_BLOCK_LEN],
+    ) -> [u8; POLYVAL_BLOCK_LEN] {
+        match &self.0 {
+            #[cfg(target_arch = "aarch64")]
+            Form::Pmull(powers) => pmull::hash_segments(powers, aad, text, last),
+            Form::Ghash { key, backend } => {
+                ghash_segments(&Key::new(key, *backend), aad, text, last)
+            }
+        }
+    }
+
     pub fn hash_one(&self, block: &[u8; POLYVAL_BLOCK_LEN]) -> [u8; POLYVAL_BLOCK_LEN] {
         self.hash(core::array::from_ref(block))
     }
@@ -119,4 +134,39 @@ fn ghash_padded(
     let mut digest = hasher.finish();
     digest.reverse();
     digest
+}
+
+fn ghash_segments(
+    key: &Key,
+    aad: &[u8],
+    text: &[u8],
+    last: &[u8; POLYVAL_BLOCK_LEN],
+) -> [u8; POLYVAL_BLOCK_LEN] {
+    let mut hasher = Ghash::new(key);
+    reversed_padded(&mut hasher, aad);
+    reversed_padded(&mut hasher, text);
+    hasher.reversed_block(last);
+    let mut digest = hasher.finish();
+    digest.reverse();
+    digest
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i` stays below the number of whole blocks, and `partial` has fewer than 16 octets"
+)]
+fn reversed_padded(hasher: &mut Ghash<'_>, data: &[u8]) {
+    let (blocks, partial) = data.as_chunks::<POLYVAL_BLOCK_LEN>();
+    let mut i = 0;
+    // Bound: one turn per whole block of `data`.
+    while i < blocks.len() {
+        hasher.reversed_block(&blocks[i]);
+        i += 1;
+    }
+    if !partial.is_empty() {
+        let mut last = [0u8; POLYVAL_BLOCK_LEN];
+        last[..partial.len()].copy_from_slice(partial);
+        hasher.reversed_block(&last);
+        last.wipe();
+    }
 }

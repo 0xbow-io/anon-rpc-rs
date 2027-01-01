@@ -12,7 +12,7 @@ struct Curve {
     check: fn(&[u8], &mut Counts),
 }
 
-const CURVES: [Curve; 5] = [
+const CURVES: [Curve; 6] = [
     Curve {
         name: "k256",
         names: &ecc_p384_fuzz::k256::NAMES,
@@ -46,6 +46,12 @@ const CURVES: [Curve; 5] = [
             + ecc_p384_fuzz::x25519_batch::POINTS_MAX * ecc_p384_fuzz::x25519_batch::POINT_BYTES)
             as u64,
         check: ecc_p384_fuzz::x25519_batch::check,
+    },
+    Curve {
+        name: "x25519-unclamped",
+        names: &ecc_p384_fuzz::x25519_unclamped::NAMES,
+        max_input_bytes: ecc_p384_fuzz::x25519_unclamped::INPUT_BYTES as u64,
+        check: ecc_p384_fuzz::x25519_unclamped::check,
     },
 ];
 

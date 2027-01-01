@@ -239,6 +239,128 @@ export function encodeTorInit(value: TorInit): unknown {
   return o;
 }
 
+/** How much cover traffic a Nym client sends while it is open. */
+export type NymCover = "full" | "reduced";
+
+const NymCoverMembers: readonly unknown[] = ["full", "reduced"];
+
+export function decodeNymCover(json: unknown): NymCover {
+  if (!NymCoverMembers.includes(json)) throw invalid("NymCover");
+  return json as NymCover;
+}
+
+export function encodeNymCover(value: NymCover): unknown {
+  return decodeNymCover(value);
+}
+
+/** The configuration of `anon_rpc_worker_nym`. */
+export type NymInit = {
+  /**
+   * Persistent state, such as the chosen gateway; by default `anon-rpc/nym-state` under
+   * `data_root`.
+   */
+  state_dir?: string;
+  /**
+   * The verified network directory, which can be downloaded again; by default `anon-rpc/nym-cache`
+   * under `cache_root`.
+   */
+  cache_dir?: string;
+  /**
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
+   */
+  data_root?: string;
+  /**
+   * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory
+   * when absent.
+   */
+  cache_root?: string;
+  /**
+   * The most clients open at once, one for each isolation key: a whole number, at least 1, or the
+   * call fails with `unsupported`. At the limit a new key closes the client that has been idle
+   * longest. The network's own limit when absent.
+   */
+  max_clients?: number;
+  /** How much cover traffic each client sends; `full` when absent. */
+  cover?: NymCover;
+};
+
+export function decodeNymInit(json: unknown): NymInit {
+  const o = object(json, "NymInit", ["state_dir", "cache_dir", "data_root", "cache_root", "max_clients", "cover"]);
+  const value: NymInit = {
+  };
+  if (o.state_dir != null) value.state_dir = string(o.state_dir, "NymInit");
+  if (o.cache_dir != null) value.cache_dir = string(o.cache_dir, "NymInit");
+  if (o.data_root != null) value.data_root = string(o.data_root, "NymInit");
+  if (o.cache_root != null) value.cache_root = string(o.cache_root, "NymInit");
+  if (o.max_clients != null) value.max_clients = finite(o.max_clients, "NymInit");
+  if (o.cover != null) value.cover = decodeNymCover(o.cover);
+  return value;
+}
+
+export function encodeNymInit(value: NymInit): unknown {
+  const o: Record<string, unknown> = {};
+  if (value.state_dir !== undefined) o.state_dir = string(value.state_dir, "NymInit");
+  if (value.cache_dir !== undefined) o.cache_dir = string(value.cache_dir, "NymInit");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "NymInit");
+  if (value.cache_root !== undefined) o.cache_root = string(value.cache_root, "NymInit");
+  if (value.max_clients !== undefined) o.max_clients = finite(value.max_clients, "NymInit");
+  if (value.cover !== undefined) o.cover = encodeNymCover(value.cover);
+  return o;
+}
+
+/**
+ * The configuration of `anon_rpc_worker_nox`. Nox is a demo network: a testnet of few nodes that
+ * one team runs.
+ */
+export type NoxInit = {
+  /** Persistent state; by default `anon-rpc/nox-state` under `data_root`. */
+  state_dir?: string;
+  /**
+   * The network directory, which can be downloaded again; by default `anon-rpc/nox-cache` under
+   * `cache_root`.
+   */
+  cache_dir?: string;
+  /**
+   * The app's data directory, which anon-rpc keeps its files under; the platform's local data
+   * directory when absent.
+   */
+  data_root?: string;
+  /**
+   * The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory
+   * when absent.
+   */
+  cache_root?: string;
+  /**
+   * The most clients open at once, one for each isolation key: a whole number, at least 1, or the
+   * call fails with `unsupported`. At the limit a new key closes the client that has been idle
+   * longest. The network's own limit when absent.
+   */
+  max_clients?: number;
+};
+
+export function decodeNoxInit(json: unknown): NoxInit {
+  const o = object(json, "NoxInit", ["state_dir", "cache_dir", "data_root", "cache_root", "max_clients"]);
+  const value: NoxInit = {
+  };
+  if (o.state_dir != null) value.state_dir = string(o.state_dir, "NoxInit");
+  if (o.cache_dir != null) value.cache_dir = string(o.cache_dir, "NoxInit");
+  if (o.data_root != null) value.data_root = string(o.data_root, "NoxInit");
+  if (o.cache_root != null) value.cache_root = string(o.cache_root, "NoxInit");
+  if (o.max_clients != null) value.max_clients = finite(o.max_clients, "NoxInit");
+  return value;
+}
+
+export function encodeNoxInit(value: NoxInit): unknown {
+  const o: Record<string, unknown> = {};
+  if (value.state_dir !== undefined) o.state_dir = string(value.state_dir, "NoxInit");
+  if (value.cache_dir !== undefined) o.cache_dir = string(value.cache_dir, "NoxInit");
+  if (value.data_root !== undefined) o.data_root = string(value.data_root, "NoxInit");
+  if (value.cache_root !== undefined) o.cache_root = string(value.cache_root, "NoxInit");
+  if (value.max_clients !== undefined) o.max_clients = finite(value.max_clients, "NoxInit");
+  return o;
+}
+
 /** The settings of a worker started from bundle bytes, which only a browser lane runs. */
 export type WorkerSettings = {
   /** Delivered to the worker as `anonRpcWorker.config`; absent delivers `undefined`. */
@@ -361,16 +483,22 @@ export type WorkerStart = {
    * call goes straight from this device.
    */
   direct?: boolean;
+  /** Start each worker over a native Nym client, as `anon_rpc_worker_nym`. */
+  nym?: NymInit;
+  /** Start each worker over a native client of the Nox demo network, as `anon_rpc_worker_nox`. */
+  nox?: NoxInit;
 };
 
 export function decodeWorkerStart(json: unknown): WorkerStart {
-  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle", "direct"]);
+  const o = object(json, "WorkerStart", ["tor", "specifier", "bundle", "direct", "nym", "nox"]);
   const value: WorkerStart = {
   };
   if (o.tor != null) value.tor = decodeTorInit(o.tor);
   if (o.specifier != null) value.specifier = decodeSpecifierInit(o.specifier);
   if (o.bundle != null) value.bundle = decodeWorkerSettings(o.bundle);
   if (o.direct != null) value.direct = boolean(o.direct, "WorkerStart");
+  if (o.nym != null) value.nym = decodeNymInit(o.nym);
+  if (o.nox != null) value.nox = decodeNoxInit(o.nox);
   return value;
 }
 
@@ -380,6 +508,8 @@ export function encodeWorkerStart(value: WorkerStart): unknown {
   if (value.specifier !== undefined) o.specifier = encodeSpecifierInit(value.specifier);
   if (value.bundle !== undefined) o.bundle = encodeWorkerSettings(value.bundle);
   if (value.direct !== undefined) o.direct = boolean(value.direct, "WorkerStart");
+  if (value.nym !== undefined) o.nym = encodeNymInit(value.nym);
+  if (value.nox !== undefined) o.nox = encodeNoxInit(value.nox);
   return o;
 }
 
@@ -769,7 +899,10 @@ export type Failure = {
   message: string;
   /** The code an embedded worker failed with, intact, when it gave one. */
   worker_code?: string;
-  /** The failure's other properties (§8), a plain object, such as `torKind`, when it has any. */
+  /**
+   * The failure's other properties (§8), a plain object, such as `torKind`, `nymKind` or
+   * `noxKind`, when it has any.
+   */
   details?: AnonRpcValue;
 };
 
@@ -967,6 +1100,12 @@ export function roundTrip(name: string, json: unknown): unknown {
       return encodeLogEntry(decodeLogEntry(json));
     case "TorInit":
       return encodeTorInit(decodeTorInit(json));
+    case "NymCover":
+      return encodeNymCover(decodeNymCover(json));
+    case "NymInit":
+      return encodeNymInit(decodeNymInit(json));
+    case "NoxInit":
+      return encodeNoxInit(decodeNoxInit(json));
     case "WorkerSettings":
       return encodeWorkerSettings(decodeWorkerSettings(json));
     case "SpecifierInit":

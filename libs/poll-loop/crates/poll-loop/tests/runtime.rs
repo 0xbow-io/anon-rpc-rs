@@ -79,13 +79,8 @@ fn pattern(length: usize, seed: u64) -> Vec<u8> {
 }
 
 fn runtime(name: &str) -> Runtime {
-    runtime_in(name, None)
-}
-
-fn runtime_in(name: &str, storage_dir: Option<PathBuf>) -> Runtime {
     Runtime::start(RuntimeConfig {
         name: name.to_owned(),
-        storage_dir,
     })
     .expect("the loop starts")
 }
@@ -418,27 +413,30 @@ fn storage_round_trips_and_refuses_paths() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("poll-loop-storage-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
-    let net = runtime_in("storage", Some(dir.clone()));
-    assert_eq!(block_on(net.load("guards")), Ok(None));
-    block_on(net.store("guards", b"first".to_vec())).expect("stores");
-    block_on(net.store("guards", b"second".to_vec())).expect("replaces");
-    assert_eq!(block_on(net.load("guards")), Ok(Some(b"second".to_vec())));
+    let net = runtime("storage");
+    assert_eq!(block_on(net.load(&dir, "guards")), Ok(None));
+    block_on(net.store(&dir, "guards", b"first".to_vec())).expect("stores");
+    block_on(net.store(&dir, "guards", b"second".to_vec())).expect("replaces");
+    assert_eq!(
+        block_on(net.load(&dir, "guards")),
+        Ok(Some(b"second".to_vec()))
+    );
     let refused = NetError::Storage(std::io::ErrorKind::InvalidInput);
     for key in ["", "../guards", "a/b", "a\\b", ".hidden", "a..b", "nul\0"] {
         assert_eq!(
-            block_on(net.load(key)),
+            block_on(net.load(&dir, key)),
             Err(refused.clone()),
             "load {key:?}"
         );
         assert_eq!(
-            block_on(net.store(key, Vec::new())),
+            block_on(net.store(&dir, key, Vec::new())),
             Err(refused.clone()),
             "store {key:?}"
         );
     }
     let large = vec![0_u8; usize::try_from(STORED_BYTES_MAX).expect("fits") + 1];
     assert_eq!(
-        block_on(net.store("large", large)),
+        block_on(net.store(&dir, "large", large)),
         Err(NetError::Full(Bound::StoredBytes))
     );
     let names: Vec<_> = std::fs::read_dir(&dir)
@@ -447,9 +445,6 @@ fn storage_round_trips_and_refuses_paths() {
         .collect();
     assert_eq!(names, ["guards"], "no staging file is left behind");
     drop(std::fs::remove_dir_all(&dir));
-    let memoryless = runtime("no-storage");
-    block_on(memoryless.store("guards", b"x".to_vec())).expect("drops the bytes");
-    assert_eq!(block_on(memoryless.load("guards")), Ok(None));
 }
 
 #[test]

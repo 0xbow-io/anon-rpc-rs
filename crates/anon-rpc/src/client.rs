@@ -12,10 +12,10 @@ use poll_loop::{BoxFuture, ByteStream, NetError};
 use tls_stream::TlsStream;
 
 use crate::{
-    Body, Error, ErrorCode, Headers, Value,
+    Body, Error, ErrorCode, Headers,
     body::Stream,
     fetch::Origin,
-    shelf::{Lone, Shelf},
+    shelf::{Live, Lone, Shelf},
 };
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
@@ -38,6 +38,13 @@ pub(crate) enum Transport {
 }
 
 impl Transport {
+    fn rest(&mut self) -> bool {
+        match self {
+            Transport::Plain(stream) => stream.rest(),
+            Transport::Tls(stream) => stream.rest(),
+        }
+    }
+
     fn poll_read(&mut self, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<Result<usize, NetError>> {
         match self {
             Transport::Plain(stream) => stream.poll_read(cx, buf),
@@ -73,6 +80,7 @@ pub(crate) struct Conn {
     pub(crate) reusable: bool,
     pub(crate) lone: Option<Lone>,
     outbox: Vec<u8>,
+    _live: Arc<Live>,
 }
 
 pub(crate) struct Inbox {
@@ -158,7 +166,12 @@ impl Inbox {
 }
 
 impl Conn {
-    pub(crate) fn new(transport: Transport, since_ms: u64, origin: Origin) -> Box<Conn> {
+    pub(crate) fn new(
+        transport: Transport,
+        since_ms: u64,
+        origin: Origin,
+        live: Arc<Live>,
+    ) -> Box<Conn> {
         Box::new(Conn {
             transport,
             since_ms,
@@ -168,6 +181,7 @@ impl Conn {
             reusable: true,
             lone: None,
             outbox: Vec::new(),
+            _live: live,
         })
     }
 
@@ -198,6 +212,7 @@ impl Conn {
         }
         let mut probe = [0_u8; 1];
         matches!(self.transport.poll_read(&mut cx, &mut probe), Poll::Pending)
+            && (sim_canary!("shelf-hides-idle-connections") || self.transport.rest())
     }
 
     pub(crate) fn is_open(&mut self) -> bool {
@@ -855,13 +870,10 @@ pub(crate) fn net_error(error: NetError) -> Error {
         NetError::Reset | NetError::Failed(_) => {
             Error::new(ErrorCode::NetworkError, "HTTP: connection reset")
         }
+        NetError::Unsent => Error::unsent(),
         NetError::Shutdown => Error::closed(),
         other => Error::new(ErrorCode::NetworkError, format!("HTTP: {other:?}")),
     }
-}
-
-pub(crate) fn tor_kind(error: Error, kind: &str) -> Error {
-    error.with_details(vec![("torKind".into(), Value::String(kind.into()))])
 }
 
 fn head_error(error: http1::HeadError) -> Error {

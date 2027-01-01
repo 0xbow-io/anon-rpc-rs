@@ -373,8 +373,9 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     missed
 }
 
+#[test]
 fn state_plans_pass() {
-    for &seed in GUARD_RETRY_SEEDS {
+    on_every_core(GUARD_RETRY_SEEDS, |&seed| {
         for create in [false, true] {
             let outcome = client::run_plan(seed, client::guard_retry_plan(seed, create));
             let Verdict::Pass(_) = verdict(&outcome) else {
@@ -384,30 +385,30 @@ fn state_plans_pass() {
                 );
             };
         }
-    }
-    for &seed in GUARD_AGE_SEEDS {
+    });
+    on_every_core(GUARD_AGE_SEEDS, |&seed| {
         for age_s in GUARD_AGES_S {
             let outcome = client::run_plan(seed, client::guard_age_plan(seed, age_s));
             let Verdict::Pass(_) = verdict(&outcome) else {
                 panic!("guard age seed {seed} {age_s} s: {:?}", verdict(&outcome));
             };
         }
-    }
-    for &seed in SKEW_SEEDS {
+    });
+    on_every_core(SKEW_SEEDS, |&seed| {
         for fault in SKEW_FAULTS {
             let outcome = client::run_plan(seed, client::skew_plan(seed, fault));
             let Verdict::Pass(_) = verdict(&outcome) else {
                 panic!("skew seed {seed} {fault:?}: {:?}", verdict(&outcome));
             };
         }
-    }
-    for &seed in CORRUPT_CONSENSUS_SEEDS {
+    });
+    on_every_core(CORRUPT_CONSENSUS_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::corrupt_consensus_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("corrupt consensus seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    for &seed in CORRUPT_MD_SEEDS {
+    });
+    on_every_core(CORRUPT_MD_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::corrupt_md_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!(
@@ -415,8 +416,8 @@ fn state_plans_pass() {
                 verdict(&outcome)
             );
         };
-    }
-    for &seed in NONPRIMARY_RETRY_SEEDS {
+    });
+    on_every_core(NONPRIMARY_RETRY_SEEDS, |&seed| {
         for create in [false, true] {
             let outcome = client::run_plan(seed, client::nonprimary_retry_plan(seed, create));
             let Verdict::Pass(_) = verdict(&outcome) else {
@@ -426,8 +427,8 @@ fn state_plans_pass() {
                 );
             };
         }
-    }
-    for &seed in UNLISTED_SEEDS {
+    });
+    on_every_core(UNLISTED_SEEDS, |&seed| {
         for age_s in UNLISTED_AGES_S {
             let outcome = client::run_plan(seed, client::unlisted_age_plan(seed, age_s));
             let Verdict::Pass(_) = verdict(&outcome) else {
@@ -437,65 +438,65 @@ fn state_plans_pass() {
                 );
             };
         }
-    }
-    for &seed in LEGACY_SEEDS {
+    });
+    on_every_core(LEGACY_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::legacy_relay_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("legacy relay seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    for &seed in UPLOAD_SEEDS {
+    });
+    on_every_core(UPLOAD_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::upload_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("upload seed {seed}: {:?}", verdict(&outcome));
         };
-    }
+    });
 }
 
+#[test]
 fn special_worlds_pass() {
-    for &seed in LARGE_SEEDS {
+    on_every_core(LARGE_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::large_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("large directory seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    for &seed in DEAD_FALLBACK_SEEDS {
+    });
+    on_every_core(DEAD_FALLBACK_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::dead_fallbacks_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("dead fallbacks seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    for &seed in GUARDS_FLAP_SEEDS {
+    });
+    on_every_core(GUARDS_FLAP_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::guards_flap_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("guards flap seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    for &seed in SILENT_EXIT_SEEDS {
+    });
+    on_every_core(SILENT_EXIT_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::silent_exit_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("silent exit seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    for &seed in TORN_APPEND_SEEDS {
+    });
+    on_every_core(TORN_APPEND_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::torn_append_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("torn append seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    state_plans_pass();
-    for &seed in LARGE_ONION_SEEDS {
+    });
+    on_every_core(LARGE_ONION_SEEDS, |&seed| {
         let outcome = client::run_plan(seed, client::large_onion_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("large onion seed {seed}: {:?}", verdict(&outcome));
         };
-    }
-    for &seed in PADDING_TIE_SEEDS {
+    });
+    on_every_core(PADDING_TIE_SEEDS, |&seed| {
         let outcome = slower_than_history(seed, LATE_FASTEST_MS, RESET_KEYS);
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("padding tie seed {seed}: {:?}", verdict(&outcome));
         };
-    }
+    });
 }
 
 #[test]
@@ -520,7 +521,7 @@ fn one_relay_that_lies_about_the_clock_does_not_stop_bootstrap() {
 
 #[test]
 fn committed_client_seeds_hold_replay_and_catch_every_canary() {
-    for &seed in SEEDS {
+    on_every_core(SEEDS, |&seed| {
         let first = client::run(seed);
         let Verdict::Pass(digest) = verdict(&first) else {
             panic!("seed {seed} {:?}: {:?}", first.plan.fault, verdict(&first));
@@ -539,8 +540,7 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             let missed = comparator_rejects(&first);
             assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
         }
-    }
-    special_worlds_pass();
+    });
     arm(Some("client-isolation-ignored"));
     let crossed = BURST_SEEDS.iter().all(|&seed| {
         matches!(
@@ -558,35 +558,47 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
     );
     the_window_check_catches_an_ignored_cwnd();
     let names: Vec<&str> = client_canaries().collect();
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let uncaught: Vec<&str> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| scope.spawn(|| uncaught_canaries(&names, &next)))
-            .collect();
-        workers
-            .into_iter()
-            .flat_map(|worker| worker.join().expect("a canary scan panicked"))
-            .collect()
-    });
+    let uncaught: Vec<&str> = on_every_core(&names, |&name| uncaught(name))
+        .into_iter()
+        .flatten()
+        .collect();
     assert!(
         uncaught.is_empty(),
         "no committed seed catches {uncaught:?}"
     );
 }
 
-fn uncaught_canaries<'a>(names: &[&'a str], next: &AtomicUsize) -> Vec<&'a str> {
-    let mut uncaught = Vec::new();
-    while let Some(&name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
-        arm(Some(name));
-        let caught = catching(name);
-        arm(None);
-        match caught {
-            Some(Catch { world, seed }) => println!("canary {name}: caught by {world} seed {seed}"),
-            None => uncaught.push(name),
-        }
-    }
-    uncaught
+fn uncaught(name: &str) -> Option<&str> {
+    arm(Some(name));
+    let caught = catching(name);
+    arm(None);
+    let Some(Catch { world, seed }) = caught else {
+        return Some(name);
+    };
+    println!("canary {name}: caught by {world} seed {seed}");
+    None
+}
+
+fn on_every_core<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mapped = Vec::new();
+                    while let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        mapped.push(map(item));
+                    }
+                    mapped
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("no run panics"))
+            .collect()
+    })
 }
 
 struct World {

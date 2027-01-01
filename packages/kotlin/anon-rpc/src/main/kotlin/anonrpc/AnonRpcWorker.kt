@@ -13,8 +13,9 @@ import kotlinx.coroutines.launch
 
 /**
  * An anon-rpc worker's `fetch` for Kotlin applications, backed by the Rust
- * `anon-rpc` crate: Tor-anonymized from [tor], or sent straight from the
- * device by [direct], for tests.
+ * `anon-rpc` crate: sent over Tor from [tor], over Nym from [nym],
+ * over the Nox demo network from [nox], or straight from the device by [direct],
+ * for tests.
  *
  * Each Tor worker is its own isolation group: its requests never share a Tor
  * circuit or an HTTP connection with another worker's.
@@ -35,12 +36,20 @@ class AnonRpcWorker internal constructor(
         /** As [tor]. */
         class Tor(val config: TorConfig) : Start()
 
+        /** As [nym]. */
+        class Nym(val config: NymConfig) : Start()
+
+        /** As [nox], over a demo network. */
+        class Nox(val config: NoxConfig) : Start()
+
         /** As [direct]: for tests only. */
         object Direct : Start()
 
         /** The start document. */
         internal fun wire(): WorkerStart = when (this) {
             is Tor -> WorkerStart(tor = config.init)
+            is Nym -> WorkerStart(nym = config.init)
+            is Nox -> WorkerStart(nox = config.init)
             is Direct -> WorkerStart(direct = true)
         }
     }
@@ -57,6 +66,42 @@ class AnonRpcWorker internal constructor(
             val out = LongArray(1)
             val error = arrayOfNulls<ByteArray>(1)
             checkStatus(Native.workerTor(init.toWire(), out, error), error)
+            return AnonRpcWorker(out[0])
+        }
+
+        /**
+         * Start a worker over a native Nym client and begin connecting in the
+         * background. Returns at once. Throws `unsupported` for a `maxClients`
+         * below 1.
+         */
+        @JvmStatic
+        fun nym(config: NymConfig): AnonRpcWorker = nym(config.init)
+
+        /** [nym] from its wire document. */
+        @AnonRpcWireApi
+        @JvmStatic
+        fun nym(init: NymInit): AnonRpcWorker {
+            val out = LongArray(1)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.workerNym(init.toWire(), out, error), error)
+            return AnonRpcWorker(out[0])
+        }
+
+        /**
+         * Start a worker over a native client of the Nox demo network, a testnet
+         * of a few nodes that one team runs. Don't rely on it for privacy. Returns
+         * and throws as [nym] does.
+         */
+        @JvmStatic
+        fun nox(config: NoxConfig): AnonRpcWorker = nox(config.init)
+
+        /** [nox] from its wire document. */
+        @AnonRpcWireApi
+        @JvmStatic
+        fun nox(init: NoxInit): AnonRpcWorker {
+            val out = LongArray(1)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.workerNox(init.toWire(), out, error), error)
             return AnonRpcWorker(out[0])
         }
 
@@ -233,13 +278,25 @@ private fun writeRequestBody(requestBody: Long, data: ByteArray, offset: Int, le
 
 /**
  * This start under the app's roots on this device, where the library places
- * each Tor directory the start names none for: state in the no-backup
+ * each directory the start names none for: state in the no-backup
  * directory, the cache in the cache directory, as the [Context]
  * constructors place them.
  */
 @AnonRpcWireApi
 fun WorkerStart.withAppRoots(context: Context): WorkerStart = copy(
     tor = tor?.let {
+        it.copy(
+            dataRoot = it.dataRoot ?: AnonRpcWorker.dataRoot(context),
+            cacheRoot = it.cacheRoot ?: AnonRpcWorker.cacheRoot(context),
+        )
+    },
+    nym = nym?.let {
+        it.copy(
+            dataRoot = it.dataRoot ?: AnonRpcWorker.dataRoot(context),
+            cacheRoot = it.cacheRoot ?: AnonRpcWorker.cacheRoot(context),
+        )
+    },
+    nox = nox?.let {
         it.copy(
             dataRoot = it.dataRoot ?: AnonRpcWorker.dataRoot(context),
             cacheRoot = it.cacheRoot ?: AnonRpcWorker.cacheRoot(context),

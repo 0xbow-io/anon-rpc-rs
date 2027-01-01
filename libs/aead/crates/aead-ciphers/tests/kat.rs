@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use aes_gcm::gcm::{Aes128Gcm, Aes256Gcm};
 use aes_gcm::polyval::Uhf;
+use aes_gcm_siv::Aes256GcmSiv;
 use chacha20_poly1305::chacha20poly1305::{ChaCha20Poly1305, XChaCha20Poly1305};
 use chacha20_poly1305::{chacha20, poly1305};
 use kat::{Backends, Step, Width};
@@ -19,18 +20,19 @@ const EXPECTED_COUNTS: [(&str, usize); 12] = [
     ("refusals.txt", 28),
     ("rfc8439.txt", 70),
     ("rfc8448.txt", 108),
-    ("rfc8452.txt", 14),
+    ("rfc8452.txt", 92),
     ("ring.txt", 678),
     ("rustcrypto-aes.txt", 6936),
     ("rustcrypto.txt", 3927),
     ("xchacha-draft03.txt", 17),
 ];
 
-const FLIPPABLE: [&str; 5] = [
+const FLIPPABLE: [&str; 6] = [
     "chacha-aead-open",
     "xchacha-aead-open",
     "aead-open",
     "gcm-ad",
+    "gcm-siv-open",
     "tls13-deprotect",
 ];
 
@@ -497,6 +499,45 @@ fn aead(line: &Line<'_>, flip: Option<usize>) -> Result<Outcome, String> {
     })
 }
 
+fn gcm_siv(line: &Line<'_>, flip: Option<usize>) -> Result<Outcome, String> {
+    let key = line.array("key")?;
+    let nonce = line.array("nonce")?;
+    let aad = line.hex("aad")?;
+    let ciphers = [Aes256GcmSiv::new(&key), Aes256GcmSiv::new_portable(&key)];
+    let both = |run: &dyn Fn(&Aes256GcmSiv) -> Value| {
+        let [detected, portable] = ciphers.each_ref().map(run);
+        if detected == portable {
+            detected
+        } else {
+            Some(Vec::new())
+        }
+    };
+    match line.name {
+        "gcm-siv-seal" => {
+            let pt = line.hex("pt")?;
+            Ok(Outcome {
+                got: both(&|cipher| cipher.seal(&nonce, &aad, &pt).ok()),
+                expected: line.hex_or_error("out")?,
+            })
+        }
+        "gcm-siv-open" => {
+            let mut sealed = line.hex("out")?;
+            if let Some(i) = flip {
+                flip_tag_bit(&mut sealed, 16, i);
+            }
+            Ok(Outcome {
+                got: both(&|cipher| cipher.open(&nonce, &aad, &sealed).ok()),
+                expected: if flip.is_some() {
+                    None
+                } else {
+                    line.hex_or_error("pt")?
+                },
+            })
+        }
+        _ => Err(format!("unknown function '{}'", line.name)),
+    }
+}
+
 fn block(bytes: Vec<u8>) -> Result<[u8; 16], String> {
     bytes
         .try_into()
@@ -856,6 +897,7 @@ fn evaluate(line: &Line<'_>, flip: Option<usize>) -> Result<Outcome, String> {
         n if n.starts_with("xchacha") => xchacha(line),
         n if n.starts_with("aead-") => aead(line, flip),
         n if n.starts_with("aes-") || n == "constant" => aes(line),
+        n if n.starts_with("gcm-siv-") => gcm_siv(line, flip),
         n if n.starts_with("gcm-") || n == "ghash" => gcm(line, flip),
         "polyval" => polyval(line),
         n if n.starts_with("tls13-") => tls(line, flip),

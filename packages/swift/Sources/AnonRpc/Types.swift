@@ -11,7 +11,8 @@ public struct AnonRpcError: Error, Sendable, Equatable, CustomStringConvertible 
     public let workerCode: String?
     /// The failure's other properties (§8), such as `torKind`, the Tor
     /// client's kind for a failed Tor stream, which tells an exit that failed to open a
-    /// stream from a destination that refused it.
+    /// stream from a destination that refused it. Nym and Nox failures carry
+    /// `nymKind` and `noxKind`.
     public let details: [String: AnonRpcValue]
 
     public init(
@@ -49,6 +50,64 @@ public struct TorConfig: Sendable, Equatable {
 
     /// The default directories.
     public static let `default` = TorConfig()
+}
+
+/// Where the Nym client keeps its state and verified directory, and how it
+/// runs. Workers with equal configurations share one directory.
+public struct NymConfig: Sendable, Equatable {
+    /// Persistent state. `nil` means
+    /// `Library/Application Support/anon-rpc/nym-state` in the home directory,
+    /// which on iOS is excluded from backup.
+    public var stateDirectory: URL?
+    /// The network directory, which can be downloaded again. `nil` means
+    /// `Library/Caches/anon-rpc/nym-cache` in the home directory.
+    public var cacheDirectory: URL?
+    /// The most clients open at once, one for each isolation key. At the
+    /// limit a new key closes the client that has been idle longest, and
+    /// waits when none is idle. `nil` means the network's own limit.
+    public var maxClients: Int?
+    /// How much cover traffic each open client sends. `nil` means `.full`.
+    public var cover: NymCover?
+
+    public init(
+        stateDirectory: URL? = nil, cacheDirectory: URL? = nil, maxClients: Int? = nil, cover: NymCover? = nil
+    ) {
+        self.stateDirectory = stateDirectory
+        self.cacheDirectory = cacheDirectory
+        self.maxClients = maxClients
+        self.cover = cover
+    }
+
+    /// The default directories and limits.
+    public static let `default` = NymConfig()
+}
+
+/// Where the client of the Nox demo network keeps its state and directory, and
+/// how it runs. Nox is a testnet of a few nodes that one team runs. Don't rely
+/// on it for privacy.
+public struct NoxConfig: Sendable, Equatable {
+    /// Persistent state. `nil` means
+    /// `Library/Application Support/anon-rpc/nox-state` in the home directory,
+    /// which on iOS is excluded from backup.
+    public var stateDirectory: URL?
+    /// The network directory, which can be downloaded again. `nil` means
+    /// `Library/Caches/anon-rpc/nox-cache` in the home directory.
+    public var cacheDirectory: URL?
+    /// The most clients open at once, one for each isolation key. At the
+    /// limit a new key closes the client that has been idle longest, and
+    /// waits when none is idle. `nil` means the network's own limit.
+    public var maxClients: Int?
+
+    public init(
+        stateDirectory: URL? = nil, cacheDirectory: URL? = nil, maxClients: Int? = nil
+    ) {
+        self.stateDirectory = stateDirectory
+        self.cacheDirectory = cacheDirectory
+        self.maxClients = maxClients
+    }
+
+    /// The default directories and limits.
+    public static let `default` = NoxConfig()
 }
 
 /// A request for `AnonRpcWorker.data(for:redirect:)` and

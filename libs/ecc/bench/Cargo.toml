@@ -23,6 +23,8 @@ x25519 = { package = "provisional-x25519", path = "../crates/x25519" }
 x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets"] }
 # Arti's key blinding multiplies through this crate (tor-llcrypto 0.49).
 curve25519-dalek = { version = "5.1.0", default-features = false }
+# Nox's Sphinx packets multiply through this release, the one its lockfile pins.
+curve25519-dalek-4 = { package = "curve25519-dalek", version = "=4.1.4", default-features = false, features = ["precomputed-tables"] }
 ecc-25519 = { path = "../crates/curve25519" }
 fiat-crypto = { version = "0.3.0", default-features = false }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }

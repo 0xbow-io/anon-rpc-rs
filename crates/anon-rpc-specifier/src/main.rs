@@ -90,7 +90,6 @@ fn main() -> ExitCode {
 fn run(env: Env, rpc_url: Option<String>, command: cli::Command) -> Result<Value, Error> {
     let runtime = Runtime::start(RuntimeConfig {
         name: "anon-rpc-specifier-net".to_owned(),
-        storage_dir: None,
     })
     .map_err(|e| Error::new(Kind::Io, format!("start the network loop: {e}")))?;
     let net: Arc<dyn Net> = Arc::new(runtime.clone());

@@ -181,7 +181,6 @@ fn trace_spans(net: &Arc<dyn Net>, tor: &Tor) {
 fn ours() -> Result<Sample, String> {
     let runtime = Runtime::start(RuntimeConfig {
         name: "compare".to_owned(),
-        storage_dir: None,
     })
     .map_err(|error| error.to_string())?;
     let net: Arc<dyn Net> = Arc::new(runtime.clone());

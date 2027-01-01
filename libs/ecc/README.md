@@ -7,7 +7,7 @@ Elliptic-curve arithmetic in `no_std` crates, with no dependency outside this re
 - `ecc-p256`: the NIST curve P-256, with SEC 1 point encoding, public-key validation and ECDH, ECDSA verification and deterministic signing by RFC 6979, and the nominal group that the MLKEM768-P256 hybrid KEM of `draft-irtf-cfrg-concrete-hybrid-kems-04` uses. Its `vartime::verify_prehash` verifies a signature in variable time, because the key, the digest and the signature are all public. It reduces with the shape of P-256's prime, and it computes `u1 G + u2 Q` with width-7 and width-5 NAFs over one chain of doublings, reading the odd multiples of `G` from a table built at compile time. Signing, ECDH and key generation stay on the constant-time code.
 - `ecc-k256`: the curve secp256k1, with SEC 1 point encoding and ECDSA: deterministic signing by RFC 6979, EIP-2's low-s form, verification and public-key recovery.
 - `ecc-25519`: Curve25519 and Edwards25519: the base field, the scalars modulo the group order, and the Edwards group with point encoding and scalar multiplication, which the `x25519` and `ed25519` crates build on. Its base field uses radix 2^51 on 64-bit targets, and radix 2^25.5 in 32-bit limbs on the others, wasm32 among them, rather than the Montgomery form of `ecc-field`, which took about 1.8 times the instructions and 2.2 times the cycles of a radix-2^51 multiplication on this field. Its scalars keep the Montgomery form of `ecc-field`, but a 64-octet SHA-512 digest reduces modulo the group order `L` by folding with `2^252 ≡ −c (mod L)` for the 125-bit `c = L − 2^252`. The folds replace the Montgomery multiplications that wasm32 forms from 32-bit halves. On wasm32 under Node, `scalar::from_wide_bytes` takes 58 ns against 81 ns for `Scalar::from_bytes_mod_order_wide` in `curve25519-dalek`, and `scalar::reduce_wide_bytes`, the encoding without Montgomery form that verification uses for `k`, takes 42 ns.
-- `x25519` (package `provisional-x25519`): X25519 as RFC 7748 states it. `x25519_batch` evaluates many u-coordinates under one scalar, as a scanner does, with one field inversion for every 32 points, and on wasm32 with `simd128` it runs four ladders at once in the lanes of `v128` values.
+- `x25519` (package `provisional-x25519`): X25519 as RFC 7748 states it. `x25519_batch` evaluates many u-coordinates under one scalar, as a scanner does, with one field inversion for every 32 points, and on wasm32 with `simd128` it runs four ladders at once in the lanes of `v128` values. `x25519_unclamped` and `x25519_base_unclamped` multiply by a scalar modulo `L` without clamping, for Nox.
 - `ed25519` (package `provisional-ed25519`): Ed25519 signing and verification as RFC 8032 states them, plus the stricter verification that `verify_strict` in the `ed25519-dalek` crate performs, and `verify_strict_secret`, the same verification in constant time for a signature that is secret.
 - `ecc-ecdsa`: the parts of ECDSA that don't depend on the curve: RFC 6979 nonces over HMAC-SHA-256 from the `sha2-hmac` library, and the DER encoding of a signature.
 
@@ -58,6 +58,49 @@ ecdsa::verify_prehash_low_s(&signer, &digest, &signature)?;
 Scalar multiplication, ECDH and the hybrid group's `random_scalar` take the same steps and read the same addresses for every secret scalar. The group law uses the complete formulas of Renes, Costello and Batina for `a = -3`, and every table lookup reads each entry. A point's decoding is public work, and its time depends on the encoding.
 
 Secret keys and signing keys wipe their secrets when dropped. Points, field elements and scalars are `Copy`, so they implement no `Drop`. A caller that holds one derived from a secret, such as an ECDH shared point, calls its `wipe` method when done with it. `wipe` overwrites the value with a public constant (zero, the identity or the base point) in volatile stores, which the compiler keeps although nothing reads the value afterwards. The same types implement `ct_wipe::Wipe`, so a `ct_wipe::Secret` can hold one and wipe it when dropped. Copies that the compiler made earlier, in registers or on the stack, are out of the wipe's reach.
+
+## Unclamped X25519
+
+Nox's and Nym's Sphinx packets blind keys with scalars that X25519 would clamp. `x25519` gives them unclamped multiplication, with these signatures:
+
+```rust
+pub use ecc_25519::Scalar;
+
+pub fn x25519_unclamped(k: &Scalar, u: &[u8; 32]) -> [u8; 32];
+pub fn x25519_base_unclamped(k: &Scalar) -> [u8; 32];
+pub fn x25519_integer(k: &[u8; 32], u: &[u8; 32]) -> [u8; 32];
+pub fn cofactor_integer(k: &Scalar) -> [u8; 32];
+
+pub struct ClampedChain(/* k modulo L, wiped on drop */);
+impl ClampedChain {
+    pub fn new(private_key: &[u8; 32]) -> Self;
+    pub fn blind(&mut self, factor: &[u8; 32]);
+    pub fn x25519(&self, u: &[u8; 32]) -> [u8; 32];
+}
+```
+
+- `x25519_unclamped(k, u)` returns `MontgomeryPoint(u) * k` of `curve25519-dalek` 4.1.3, the release Nox pins, for every `u`. Its ladder reads the 253 bits a scalar modulo `L` has.
+- `x25519_base_unclamped(k)` returns `X25519_BASEPOINT * k`. It multiplies on Edwards25519 with the fixed-base comb and maps the result to its u-coordinate, which is `0` for the identity, as the ladder gives.
+- `x25519_integer(k, u)` multiplies `u` by `k` read as a 256-bit little-endian integer, bit 255 included, and returns what `MontgomeryPoint(u).mul_bits_be` returns over all 256 bits.
+- `cofactor_integer(k)` returns the integer `8k`, below `2^256` because `k < L < 2^253`.
+- `ClampedChain` collapses Nym's chain of X25519 calls. `new(x)` holds `k = clamp(x) / 8`, and each `blind(b)` multiplies `k` by `clamp(b)` modulo `L`. `x25519(u)` then runs one ladder with the integer `8k`. Every clamped scalar is a multiple of 8, so for every point on the curve the result equals `x25519(b_n, … x25519(b_1, x25519(x, u)))`, also for a point with a small-order component, which the factor 8 removes. It need not equal the chain for a point on the twist, whose order isn't a divisor of `8L`.
+
+All five run in constant time under the DIT guard, ignore bit 255 of `u`, reduce a `u` in `[p, 2^255)`, and return zero for the point at infinity. `x25519` and `x25519_base` still clamp, with the ladder, speed and proofs they had.
+
+`Scalar` is `ecc_25519::Scalar`, the integers modulo `L`. The `ecc_25519::scalar` module gives what Nox's `derive_keys` and `Scalar::random` need:
+
+| `curve25519-dalek` 4.1.3 | `ecc-25519` |
+| --- | --- |
+| `Scalar::from_bytes_mod_order(b)`, `b: [u8; 32]` | `scalar::from_bytes_reduced(&b)` |
+| `Scalar::from_bytes_mod_order_wide(&w)`, `w: [u8; 64]` | `scalar::from_wide_bytes(&w)` |
+| `Scalar::random(rng)` | `scalar::from_wide_bytes` over 64 octets from the caller's generator |
+| `Scalar::ONE`, `a * b` | `Scalar::ONE`, `a.mul(&b)` |
+| `s.to_bytes()` | `scalar::to_bytes(&s)` |
+| `Scalar` dropped with `zeroize` | `ct_wipe::Secret<Scalar>`, which wipes on drop, or `s.wipe()` |
+
+`x25519-unclamped` in `fuzz/` compares the five functions with `curve25519-dalek` 4.1.3 and `x25519-dalek` 3.0.0: `from_wide_bytes`, `from_bytes_reduced` and `mul` with dalek's `Scalar`, `x25519_unclamped` and `x25519_base_unclamped` with `MontgomeryPoint * Scalar`, `x25519_integer` with `mul_bits_be` over 256 bits, and `ClampedChain` with one to five chained `x25519` calls. The u-coordinates cover points of prime order, points with a torsion component, torsion points alone, values from `p` to `2^255` and inputs with bit 255 set. The chain is compared on curve points only, as the twist isn't covered. Three planted bugs must be caught: a clamped scalar, a dropped bit 255 and a skipped last factor.
+
+A batch that runs four ladders of different scalars and points together, as one Nym packet needs, measured no faster than four calls: on an Apple M5 Max, 51,225 to 51,935 ns for four interleaved 256-bit ladders against 51,882 to 53,087 ns for four `x25519_integer` calls, over five rounds at load 5 to 8. The core already overlaps one ladder's multiplications, so `x25519` has no such batch.
 
 ## Specifications
 
@@ -131,6 +174,7 @@ The replay runs each target on 2,000 inputs generated from each of two seeds, tw
 | `p384-ecdsa` | `b88134149fd34aab` | `a2ee211ab54e7b6d` |
 | `c25519` | `2d9d03890000ccca` | `f025f425494e674d` |
 | `x25519-batch` | `d7498b7273033bac` | `57cd638cc0ec6cb1` |
+| `x25519-unclamped` | `9f55e2c878f701da` | `9eb29bc3f7fa9792` |
 
 From `libs/ecc`, these commands replay seed 1 of `differential` and `p256` natively, run the fault sweep, and replay `p256` on wasm32 and `c25519` on wasm32 with `simd128`. The other seeds and targets take the same flags:
 
@@ -195,6 +239,8 @@ Three Lean packages prove the 64-bit backends against the specification's Edward
 
 Two facts about the curve carry these theorems. The group of Edwards25519's points has `8L` elements: the kernel checks double-and-add chains that give `B` order `L` and another point order 8, and the curve has at most `2p` points. And decoding a point's encoding returns the point, by Fermat's little theorem. The x25519 package proves what the ladder means. For the u-coordinate of a point `P` under RFC 7748's map from Edwards25519 to Curve25519, the specification's `X25519(k, u)` is the u-coordinate of `[k]P`. `B` maps to `u = 9`, so `x25519_base`, which multiplies on Edwards25519, returns `X25519(k, 9)`. `x25519_batch`, `x25519_batch_in_place` and `x25519_batch_array` return, for every point, the output of one `x25519` call on it, low-order points included. The Ed25519 theorems hold for messages shorter than 2^64 − 64 bytes, the bound of the SHA-512 theorems.
 
+The x25519 package proves the unclamped functions too, in `Proofs/UnclampedX25519.lean` and `Proofs/UnclampedGroup.lean`. `x25519_integer_spec`, `x25519_unclamped_spec` and `clamped_chain_x25519_spec` give each output as RFC 7748's ladder over 256 bits of `k`, over 253 bits of `n mod L` and over 256 bits of `8 (m mod L)`. `x25519_base_unclamped_spec` gives the u-coordinate of `[n mod L]B`, and `cofactor_integer_spec` the integer `8 (n mod L)`. `clamped_chain_new_spec` and `clamped_chain_blind_spec` give the scalar `ClampedChain` keeps, and `clamped_chain_drop_spec` that a drop leaves it zero. In the group, `x25519_integer_group`, `x25519_unclamped_group`, `x25519_base_unclamped_group` and `clamped_chain_group` give `u([k]P)` for every point `P` of Edwards25519, and `clamped_chain_matches_chain` proves the collapse: after `new(x)` and `blind` by `b_1` to `b_n`, `ClampedChain::x25519` returns what the chain of `x25519` calls returns. The ladder over a point of the twist isn't covered. Every one of these theorems is carried over to wasm32, 32-bit ARM, i686 and x86_64 and restated in each `CarryOver.lean`.
+
 On 32-bit targets `ecc-25519` runs a radix-2^25.5 field, which a second extraction of each crate, for `wasm32-unknown-unknown`, covers. The `ecc-25519` package proves each of its operations against the same field specification as the radix-2^51 field. That includes the byte conversions, inversion, and the uncarried sums that a product takes, and the column sums of every product stay under `2^63`. The points, scalars, X25519 and Ed25519 are the same Rust on every target, so every theorem about them holds on wasm32 too. The wasm32 extraction calls the WebAssembly functions of `ecc-field`. `EccField/Transport.lean` replays each 64-bit proof on the wasm32 code for the kernel to check, and each package's `Wasm32/Proofs/CarryOver.lean` states the results. 32-bit ARM (`armv7-linux-androideabi`) compiles the same radix-2^25.5 field and the 64-bit scalar arithmetic, a combination no other extraction compiles together, so `ecc-25519` and `x25519` extract for it too. `Ecc25519/Armv7/Transport.lean` replays the wasm32 field's proofs and the 64-bit proofs of everything else on that code, over the 32-bit ARM extraction of `ecc-field`, and each package's `Armv7/Proofs/CarryOver.lean` states the results. i686 (`i686-linux-android`) compiles the same code, so an i686 extraction of each covers it the same way (`I686/Proofs/CarryOver.lean`). x86_64 (`x86_64-apple-darwin`) compiles the aarch64 code but for the DIT guard, which does nothing there, so an x86_64 extraction of each carries the 64-bit proofs over (`X86/Proofs/CarryOver.lean`). `ed25519` extracts for 32-bit ARM, i686 and x86_64 too, over those targets' extractions of `ecc-25519`, `ecc-field` and `sha2-hmac`, and its `Armv7`, `I686` and `X86` transports carry its 64-bit proofs to that code. On each 32-bit target the SHA-512 under the Ed25519 theorems is that target's build of `sha2-hmac`, which its package proves equal to the 64-bit one.
 
 With `simd128`, the batch X25519 runs four ladders at once in the 32-bit lanes of ten `v128` values, and a third extraction of `x25519` covers the batch and the lanes. The package proves that each lane of a product, square, sum, difference or swap is the one-element operation on that lane, so each lane's ladder computes what the one-point ladder does. The batch then returns the output of one `x25519` call for every point. Each intrinsic is defined by its model in the repository's `lean/wasm-simd128`, which that package checks against node. A third extraction of `ed25519` covers Ed25519 over the SHA-512 of a `simd128` build, whose schedule runs in vectors. The sha2-hmac package proves that SHA-512 equal to the portable one, so the theorems on key generation, signing and verification hold for a `simd128` build too.
@@ -238,6 +284,18 @@ These notes record the measurements and limits behind choices that the code alon
 - Edwards25519's lenient decoding, which `verify_strict` uses, matches the decoding of `curve25519-dalek`: it reduces `y` modulo `p` and gives `x = 0` when the sign bit is set. The strict decoding refuses both. `verify_strict` checks the cofactorless equation on the octets of `R`, so a non-canonical `R` never verifies.
 
 ## Benchmarks
+
+The unclamped X25519 and the scalar operations Nox and Nym call take these instructions and cycles per call against `curve25519-dalek` 4.1.3 with its precomputed tables, on an Apple M5 Max in December 2026. Each is the median of five runs of 2,001 calls through the `ops` binary in `bench/`, run as `ops <ours|dalek4> <operation> <calls>`. Peak memory is the same for both:
+
+| Operation | `x25519` and `ecc-25519` | `curve25519-dalek` 4.1.3 |
+| --- | ---: | ---: |
+| `x25519_unclamped`, `MontgomeryPoint * Scalar` | 337,443 instructions, 60,006 cycles | 383,925 instructions, 77,511 cycles |
+| `x25519_base_unclamped`, `X25519_BASEPOINT * Scalar` | 113,006 instructions, 19,081 cycles | 129,469 instructions, 30,139 cycles from the Edwards table; 383,966 and 77,490 by the ladder |
+| `scalar::from_wide_bytes`, `from_bytes_mod_order_wide` | 466 instructions, 112 cycles | 897 instructions, 202 cycles |
+| `scalar::from_bytes_reduced`, `from_bytes_mod_order` | 331 instructions, 75 cycles | 399 instructions, 88 cycles |
+| `Scalar::mul` | 183 instructions, 61 cycles | 759 instructions, 223 cycles |
+
+`x25519_integer` takes 341,591 instructions, three more ladder steps than `x25519_unclamped`. The clamped `x25519` takes 332,454, as before.
 
 `bench/` counts the instructions retired, cycles, heap allocations and peak memory of each P-256, secp256k1 and P-384 operation, under `/usr/bin/time -l` on macOS. It compares them with the `p256`, `k256` and `p384` crates and fiat-crypto, and it is a workspace of its own, so those crates stay out of the repository's lockfile:
 

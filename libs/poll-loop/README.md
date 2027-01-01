@@ -9,7 +9,6 @@ use poll_loop::{Net, Runtime, RuntimeConfig};
 
 let runtime = Runtime::start(RuntimeConfig {
     name: "net".to_owned(),
-    storage_dir: None,
 })
 .expect("the loop starts");
 let net = runtime.clone();
@@ -40,8 +39,8 @@ The Tor driver needs sockets, timers, name lookups, storage, a clock and entropy
 - `poll_heavy` asks for one of the turn's heavy steps before a poll that runs long on the CPU, such as a TLS handshake step. On the loop thread it is ready for `HEAVY_STEPS_PER_TURN_MAX` polls a turn; a task that asks past that waits, in the order it asked, for a later turn, so one turn runs a bounded amount of heavy work and the sleeps and streams that become ready meanwhile run between heavy steps. On any other thread it is ready at once. An implementation that keeps no turns, the default, is always ready.
 - `resolve(host, port)` returns an IP address literal at once. It looks any other name up on a helper thread and returns at most `ADDRESSES_MAX` addresses, or `NetError::Resolve` when there are none.
 - `connect(address)` opens a non-blocking TCP stream and turns off Nagle's algorithm. With a kernel queue the connect runs on the loop and a sleep bounds it at `CONNECT_TIMEOUT_MS`; elsewhere it runs on a helper thread with the same timeout. A refused connection is `NetError::Refused`, and one that times out is `NetError::Timeout`.
-- `ByteStream::poll_read` returns `Ok(0)` at the end of the stream. `poll_write` returns the count of bytes it wrote. `poll_close` shuts the write half, and dropping the stream shuts both halves. A reset is `NetError::Reset`. `answered` says whether a stream that opens before its far end answers, such as a Tor stream before `CONNECTED`, has had that answer. It's `None` for a stream that is connected once it opens, which is the default.
-- `load(key)` returns the bytes last stored under `key`, or `None` when nothing was stored. `store(key, bytes)` writes the bytes to a staging file, syncs it and renames it over the key's file, then syncs the directory on Unix. A reader sees the old bytes or the new ones. Without a `storage_dir`, `load` returns `None` and `store` succeeds without writing.
+- `ByteStream::poll_read` returns `Ok(0)` at the end of the stream. `poll_write` returns the count of bytes it wrote. `poll_close` shuts the write half, and dropping the stream shuts both halves. A reset is `NetError::Reset`. `answered` says whether a stream that opens before its far end answers, such as a Tor stream before `CONNECTED`, has had that answer. It's `None` for a stream that is connected once it opens, which is the default. `rest` tells the stream that the caller keeps it for later and has no call on it until the next write, so a network that pays for open streams can end it. It returns `false` when the caller must drop the stream instead. The default does nothing and returns `true`.
+- `load(dir, key)` returns the bytes last stored under `key` in `dir`, or `None` when nothing was stored. `store(dir, key, bytes)` creates `dir` if needed, writes the bytes to a staging file, syncs it and renames it over the key's file, then syncs the directory on Unix. A reader sees the old bytes or the new ones.
 
 A key is 1 to `KEY_BYTES_MAX` bytes of ASCII letters, digits, `-`, `_` and `.`. It doesn't start with `.` and holds no `..`, so a key never names a path outside the directory or a staging file. Any other key is `NetError::Storage(ErrorKind::InvalidInput)`.
 
@@ -118,8 +117,8 @@ The Tor driver is a state machine without I/O. It takes inputs and returns outpu
 | `Send` | `poll_write` until every byte is written | none |
 | `Close` | `poll_close`, then drop the stream | `Closed` |
 | `WakeAt { now_ms }` | `net.sleep_until_ms(now_ms)` | the wake, with `net.now_ms()` |
-| `Load` | `net.load(key)` | the bytes, or none |
-| `Store` | `net.store(key, bytes)` | none |
+| `Load` | `net.load(dir, key)` | the bytes, or none |
+| `Store` | `net.store(dir, key, bytes)` | none |
 
 A task for each stream reads with `poll_read` and feeds `Received` with the bytes, or `Closed` at the end of the stream or on an error. The host runs as one task on the loop or on its own thread. Under simulation the host runs unchanged on `sim::World::net`.
 

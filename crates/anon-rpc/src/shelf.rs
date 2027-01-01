@@ -8,6 +8,8 @@
 )]
 
 use std::cell::RefCell;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll, Waker};
@@ -30,6 +32,10 @@ pub(crate) const OPEN_MAX: usize = 64;
 pub(crate) const CONNECTING_PER_KEY_MAX: usize = 64;
 pub(crate) const CONNECTING_MAX: usize = 1024;
 pub(crate) const WAITERS_MAX: u32 = 64;
+pub(crate) const WANTED_MAX: usize = 256;
+pub(crate) const COMING_MAX: usize = SHELF_MAX;
+
+pub(crate) type Freed = oneshot::Receiver<Box<Conn>>;
 
 #[derive(Clone)]
 pub(crate) enum Joined {
@@ -123,10 +129,13 @@ pub(crate) enum Fit {
     Drop,
 }
 
+pub(crate) struct Live;
+
 struct Core {
     closed: AtomicBool,
     keyed_epoch: AtomicU64,
     leads: AtomicU64,
+    live: Arc<Live>,
 }
 
 pub(crate) struct Shelf {
@@ -144,11 +153,70 @@ struct Known {
     chain: KnownChain,
 }
 
+struct Wanted {
+    origin: Origin,
+    keyed_epoch: Option<u64>,
+    taker: oneshot::Sender<Box<Conn>>,
+}
+
+struct Coming {
+    origin: Origin,
+    keyed_epoch: Option<u64>,
+    conn: Freed,
+}
+
 struct Held {
     owner: Weak<Core>,
     idle: Vec<Idle>,
+    wanted: Vec<Wanted>,
+    coming: Vec<Coming>,
     known: Vec<Known>,
     ways: Ways,
+}
+
+impl Held {
+    fn land(&mut self) -> Vec<Idle> {
+        let mut quiet = Context::from_waker(Waker::noop());
+        let mut landed = Vec::new();
+        self.coming
+            .retain_mut(|coming| match Pin::new(&mut coming.conn).poll(&mut quiet) {
+                Poll::Pending => true,
+                Poll::Ready(Err(_)) => false,
+                Poll::Ready(Ok(conn)) => {
+                    landed.push(Idle {
+                        conn,
+                        keyed_epoch: coming.keyed_epoch,
+                    });
+                    false
+                }
+            });
+        landed
+            .into_iter()
+            .filter_map(|idle| self.keep(idle))
+            .collect()
+    }
+
+    fn keep(&mut self, idle: Idle) -> Option<Idle> {
+        let idle = self.hand_over(idle)?;
+        if self.idle.len() >= SHELF_MAX {
+            return Some(idle);
+        }
+        self.idle.push(idle);
+        None
+    }
+
+    fn hand_over(&mut self, mut idle: Idle) -> Option<Idle> {
+        // Bound: each turn removes one of at most WANTED_MAX waiting calls.
+        while let Some(at) = self.wanted.iter().position(|wanted| {
+            wanted.origin == idle.conn.origin && wanted.keyed_epoch == idle.keyed_epoch
+        }) {
+            match self.wanted.remove(at).taker.send(idle.conn) {
+                Ok(()) => return None,
+                Err(conn) => idle.conn = conn,
+            }
+        }
+        Some(idle)
+    }
 }
 
 struct Keyed {
@@ -398,6 +466,7 @@ impl Shelf {
                 closed: AtomicBool::new(false),
                 keyed_epoch: AtomicU64::new(0),
                 leads: AtomicU64::new(0),
+                live: Arc::new(Live),
             }),
         }
     }
@@ -419,19 +488,93 @@ impl Shelf {
         let idle = Idle { conn, keyed_epoch };
         let refused = with_held(|held| {
             let mut gone = prune(held);
-            match self.mine(held) {
-                Some(mine) if mine.idle.len() < SHELF_MAX => {
-                    if was_lone && let Some(keyed) = mine.ways.touch(key.as_ref()) {
-                        tidy(&self.core, &mut keyed.ways);
-                        mine.ways.close();
-                    }
-                    mine.idle.push(idle);
-                }
-                _ => gone.push(idle),
+            let Some(mine) = self.mine(held) else {
+                gone.push(idle);
+                return gone;
+            };
+            if was_lone && let Some(keyed) = mine.ways.touch(key.as_ref()) {
+                tidy(&self.core, &mut keyed.ways);
+                mine.ways.close();
             }
+            gone.extend(mine.keep(idle));
             gone
         });
         drop(refused);
+    }
+
+    pub(crate) fn want(&self, origin: &Origin) -> Option<Freed> {
+        if self.is_closed() || sim_canary!("shelf-forgets-waiting-calls") {
+            return None;
+        }
+        let keyed_epoch = self.core.epoch_of(origin);
+        with_held(|held| {
+            let wanted = &mut self.mine(held)?.wanted;
+            still_wanted(wanted);
+            if wanted.len() >= WANTED_MAX {
+                return None;
+            }
+            let (taker, freed) = oneshot::channel();
+            wanted.push(Wanted {
+                origin: origin.clone(),
+                keyed_epoch,
+                taker,
+            });
+            Some(freed)
+        })
+        .flatten()
+    }
+
+    pub(crate) fn expect(&self, origin: &Origin) -> Option<oneshot::Sender<Box<Conn>>> {
+        if self.is_closed() {
+            return None;
+        }
+        let keyed_epoch = self.core.epoch_of(origin);
+        with_held(|held| {
+            let coming = &mut self.mine(held)?.coming;
+            if coming.len() >= COMING_MAX {
+                return None;
+            }
+            let (sender, conn) = oneshot::channel();
+            coming.push(Coming {
+                origin: origin.clone(),
+                keyed_epoch,
+                conn,
+            });
+            Some(sender)
+        })
+        .flatten()
+    }
+
+    pub(crate) fn join_coming(&self, origin: &Origin) -> Option<Freed> {
+        let keyed_epoch = self.core.epoch_of(origin);
+        with_held(|held| {
+            let coming = &mut self.mine(held)?.coming;
+            let at = coming
+                .iter()
+                .position(|each| each.origin == *origin && each.keyed_epoch == keyed_epoch)?;
+            Some(coming.remove(at).conn)
+        })
+        .flatten()
+    }
+
+    pub(crate) fn live(&self) -> Arc<Live> {
+        Arc::clone(&self.core.live)
+    }
+
+    pub(crate) fn spoken_for(&self, origin: &Origin) -> usize {
+        with_held(|held| {
+            let Some(mine) = self.mine(held) else {
+                return 0;
+            };
+            still_wanted(&mut mine.wanted);
+            if sim_canary!("spares-ignore-other-hosts") {
+                let idle = mine.idle.iter().filter(|idle| idle.conn.origin == *origin);
+                return idle.count();
+            }
+            let others = Arc::strong_count(&self.core.live).saturating_sub(2);
+            others + mine.wanted.len() + mine.coming.len()
+        })
+        .unwrap_or(0)
     }
 
     fn mine<'h>(&self, held: &'h mut Vec<Held>) -> Option<&'h mut Held> {
@@ -454,6 +597,7 @@ impl Shelf {
         let mut gone = Vec::new();
         let taken = with_held(|held| {
             let mine = held.iter_mut().find(|kept| self.owns(kept))?;
+            gone.append(&mut mine.land());
             let mut at = mine.idle.len();
             // Bound: each turn removes or keeps one of at most SHELF_MAX idle connections.
             while at > 0 {
@@ -757,6 +901,8 @@ fn mine<'h>(core: &Arc<Core>, held: &'h mut Vec<Held>) -> Option<&'h mut Held> {
             held.push(Held {
                 owner: Arc::downgrade(core),
                 idle: Vec::new(),
+                wanted: Vec::new(),
+                coming: Vec::new(),
                 known: Vec::new(),
                 ways: Ways::default(),
             });
@@ -772,11 +918,17 @@ fn prune(held: &mut Vec<Held>) -> Vec<Idle> {
         if is_open(&kept.owner) {
             return true;
         }
+        gone.append(&mut kept.land());
         gone.append(&mut kept.idle);
         kept.ways = Ways::default();
         false
     });
     gone
+}
+
+fn still_wanted(wanted: &mut Vec<Wanted>) {
+    let mut quiet = Context::from_waker(Waker::noop());
+    wanted.retain_mut(|wanted| wanted.taker.poll_canceled(&mut quiet).is_pending());
 }
 
 fn is_live(way: &Way) -> bool {

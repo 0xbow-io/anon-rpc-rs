@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::bounds::{ADDRESSES_MAX, STORED_BYTES_MAX};
@@ -147,7 +148,7 @@ pub(super) struct State {
     names: BTreeMap<String, Vec<IpAddr>>,
     conns: BTreeMap<u64, Conn>,
     conn_seq: u64,
-    storage: BTreeMap<String, Vec<u8>>,
+    storage: BTreeMap<PathBuf, Vec<u8>>,
 }
 
 impl State {
@@ -425,10 +426,10 @@ impl Net for SimNet {
         Box::pin(pipe::connect(Arc::clone(&self.inner), address))
     }
 
-    fn load(&self, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
+    fn load(&self, dir: &Path, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
         let loaded = key::check(key).map(|()| {
             self.inner.state.with(|state| {
-                let found = state.storage.get(key).cloned();
+                let found = state.storage.get(&dir.join(key)).cloned();
                 state.record(&Event::Load {
                     found: found.is_some(),
                 });
@@ -438,7 +439,7 @@ impl Net for SimNet {
         Box::pin(async move { loaded })
     }
 
-    fn store(&self, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
+    fn store(&self, dir: &Path, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
         let stored = key::check(key).and_then(|()| {
             let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             if length > STORED_BYTES_MAX {
@@ -446,7 +447,7 @@ impl Net for SimNet {
             }
             self.inner.state.with(|state| {
                 state.record(&Event::Store { bytes: length });
-                state.storage.insert(key.to_owned(), bytes);
+                state.storage.insert(dir.join(key), bytes);
             });
             Ok(())
         });

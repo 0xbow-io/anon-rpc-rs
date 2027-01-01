@@ -16,6 +16,7 @@ mod canaries;
 mod checks;
 mod harness;
 mod input;
+pub mod siv;
 
 pub use harness::{CANARIES, CHECKS, Counts, check};
 pub use input::{

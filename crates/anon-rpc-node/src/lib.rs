@@ -24,8 +24,8 @@ use channel::{mpsc, oneshot};
 
 use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, Request, Response, WorkerPool};
 use anon_rpc_wire::{
-    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, Start, Starter, TorInit,
-    WireError, WorkerStart,
+    Failure, LogEntry, NoxInit, NymInit, PoolGroup, PoolInit, ReplacingInit, RequestHead, Start,
+    Starter, TorInit, WireError, WorkerStart,
     host::{self, Canceller},
     parse,
 };
@@ -335,6 +335,20 @@ fn tor(init_json: String) -> JsResult<External<Worker>> {
     Ok(External(Worker(AnonRpcWorker::tor(init.config()))))
 }
 
+fn nym(init_json: String) -> JsResult<External<Worker>> {
+    let init: NymInit =
+        parse(&init_json.into_bytes(), "Nym configuration").map_err(|error| wire(&error))?;
+    let config = init.config().map_err(|error| wire(&error))?;
+    Ok(External(Worker(AnonRpcWorker::nym(config))))
+}
+
+fn nox(init_json: String) -> JsResult<External<Worker>> {
+    let init: NoxInit =
+        parse(&init_json.into_bytes(), "Nox configuration").map_err(|error| wire(&error))?;
+    let config = init.config().map_err(|error| wire(&error))?;
+    Ok(External(Worker(AnonRpcWorker::nox(config))))
+}
+
 fn direct() -> External<Worker> {
     External(Worker(AnonRpcWorker::direct_for_tests()))
 }
@@ -508,6 +522,8 @@ fn cancel_body(env: Env, body: Value) -> JsResult<()> {
 
 const METHODS: &[Method] = &[
     method!("tor" => tor(String)),
+    method!("nym" => nym(String)),
+    method!("nox" => nox(String)),
     method!("direct" => direct()),
     method!("replacing" => replacing(String)),
     method!("ready" => env ready(Value)),

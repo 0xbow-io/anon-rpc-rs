@@ -4,8 +4,10 @@
 export { ErrorCode } from "./error-code.g.js";
 export { TOR_EXIT_FAILURE_KINDS, isTorExitFailure } from "./tor-kinds.g.js";
 export type { AnonFetch, AnonOptions, PlainValue } from "./plain-values.js";
-export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel } from "./wire.g.js";
+export { RpcError, type AnonRpcValue, type LogArg, type LogEntry, type LogLevel, type NymCover } from "./wire.g.js";
 export type {
+  NoxConfig,
+  NymConfig,
   ReplacingWorkerOptions,
   TorConfig,
   Value,

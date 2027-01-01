@@ -304,12 +304,72 @@ pub const CATALOG: &[Def] = &[
                 presence: Presence::Optional,
             },
             DATA_ROOT,
+            CACHE_ROOT,
+        ],
+    }),
+    Def::Enum(Enum {
+        name: "NymCover",
+        doc: "How much cover traffic a Nym client sends while it is open.",
+        visibility: Visibility::Public,
+        variants: &[
+            EnumVariant {
+                name: "full",
+                doc: "The rate the Nym network recommends, whether or not a call is running.",
+            },
+            EnumVariant {
+                name: "reduced",
+                doc: "A lower rate that saves battery and data, and hides less about when calls run.",
+            },
+        ],
+    }),
+    Def::Record(Record {
+        name: "NymInit",
+        doc: "The configuration of `anon_rpc_worker_nym`.",
+        visibility: Visibility::Binding,
+        fields: &[
             Field {
-                name: "cache_root",
-                doc: "The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.",
+                name: "state_dir",
+                doc: "Persistent state, such as the chosen gateway; by default `anon-rpc/nym-state` under `data_root`.",
                 ty: Ty::String,
                 presence: Presence::Optional,
             },
+            Field {
+                name: "cache_dir",
+                doc: "The verified network directory, which can be downloaded again; by default `anon-rpc/nym-cache` under `cache_root`.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            DATA_ROOT,
+            CACHE_ROOT,
+            MAX_CLIENTS,
+            Field {
+                name: "cover",
+                doc: "How much cover traffic each client sends; `full` when absent.",
+                ty: Ty::Named("NymCover"),
+                presence: Presence::Optional,
+            },
+        ],
+    }),
+    Def::Record(Record {
+        name: "NoxInit",
+        doc: "The configuration of `anon_rpc_worker_nox`. Nox is a demo network: a testnet of few nodes that one team runs.",
+        visibility: Visibility::Binding,
+        fields: &[
+            Field {
+                name: "state_dir",
+                doc: "Persistent state; by default `anon-rpc/nox-state` under `data_root`.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "cache_dir",
+                doc: "The network directory, which can be downloaded again; by default `anon-rpc/nox-cache` under `cache_root`.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            DATA_ROOT,
+            CACHE_ROOT,
+            MAX_CLIENTS,
         ],
     }),
     Def::Record(Record {
@@ -374,6 +434,18 @@ pub const CATALOG: &[Def] = &[
                 name: "direct",
                 doc: "When true, start each worker without Tor, as `anon_rpc_worker_direct` does, for tests: every call goes straight from this device.",
                 ty: Ty::Bool,
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "nym",
+                doc: "Start each worker over a native Nym client, as `anon_rpc_worker_nym`.",
+                ty: Ty::Named("NymInit"),
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "nox",
+                doc: "Start each worker over a native client of the Nox demo network, as `anon_rpc_worker_nox`.",
+                ty: Ty::Named("NoxInit"),
                 presence: Presence::Optional,
             },
         ],
@@ -612,7 +684,7 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "details",
-                doc: "The failure's other properties (§8), a plain object, such as `torKind`, when it has any.",
+                doc: "The failure's other properties (§8), a plain object, such as `torKind`, `nymKind` or `noxKind`, when it has any.",
                 ty: Ty::Named("AnonRpcValue"),
                 presence: Presence::Optional,
             },
@@ -638,6 +710,20 @@ const DATA_ROOT: Field = Field {
     name: "data_root",
     doc: "The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.",
     ty: Ty::String,
+    presence: Presence::Optional,
+};
+
+const CACHE_ROOT: Field = Field {
+    name: "cache_root",
+    doc: "The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.",
+    ty: Ty::String,
+    presence: Presence::Optional,
+};
+
+const MAX_CLIENTS: Field = Field {
+    name: "max_clients",
+    doc: "The most clients open at once, one for each isolation key: a whole number, at least 1, or the call fails with `unsupported`. At the limit a new key closes the client that has been idle longest. The network's own limit when absent.",
+    ty: Ty::F64,
     presence: Presence::Optional,
 };
 

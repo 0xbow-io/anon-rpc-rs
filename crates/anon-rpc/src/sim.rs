@@ -12,6 +12,26 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "boot-hides-the-waiting-call",
+        sentence: "A network that boots never hears which host the first call waits for.",
+    },
+    Canary {
+        name: "boot-hint-ignores-the-key",
+        sentence: "The host a keyed call waits for reaches the network without its key.",
+    },
+    Canary {
+        name: "lost-exit-fails-the-nox-call",
+        sentence: "A call over Nox fails when the first exit never answers, though another exit could take it.",
+    },
+    Canary {
+        name: "lost-gateway-fails-the-call",
+        sentence: "A call over Nym fails when its gateway or exit is lost before the server answers.",
+    },
+    Canary {
+        name: "nym-handshake-lost-once-fails-the-call",
+        sentence: "A call over Nym fails when the server resets its first TLS handshake.",
+    },
+    Canary {
         name: "tls-stall-answer-unheard",
         sentence: "A Tor stream that reads CONNECTED during the handshake never starts the handshake bound.",
     },
@@ -138,6 +158,38 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "shelf-drops-every-connection",
         sentence: "The shelf drops each connection checked in instead of keeping it for reuse.",
+    },
+    Canary {
+        name: "shelf-hides-idle-connections",
+        sentence: "A connection kept for a later call never tells its network, so an idle mixnet client stays open.",
+    },
+    Canary {
+        name: "shared-connection-never-rests",
+        sentence: "A connection that served calls together stays busy while idle, so it holds a mixnet client that another key waits for.",
+    },
+    Canary {
+        name: "nox-offers-http2",
+        sentence: "A call over Nox offers HTTP/2, whose connection outlives the one exchange that a Nox stream carries.",
+    },
+    Canary {
+        name: "first-call-leaves-no-spare",
+        sentence: "A network that needs a stream per call opens no spare connections after its first call.",
+    },
+    Canary {
+        name: "spares-ignore-other-hosts",
+        sentence: "Each host's first call tops up its own spares although the client has enough connections, so a screen that calls many hosts opens far more tunnels than it uses.",
+    },
+    Canary {
+        name: "shelf-forgets-waiting-calls",
+        sentence: "A connection that frees up goes to the shelf while a call to its origin waits out a new handshake.",
+    },
+    Canary {
+        name: "released-connection-fails-the-call",
+        sentence: "A call fails when its network closes the kept connection it took, though it sent nothing.",
+    },
+    Canary {
+        name: "resent-call-takes-a-kept-connection",
+        sentence: "A call that lost a released connection takes another kept one, which can be released too.",
     },
     Canary {
         name: "shelf-skips-the-probe",

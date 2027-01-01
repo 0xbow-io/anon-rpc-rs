@@ -5,12 +5,21 @@ members = [
     "crates/anon-rpc-c-abi",
     "crates/anon-rpc-catalog",
     "crates/anon-rpc-node",
+    "crates/anon-rpc-nox",
+    "crates/anon-rpc-nox-native",
+    "crates/anon-rpc-nox-sim",
+    "crates/anon-rpc-nym",
+    "crates/anon-rpc-nym-native",
+    "crates/anon-rpc-nym-sim",
     "crates/anon-rpc-specifier",
     "crates/anon-rpc-tor",
     "crates/anon-rpc-tor-native",
     "crates/anon-rpc-tor-sim",
     "crates/anon-rpc-tor-wasm",
     "crates/anon-rpc-wire",
+    "libs/aead/crates/aes-gcm-siv",
+    "libs/blake/crates/blake2",
+    "libs/blake/crates/blake3",
     "libs/channel/crates/channel",
     "libs/ct/crates/base64",
     "libs/http-url/crates/http-url",
@@ -21,7 +30,9 @@ members = [
     "libs/os-entropy/crates/os-entropy",
     "libs/platform-dirs/crates/platform-dirs",
     "libs/poll-loop/crates/poll-loop",
+    "libs/tcpip/crates/tcpip",
     "libs/tls-stream/crates/tls-stream",
+    "libs/websocket/crates/websocket",
     "bench",
     "xtask",
 ]
@@ -37,20 +48,34 @@ repository = "https://github.com/0xbow-io/anon-rpc-rs"
 stubbing = true
 
 # The simulators run whole handshakes and connections for each seed, so
-# their tests take minutes without optimization.
+# their tests take minutes without optimization. The Lean proofs of the three
+# curve crates show that no operation overflows, and the checks took a third
+# of the Nym simulator's time.
 [profile.dev.package]
+aes-gcm-siv-aead = { opt-level = 1 }
+blake2-hash = { opt-level = 1 }
+blake3-hash = { opt-level = 1 }
+tcpip-client = { opt-level = 1 }
+websocket-client = { opt-level = 1 }
 aead-ciphers = { opt-level = 1 }
+anon-rpc-nox = { opt-level = 1 }
+anon-rpc-nox-sim = { opt-level = 1 }
+anon-rpc-nym = { opt-level = 1 }
+anon-rpc-nym-sim = { opt-level = 1 }
 anon-rpc-tor = { opt-level = 1 }
 anon-rpc-tor-sim = { opt-level = 1 }
 ct-base64 = { opt-level = 1 }
-ecc-25519 = { opt-level = 1 }
-ecc-field = { opt-level = 1 }
+ct-choice = { opt-level = 1 }
+ct-wipe = { opt-level = 1 }
+provisional-chacha20-poly1305 = { opt-level = 1 }
+ecc-25519 = { opt-level = 1, overflow-checks = false }
+ecc-field = { opt-level = 1, overflow-checks = false }
 inflate-decoder = { opt-level = 1 }
 keccak-kmac = { opt-level = 1 }
 poll-loop = { opt-level = 1 }
 provisional-aes-gcm = { opt-level = 1 }
 provisional-ed25519 = { opt-level = 1 }
-provisional-x25519 = { opt-level = 1 }
+provisional-x25519 = { opt-level = 1, overflow-checks = false }
 rsa-verify = { opt-level = 1 }
 sha1-digest = { opt-level = 1 }
 sha2-hmac = { opt-level = 1 }
@@ -73,6 +98,11 @@ codegen-units = 1
 opt-level = "z"
 
 [profile.release.package]
+aes-gcm-siv-aead = { opt-level = 3 }
+blake2-hash = { opt-level = 3 }
+blake3-hash = { opt-level = 3 }
+tcpip-client = { opt-level = 3 }
+websocket-client = { opt-level = 3 }
 aead-ciphers = { opt-level = 3 }
 anon-rpc = { opt-level = 3 }
 # The final crates set the level of the LTO pass. cargo builds every other
@@ -83,6 +113,10 @@ anon-rpc = { opt-level = 3 }
 anon-rpc-c-abi = { opt-level = 3, strip = "symbols" }
 anon-rpc-node = { opt-level = 3, strip = "symbols" }
 anon-rpc-specifier = { strip = "symbols" }
+anon-rpc-nox = { opt-level = 3 }
+anon-rpc-nox-native = { opt-level = 3 }
+anon-rpc-nym = { opt-level = 3 }
+anon-rpc-nym-native = { opt-level = 3 }
 anon-rpc-tor = { opt-level = 3 }
 anon-rpc-tor-native = { opt-level = 3 }
 anon-rpc-wire = { opt-level = 3 }

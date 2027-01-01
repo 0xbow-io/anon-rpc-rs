@@ -4,7 +4,7 @@
 //   node check.mjs ios <app path> <simulator id>
 //   node check.mjs android <apk path> <emulator serial>
 //
-// The case that needs the live Tor network runs only with ANON_RPC_LIVE=1.
+// The cases that need the live networks run only with ANON_RPC_LIVE=1.
 //
 // Run it from the directory of the app under test: this example, or
 // example-legacy, which runs the same cases on the legacy architecture.

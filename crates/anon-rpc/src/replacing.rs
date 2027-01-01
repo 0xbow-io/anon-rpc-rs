@@ -11,8 +11,7 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, Net};
 
 use crate::{
-    AnonRpcWorker, Error, ErrorCode, Request, Response, Value, error::TOR_EXIT_FAILURE_KINDS,
-    host::HostLoop, tor::offer,
+    AnonRpcWorker, Error, ErrorCode, Request, Response, Value, host::HostLoop, network::offer,
 };
 
 pub(crate) const REPLACING_MAILBOX_MAX: u32 = 64;
@@ -65,7 +64,6 @@ impl<F: Fn(&Arc<dyn Net>) -> AnonRpcWorker + Send + Sync + 'static> Starter for 
 fn replacing_loop(name: &str) -> Option<Arc<dyn Net>> {
     let config = poll_loop::RuntimeConfig {
         name: name.to_owned(),
-        storage_dir: None,
     };
     let runtime = poll_loop::Runtime::start(config).ok()?;
     Some(Arc::new(runtime))
@@ -587,15 +585,14 @@ async fn late_start(
                 ErrorCode::Timeout,
                 format!("{LATE_START}: {}", reason.message),
             );
-            match reason.kind.as_deref() {
-                Some(kind)
-                    if !TOR_EXIT_FAILURE_KINDS.contains(&kind)
-                        && !sim_canary!("replacing-late-start-drops-kind") =>
-                {
-                    crate::client::tor_kind(error, kind)
-                }
-                _ => error,
+            let Some(kind) = reason.kind.as_deref() else {
+                return error;
+            };
+            let named = reason.network.with_kind(error.clone(), kind);
+            if named.is_tor_exit_failure() || sim_canary!("replacing-late-start-drops-kind") {
+                return error;
             }
+            named
         }
         _ => Error::new(ErrorCode::Timeout, LATE_START),
     }

@@ -1,6 +1,6 @@
 # anon_rpc_rs for Flutter
 
-Anonymized HTTP for Flutter apps on iOS, Android, and macOS. `AnonRpcWorker` gives Dart code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): start it with `AnonRpcWorker.tor()`, optionally await `ready`, fetch, pull logs, and `close()`. The worker sends every request over a native Tor client in your app, from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
+Anonymized HTTP for Flutter apps on iOS, Android, and macOS. `AnonRpcWorker` gives Dart code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): start it with `AnonRpcWorker.tor()`, optionally await `ready`, fetch, pull logs, and `close()`. The worker sends every request over a native Tor client in your app, or a native [Nym or Nox](#nym-and-nox) client, from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
 Worker bundles, which a specifier address names, run only in the browser harnesses, so this package has no address or bundle constructor.
 
@@ -88,7 +88,7 @@ The package [`anon_rpc_rs_http`](../flutter_http/) adapts a worker to `package:h
 
 A worker's route can stop carrying calls without the worker failing. Two types start workers and replace them:
 
-- `AnonRpcWorker.replacing(start, callTimeout:, readyTimeout:)` starts a worker as an `AnonRpcWorkerStart` describes (`.tor` or `.direct`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
+- `AnonRpcWorker.replacing(start, callTimeout:, readyTimeout:)` starts a worker as an `AnonRpcWorkerStart` describes (`.tor`, `.nym`, `.nox` or `.direct`, with the options of the matching constructor) at the first call, and starts another when the route stops carrying calls.
 - `WorkerPool(start, maxWorkers:, spare:, idleClose:, callTimeout:, readyTimeout:)` runs one such worker per isolation group under a budget of live workers. `pool.group(key)` returns the group's worker, and `close()` on that worker closes the group and frees its place. `pool.group(key, idleClose:, callTimeout:)` replaces the pool's values for one group, for example one that downloads large files. A group that needs a worker when the budget is spent waits, first come, first served. The least recently used group gives up its worker after that worker's calls and response bodies are done, or at the call deadline.
 
 Both types run in the Rust crate, which replaces a worker by the route-health rule of the specification's [§5.1](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#51-replacing-a-worker) and runs pools by [§5.2](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md#52-worker-pools); their workers' `acceptLog` fails with `unsupported`. You decide which traffic shares a group.
@@ -111,6 +111,20 @@ Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the s
 
 Calls never block the calling isolate. One helper isolate waits on the library's completion queue for every pending call and body read, and ends a second after the last one finishes. A streamed upload writes from an isolate of its own.
 
+## Nym and Nox
+
+`AnonRpcWorker.nym()` and `AnonRpcWorker.nox()` each start a worker over another network, with the same methods as a Tor worker:
+
+```dart
+final nym = AnonRpcWorker.nym();
+final reduced = AnonRpcWorker.nym(maxClients: 1, cover: NymCover.reduced);
+final nox = AnonRpcWorker.nox();
+```
+
+Nox is a demo network of 10 nodes that one team runs, so that team could link your calls to your IP address. Use it to try the network, not to protect anyone.
+
+Both take `stateDirectory`, `cacheDirectory` and `maxClients`, and `nym` also takes `cover`. By default, each network keeps its state and cache in directories of its own, beside the Tor client's. `AnonRpcWorkerStart` has `.nym` and `.nox` for replacing workers and pools. [The crate's README](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#nym-and-nox) describes the options, the defaults, and how isolation and failures differ from Tor. A failed call carries its kind as `nymKind` or `noxKind` in the error's details, and `isTorExitFailure` is false for it.
+
 ## Testing without Tor
 
 `AnonRpcWorker.direct()` is a worker that sends every request straight from the device, without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. Use it in your own tests to run your code against local servers without bootstrapping Tor. Its requests reach loopback and private networks, and it anonymizes nothing, so keep it out of production code. `AnonRpcWorkerStart.direct()` starts each worker of a replacing worker or a pool the same way.
@@ -124,7 +138,7 @@ The following commands run the hermetic checks of this package and of `anon_rpc_
 (cd packages/flutter_http && flutter test)
 ```
 
-The example app runs the live checks of both packages against the Tor network and mainnet on a simulator or device. The repository doesn't commit its platform projects, so create them first:
+The example app runs the live checks of both packages against the Tor, Nym and Nox networks and mainnet on a simulator or device. The repository doesn't commit its platform projects, so create them first:
 
 ```sh
 cd packages/flutter/example

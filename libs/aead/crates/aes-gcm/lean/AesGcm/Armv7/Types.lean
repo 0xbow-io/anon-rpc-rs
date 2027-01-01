@@ -68,14 +68,27 @@ structure aes.Aes where
 @[reducible]
 def block.Aes128Enc := aes.Aes
 
+/-- [aes_gcm::block::Aes256Enc]
+    Source: 'src/block.rs', lines 45:0-48:1
+    Visibility: public -/
+structure block.Aes256Enc where
+  keys : Array (Array Std.U8 16#usize) 15#usize
+  backend : aes.Backend
+
+/-- [aes_gcm::block::Lanes]
+    Source: 'src/block.rs', lines 151:0-155:1 -/
+@[discriminant isize]
+inductive block.Lanes where
+| Sliced : Array (Array Std.U64 8#usize) 15#usize → block.Lanes
+
 /-- [aes_gcm::block::Inverse]
-    Source: 'src/block.rs', lines 57:0-70:1 -/
+    Source: 'src/block.rs', lines 220:0-233:1 -/
 @[discriminant isize]
 inductive block.Inverse where
 | Portable : Array (Array Std.U64 8#usize) 15#usize → block.Inverse
 
 /-- [aes_gcm::block::Aes128Dec]
-    Source: 'src/block.rs', lines 45:0-45:30
+    Source: 'src/block.rs', lines 208:0-208:30
     Visibility: public -/
 @[reducible]
 def block.Aes128Dec := block.Inverse

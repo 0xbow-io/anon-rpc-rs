@@ -8,7 +8,7 @@ use std::{
 
 use anon_rpc::{
     AnonRpcWorker, Error, ErrorCode, ReplacingOptions, RequestFields, Value,
-    vectors::{Events, NoEvents, Tor, TorError},
+    vectors::{Events, Name, Network, NetworkError, NoEvents},
 };
 use hyper::body::Bytes;
 use poll_loop::{BoxFuture, ByteStream, Net};
@@ -41,8 +41,12 @@ struct RouteTor {
     net: Arc<dyn Net>,
 }
 
-impl Tor for RouteTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for RouteTor {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(RouteTor {
             route: self.route.clone(),
             ready: self.ready.clone(),
@@ -50,7 +54,7 @@ impl Tor for RouteTor {
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         let mut ready = self.ready.clone();
         Box::pin(async move {
             match *ready.wait_for(Option::is_some).await.unwrap() {
@@ -68,17 +72,17 @@ impl Tor for RouteTor {
         &self,
         _host: String,
         port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let answer = (self.route)(port);
         let net = self.net.clone();
         Box::pin(async move {
             match answer {
                 Answer::Ok => dial(&net, port).await,
-                Answer::Fail => Err(TorError {
+                Answer::Fail => Err(NetworkError {
                     kind: Some("RemoteStreamError".into()),
                     ..tor_error("no route")
                 }),
-                Answer::Refuse => Err(TorError {
+                Answer::Refuse => Err(NetworkError {
                     kind: Some("RemoteConnectionRefused".into()),
                     ..tor_error("refused")
                 }),

@@ -39,7 +39,6 @@ type Tls = StreamOwned<ServerConnection, TcpStream>;
 fn runtime() -> (Runtime, Arc<dyn Net>) {
     let runtime = Runtime::start(RuntimeConfig {
         name: "tls-stream-test".to_owned(),
-        storage_dir: None,
     })
     .expect("the loop starts");
     let net: Arc<dyn Net> = Arc::new(runtime.clone());

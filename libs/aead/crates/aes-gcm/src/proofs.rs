@@ -139,6 +139,21 @@ mod aarch64 {
         let _ = aes::armv8::ctr_run(&keys, rounds, &kani::any(), &mut buffer[..len]);
     }
 
+    const SIV_MAX: usize = 16 * 9 + 15;
+
+    #[kani::proof]
+    #[kani::unwind(18)]
+    #[kani::stub(core::arch::aarch64::vaeseq_u8, aese)]
+    #[kani::stub(core::arch::aarch64::vaesmcq_u8, aesmc)]
+    fn armv8_siv_ctr_stays_in_bounds() {
+        let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
+        let rounds = if kani::any() { 10 } else { 14 };
+        let mut buffer: [u8; SIV_MAX] = kani::any();
+        let len = usize::from(kani::any::<u8>());
+        kani::assume(len <= buffer.len());
+        aes::armv8::siv_ctr(&keys, rounds, &kani::any(), &mut buffer[..len]);
+    }
+
     fn aesd(_: uint8x16_t, _: uint8x16_t) -> uint8x16_t {
         any_vector()
     }
@@ -208,6 +223,18 @@ mod aarch64 {
     }
 
     const PADDED_MAX: usize = 16 * 5 + 15;
+
+    #[kani::proof]
+    #[kani::unwind(20)]
+    #[kani::stub(core::arch::aarch64::vmull_p64, pmull)]
+    #[kani::stub(core::arch::aarch64::vmull_high_p64, pmull2)]
+    #[kani::stub(core::arch::aarch64::vqtbl1q_u8, tbl)]
+    fn polyval_pmull_hash_segments_stays_in_bounds() {
+        let key: [u8; 16] = kani::any();
+        let wide = polyval::Polyval::new(&key);
+        let (aad, text) = ([1; PADDED_MAX], [2; PADDED_MAX]);
+        let _ = wide.hash_segments(any_prefix(&aad), any_prefix(&text), &[3; 16]);
+    }
 
     const GCM_MAX: usize = 16 * 8 + 16 + 15;
 

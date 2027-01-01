@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use anon_rpc::{AnonRpcWorker, ErrorCode, vectors::TorError};
+use anon_rpc::{AnonRpcWorker, ErrorCode, vectors::NetworkError};
 use hyper::StatusCode;
 use tokio::time::{sleep, timeout};
 
@@ -141,7 +141,7 @@ async fn logs_each_new_bootstrap_status_in_order_then_ready() {
 #[tokio::test]
 async fn a_bootstrap_status_error_fails_ready() {
     let fake = Fake::gated();
-    fake.report(vec![Err(TorError {
+    fake.report(vec![Err(NetworkError {
         kind: Some("ClockSkew".into()),
         ..tor_error("Tor cannot bootstrap: clock skewed")
     })]);
@@ -249,7 +249,7 @@ async fn an_obsolete_client_fails_its_worker_and_every_later_call() {
     });
     sleep(Duration::from_millis(50)).await;
 
-    fake.refuse(TorError {
+    fake.refuse(NetworkError {
         obsolete: true,
         ..tor_error("stream refused: software deprecated")
     });

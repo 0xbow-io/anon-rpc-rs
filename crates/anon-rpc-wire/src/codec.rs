@@ -2,9 +2,9 @@ use json::{Decode, Encode, Parser, Writer, de};
 
 use crate::{
     BufferedRequest, BufferedResponse, BufferedView, Document, Failure, HeadView, HeaderList,
-    HttpProviderInit, LogEntry, LogLevel, PoolGroup, PoolInit, ProviderRequest, ProviderResponse,
-    Redirect, ReplacingInit, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit, Value,
-    WorkerSettings, WorkerStart,
+    HttpProviderInit, LogEntry, LogLevel, NoxInit, NymCover, NymInit, PoolGroup, PoolInit,
+    ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead, ResponseHead, RpcCall,
+    SpecifierInit, TorInit, Value, WorkerSettings, WorkerStart,
 };
 
 fn built<T>(parser: &Parser<'_>, build: impl FnOnce() -> json::Result<T>) -> json::Result<T> {
@@ -328,6 +328,28 @@ wire_struct!(TorInit {
     3 => cache_root: opt "cache_root",
 });
 
+wire_unit_enum!(NymCover {
+    0 => Full "full",
+    1 => Reduced "reduced",
+});
+
+wire_struct!(NymInit {
+    0 => state_dir: opt "state_dir",
+    1 => cache_dir: opt "cache_dir",
+    2 => data_root: opt "data_root",
+    3 => cache_root: opt "cache_root",
+    4 => max_clients: opt "max_clients",
+    5 => cover: opt "cover",
+});
+
+wire_struct!(NoxInit {
+    0 => state_dir: opt "state_dir",
+    1 => cache_dir: opt "cache_dir",
+    2 => data_root: opt "data_root",
+    3 => cache_root: opt "cache_root",
+    4 => max_clients: opt "max_clients",
+});
+
 wire_struct!(WorkerSettings {
     0 => config: present "config",
     1 => storage_dir: opt "storage_dir",
@@ -350,6 +372,8 @@ wire_struct!(WorkerStart {
     1 => specifier: opt "specifier",
     2 => bundle: opt "bundle",
     3 => direct: opt "direct",
+    4 => nym: opt "nym",
+    5 => nox: opt "nox",
 });
 
 wire_struct!(ReplacingInit {

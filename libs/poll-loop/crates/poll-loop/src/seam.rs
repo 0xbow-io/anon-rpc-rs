@@ -5,6 +5,7 @@ use core::{
     task::{Context, Poll},
 };
 use std::net::SocketAddr;
+use std::path::Path;
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
@@ -27,6 +28,7 @@ pub enum NetError {
     Resolve,
     Refused,
     Reset,
+    Unsent,
     Failed(&'static str),
     Io(std::io::ErrorKind),
     Storage(std::io::ErrorKind),
@@ -41,6 +43,7 @@ impl fmt::Display for NetError {
             NetError::Resolve => f.write_str("the name did not resolve"),
             NetError::Refused => f.write_str("the connection was refused"),
             NetError::Reset => f.write_str("the connection was reset"),
+            NetError::Unsent => f.write_str("the connection closed before the request was sent"),
             NetError::Failed(cause) => write!(f, "the connection failed: {cause}"),
             NetError::Io(kind) => write!(f, "{kind}"),
             NetError::Storage(kind) => write!(f, "storage: {kind}"),
@@ -60,6 +63,10 @@ pub trait ByteStream: Send + Unpin + 'static {
     fn answered(&self) -> Option<bool> {
         None
     }
+
+    fn rest(&mut self) -> bool {
+        true
+    }
 }
 
 impl ByteStream for Box<dyn ByteStream> {
@@ -77,6 +84,10 @@ impl ByteStream for Box<dyn ByteStream> {
 
     fn answered(&self) -> Option<bool> {
         (**self).answered()
+    }
+
+    fn rest(&mut self) -> bool {
+        (**self).rest()
     }
 }
 
@@ -101,7 +112,7 @@ pub trait Net: Send + Sync + 'static {
 
     fn connect(&self, address: SocketAddr) -> BoxFuture<Result<Box<dyn ByteStream>, NetError>>;
 
-    fn load(&self, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>>;
+    fn load(&self, dir: &Path, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>>;
 
-    fn store(&self, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>>;
+    fn store(&self, dir: &Path, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>>;
 }

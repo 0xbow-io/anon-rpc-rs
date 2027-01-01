@@ -24,8 +24,14 @@ use ecc_field::{Choice, dit};
 mod batch;
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 mod lanes;
+mod unclamped;
 
 pub use batch::{LengthMismatch, x25519_batch, x25519_batch_array, x25519_batch_in_place};
+pub use ecc_25519::Scalar;
+pub use unclamped::{
+    ClampedChain, INTEGER_BITS, cofactor_integer, x25519_base_unclamped, x25519_integer,
+    x25519_unclamped,
+};
 
 pub const BASE_POINT: [u8; FIELD_BYTES] = {
     let mut u = [0u8; FIELD_BYTES];

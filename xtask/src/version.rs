@@ -30,9 +30,14 @@ pub const MANIFESTS: &[&str] = &[
 
 pub const CARGO_FILES: &[&str] = &[
     "crates/anon-rpc/Cargo.toml",
+    "crates/anon-rpc-nox-native/Cargo.toml",
+    "crates/anon-rpc-nym-native/Cargo.toml",
     "crates/anon-rpc-tor-native/Cargo.toml",
     "crates/anon-rpc-alloy/Cargo.lock",
     "crates/anon-rpc-alloy/Cargo.toml",
+    "crates/anon-rpc-nox/fuzz/Cargo.lock",
+    "crates/anon-rpc-nym/fuzz/Cargo.lock",
+    "crates/anon-rpc-nym/oracle/Cargo.lock",
     "crates/anon-rpc-specifier/bench/Cargo.lock",
     "crates/anon-rpc-specifier/fuzz/Cargo.lock",
     "crates/anon-rpc-tor-native/compare/Cargo.lock",
@@ -69,6 +74,8 @@ pub const DOCS: &[&str] = &[
 
 const PACKAGED_DEPENDENTS: &[&str] = &[
     "crates/anon-rpc/Cargo.toml",
+    "crates/anon-rpc-nox-native/Cargo.toml",
+    "crates/anon-rpc-nym-native/Cargo.toml",
     "crates/anon-rpc-tor-native/Cargo.toml",
 ];
 
@@ -78,6 +85,12 @@ const RELEASE_CRATES: &[&str] = &[
     "anon-rpc-c-abi",
     "anon-rpc-catalog",
     "anon-rpc-node",
+    "anon-rpc-nox",
+    "anon-rpc-nox-native",
+    "anon-rpc-nox-sim",
+    "anon-rpc-nym",
+    "anon-rpc-nym-native",
+    "anon-rpc-nym-sim",
     "anon-rpc-specifier",
     "anon-rpc-tor",
     "anon-rpc-tor-native",

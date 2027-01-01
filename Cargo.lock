@@ -6,6 +6,7 @@ version = 4
 name = "aead-ciphers"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "aes-gcm-siv-aead",
  "ct-choice",
  "ct-hex",
  "ct-wipe",
@@ -15,10 +16,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aes-gcm-siv-aead"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "aead-ciphers",
+ "aes-gcm-siv-aead",
+ "ct-wipe",
+ "provisional-aes-gcm",
+]
+
+[[package]]
 name = "anon-rpc"
 version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc-catalog",
+ "anon-rpc-nox-native",
+ "anon-rpc-nym-native",
  "anon-rpc-tor",
  "anon-rpc-tor-native",
  "channel",
@@ -67,6 +80,99 @@ dependencies = [
  "channel",
  "poll-loop",
  "provisional-node-api",
+]
+
+[[package]]
+name = "anon-rpc-nox"
+version = "0.5.0-beta.1"
+dependencies = [
+ "blake3-hash",
+ "ct-choice",
+ "ct-wipe",
+ "ecc-25519",
+ "ecc-field",
+ "keccak-kmac",
+ "provisional-chacha20-poly1305",
+ "provisional-x25519",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "anon-rpc-nox-native"
+version = "0.5.0-beta.1"
+dependencies = [
+ "anon-rpc-nox",
+ "anon-rpc-nox-sim",
+ "channel",
+ "ecc-field",
+ "http1",
+ "platform-dirs",
+ "poll-loop",
+ "tls-stream",
+]
+
+[[package]]
+name = "anon-rpc-nox-sim"
+version = "0.5.0-beta.1"
+dependencies = [
+ "anon-rpc-nox",
+ "provisional-x25519",
+]
+
+[[package]]
+name = "anon-rpc-nym"
+version = "0.5.0-beta.1"
+dependencies = [
+ "aes-gcm-siv-aead",
+ "blake2-hash",
+ "blake3-hash",
+ "ct-base64",
+ "ct-choice",
+ "ct-wipe",
+ "ecc-25519",
+ "ecc-field",
+ "provisional-aes-gcm",
+ "provisional-chacha20-poly1305",
+ "provisional-ed25519",
+ "provisional-hkdf",
+ "provisional-json",
+ "provisional-x25519",
+ "sha2-hmac",
+ "tcpip-client",
+ "websocket-client",
+]
+
+[[package]]
+name = "anon-rpc-nym-native"
+version = "0.5.0-beta.1"
+dependencies = [
+ "anon-rpc-nym",
+ "anon-rpc-nym-sim",
+ "blake3-hash",
+ "channel",
+ "ecc-field",
+ "http-url",
+ "http1",
+ "platform-dirs",
+ "poll-loop",
+ "tcpip-client",
+ "tls-stream",
+]
+
+[[package]]
+name = "anon-rpc-nym-sim"
+version = "0.5.0-beta.1"
+dependencies = [
+ "aes-gcm-siv-aead",
+ "anon-rpc-nym",
+ "blake3-hash",
+ "provisional-aes-gcm",
+ "provisional-ed25519",
+ "provisional-hkdf",
+ "provisional-x25519",
+ "sha1-digest",
+ "sha2-hmac",
+ "tcpip-client",
 ]
 
 [[package]]
@@ -164,6 +270,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2-hash"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
+name = "blake3-hash"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+]
+
+[[package]]
 name = "channel"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -197,6 +318,8 @@ dependencies = [
 name = "ct-wipe"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "blake2-hash",
+ "blake3-hash",
  "ecc-k256",
  "ecc-p256",
  "ecc-p384",
@@ -430,6 +553,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tcpip-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
 name = "tls-client"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -471,6 +601,15 @@ dependencies = [
  "tls-client",
  "tls-client-floor",
  "x509-verify",
+]
+
+[[package]]
+name = "websocket-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-base64",
+ "http1",
+ "sha1-digest",
 ]
 
 [[package]]

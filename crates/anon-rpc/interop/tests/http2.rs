@@ -15,7 +15,7 @@ use std::{
 
 use anon_rpc::{
     AnonRpcWorker, Body, ErrorCode, Request, RequestFields, Stream, TlsRoots, Value,
-    vectors::{Events, NoEvents, Tor, TorError},
+    vectors::{Events, Name, Network, NetworkError, NoEvents},
 };
 use channel::mpsc;
 use h2::{Reason, RecvStream, server::SendResponse};
@@ -118,6 +118,7 @@ const CANCEL_EVERY: u64 = 8;
 const CANCEL_MS_MAX: u64 = 1_500;
 const SHUTDOWN_MS: u64 = 2_500;
 const SHUTDOWN_SETTLE_MS: u64 = 500;
+const NOX_SPARES: usize = 6;
 const WRITE_BYTES_MIN: u64 = 512;
 const WRITE_BYTES_SPREAD: u64 = 3_584;
 const WRITE_PAUSE_MS: u64 = 1;
@@ -1302,18 +1303,28 @@ async fn answer_gzip_h1(
 
 struct SimTor {
     net: Arc<dyn Net>,
+    name: Name,
+    opens_left: Arc<Mutex<usize>>,
     muted: Arc<Mutex<bool>>,
+    kept: Arc<Mutex<Kept>>,
 }
 
-impl Tor for SimTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for SimTor {
+    fn name(&self) -> Name {
+        self.name
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(SimTor {
             net: Arc::clone(&self.net),
+            name: self.name,
+            opens_left: Arc::clone(&self.opens_left),
             muted: Arc::clone(&self.muted),
+            kept: Arc::clone(&self.kept),
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -1325,19 +1336,35 @@ impl Tor for SimTor {
         &self,
         _host: String,
         port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let net = Arc::clone(&self.net);
         let mute = port == PORT_BASE + MUTE_ORIGIN
             && !std::mem::replace(&mut *self.muted.lock().unwrap(), true);
+        let kept = Arc::clone(&self.kept);
+        let opens = {
+            let mut left = self.opens_left.lock().unwrap();
+            let opens = *left > 0;
+            *left = left.saturating_sub(1);
+            opens
+        };
+        let name = self.name;
         Box::pin(async move {
             sleep(&net, TOR_OPEN_MS).await;
+            if !opens {
+                std::future::pending::<()>().await;
+            }
             let inner = net
                 .connect(SocketAddr::new(SERVER, port))
                 .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))?;
+                .map_err(|error| {
+                    NetworkError::new(name, ErrorCode::NetworkError, error.to_string())
+                })?;
             let chunk = WRITE_BYTES_MIN + draw(&*net, WRITE_BYTES_SPREAD);
             let mute_at_ms = mute.then(|| net.now_ms() + MUTE_AFTER_MS);
+            kept.lock().unwrap().open += 1;
             Ok(Box::new(Throttled {
+                kept,
+                resting: false,
                 inner,
                 lossy: port == PORT_BASE + LOSSY_ORIGIN,
                 net,
@@ -1356,7 +1383,36 @@ fn ended(error: poll_loop::NetError) -> poll_loop::NetError {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Kept {
+    open: usize,
+    resting: usize,
+}
+
+impl Throttled {
+    fn set_resting(&mut self, resting: bool) {
+        if resting != self.resting {
+            self.resting = resting;
+            let mut kept = self.kept.lock().unwrap();
+            kept.resting = if resting {
+                kept.resting + 1
+            } else {
+                kept.resting - 1
+            };
+        }
+    }
+}
+
+impl Drop for Throttled {
+    fn drop(&mut self) {
+        self.set_resting(false);
+        self.kept.lock().unwrap().open -= 1;
+    }
+}
+
 struct Throttled {
+    kept: Arc<Mutex<Kept>>,
+    resting: bool,
     inner: Box<dyn ByteStream>,
     lossy: bool,
     net: Arc<dyn Net>,
@@ -1383,6 +1439,7 @@ impl ByteStream for Throttled {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<Result<usize, poll_loop::NetError>> {
+        self.set_resting(false);
         if self.mute_at_ms.is_some_and(|at| self.net.now_ms() >= at) {
             return Poll::Ready(Err(ended(poll_loop::NetError::Reset)));
         }
@@ -1405,6 +1462,11 @@ impl ByteStream for Throttled {
 
     fn answered(&self) -> Option<bool> {
         self.inner.answered()
+    }
+
+    fn rest(&mut self) -> bool {
+        self.set_resting(true);
+        true
     }
 }
 
@@ -1969,6 +2031,13 @@ fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared)
     }
 }
 
+fn sim_roots() -> TlsRoots {
+    TlsRoots::from_der_roots(include_bytes!(
+        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
+    ))
+    .unwrap()
+}
+
 fn run(seed: u64, canary: Option<&str>) -> Outcome {
     let world = World::new(seed);
     world.set_faults(faults(seed));
@@ -1978,13 +2047,13 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     let ledger = Shared::default();
     let plan = plan(seed, &*net);
     start_servers(&world, &net, plan, &ledger);
-    let roots = TlsRoots::from_der_roots(include_bytes!(
-        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
-    ))
-    .unwrap();
+    let roots = sim_roots();
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
+        name: Name::Tor,
+        opens_left: Arc::new(Mutex::new(usize::MAX)),
         muted: Arc::new(Mutex::new(false)),
+        kept: Arc::default(),
     });
     let worker = Arc::new(AnonRpcWorker::for_tests(
         tor,
@@ -2575,7 +2644,7 @@ impl std::task::Wake for Tracked {
     }
 }
 
-fn caller_holders(seed: u64, canary: Option<&str>) -> usize {
+fn after_one_call(seed: u64, origin: u16, canary: Option<&str>) -> (usize, Kept) {
     let world = World::new(seed);
     anon_rpc::sim::arm(canary);
     let net = world.net();
@@ -2585,13 +2654,14 @@ fn caller_holders(seed: u64, canary: Option<&str>) -> usize {
         ..plan(seed, &*net)
     };
     start_servers(&world, &net, plan, &ledger);
-    let roots = TlsRoots::from_der_roots(include_bytes!(
-        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
-    ))
-    .unwrap();
+    let roots = sim_roots();
+    let kept = Arc::new(Mutex::new(Kept::default()));
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
+        name: Name::Tor,
+        opens_left: Arc::new(Mutex::new(usize::MAX)),
         muted: Arc::new(Mutex::new(false)),
+        kept: Arc::clone(&kept),
     });
     let worker = Arc::new(AnonRpcWorker::for_tests(
         tor,
@@ -2600,7 +2670,7 @@ fn caller_holders(seed: u64, canary: Option<&str>) -> usize {
     ));
     let call = Call {
         id: 0,
-        origin: 0,
+        origin,
         key: None,
         length: BODY_BYTES_MAX,
         body: 0,
@@ -2629,7 +2699,7 @@ fn caller_holders(seed: u64, canary: Option<&str>) -> usize {
         drop(fetched);
         drop(waker);
         sleep(&task_net, SHUTDOWN_SETTLE_MS).await;
-        watch.strong_count()
+        (watch.strong_count(), *kept.lock().unwrap())
     });
     drop(worker);
     held.unwrap()
@@ -2663,7 +2733,10 @@ fn lossy_reports(seed: u64, canary: Option<&str>) -> Vec<(bool, Report)> {
     .unwrap();
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
+        name: Name::Tor,
+        opens_left: Arc::new(Mutex::new(usize::MAX)),
         muted: Arc::new(Mutex::new(false)),
+        kept: Arc::default(),
     });
     let worker = AnonRpcWorker::for_tests(tor, Some(Arc::clone(&net)), Some(&roots));
     let worker = Arc::new(worker);
@@ -2742,13 +2815,252 @@ fn a_call_that_never_left_a_lost_connection_is_an_exit_failure() {
 fn a_kept_connection_holds_no_caller() {
     for seed in [0, 1, 2] {
         assert_eq!(
-            caller_holders(seed, None),
+            after_one_call(seed, 0, None).0,
             0,
             "seed {seed}: a kept connection holds its last caller's waker"
         );
     }
     assert!(
-        caller_holders(0, Some("shelf-keeps-the-last-caller")) > 0,
+        after_one_call(0, 0, Some("shelf-keeps-the-last-caller")).0 > 0,
         "the count misses a waker a kept connection holds"
     );
+}
+
+#[test]
+fn a_kept_connection_rests() {
+    let resting = Kept {
+        open: 1,
+        resting: 1,
+    };
+    for origin in [0, SHUT_ORIGIN] {
+        for seed in [0, 1, 2] {
+            let (_, kept) = after_one_call(seed, origin, None);
+            assert_eq!(
+                kept, resting,
+                "seed {seed}, origin {origin}: the network cannot tell that a kept connection is idle"
+            );
+        }
+        let (_, kept) = after_one_call(0, origin, Some("shelf-hides-idle-connections"));
+        assert_ne!(
+            kept, resting,
+            "origin {origin}: the check misses a connection that hides"
+        );
+    }
+}
+
+#[test]
+fn a_connection_that_served_calls_together_rests() {
+    let resting = Kept {
+        open: 1,
+        resting: 1,
+    };
+    for seed in [0, 1, 2] {
+        let Ran { intact, kept, .. } = calls_over(Name::Nym, seed, usize::MAX, &[4], None);
+        assert_eq!(intact, 4, "seed {seed}: a call lost its body");
+        assert_eq!(
+            kept,
+            [resting],
+            "seed {seed}: an idle connection looks busy"
+        );
+    }
+    let canary = Some("shared-connection-never-rests");
+    let Ran { kept, .. } = calls_over(Name::Nym, 0, usize::MAX, &[4], canary);
+    assert_ne!(
+        kept,
+        [resting],
+        "the check misses a connection that looks busy"
+    );
+}
+
+struct Ran {
+    intact: usize,
+    kept: Vec<Kept>,
+    offers: Vec<bool>,
+}
+
+async fn intact_of(
+    worker: &Arc<AnonRpcWorker>,
+    net: &Arc<dyn Net>,
+    together: usize,
+    origins: usize,
+) -> usize {
+    let mut intact = 0;
+    let calls: Vec<Call> = (0..together)
+        .map(|id| Call {
+            id: u64::try_from(id).unwrap(),
+            origin: u16::try_from(id % origins).unwrap(),
+            key: None,
+            length: BODY_BYTES_MAX,
+            body: 0,
+            start_ms: 0,
+            hold_ms: 0,
+            cancel_ms: None,
+            read_ms: 0,
+            gzip: None,
+        })
+        .collect();
+    let mut fetches: Vec<_> = calls
+        .iter()
+        .map(|call| Some(Box::pin(fetch_body(worker, net, call))))
+        .collect();
+    poll_fn(|cx| {
+        for slot in &mut fetches {
+            if let Some(fetch) = slot
+                && let Poll::Ready(got) = fetch.as_mut().poll(cx)
+            {
+                intact += usize::from(got == Ok(Got::Intact));
+                *slot = None;
+            }
+        }
+        if fetches.iter().all(Option::is_none) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    intact
+}
+
+fn calls_over(name: Name, seed: u64, opens: usize, turns: &[usize], canary: Option<&str>) -> Ran {
+    calls_to(1, name, seed, opens, turns, canary)
+}
+
+fn calls_to(
+    origins: usize,
+    name: Name,
+    seed: u64,
+    opens: usize,
+    turns: &[usize],
+    canary: Option<&str>,
+) -> Ran {
+    let world = World::new(seed);
+    anon_rpc::sim::arm(canary);
+    let net = world.net();
+    let ledger = Shared::default();
+    let plan = Plan {
+        class: Class::Plain,
+        ..plan(seed, &*net)
+    };
+    start_servers(&world, &net, plan, &ledger);
+    let roots = sim_roots();
+    let kept = Arc::new(Mutex::new(Kept::default()));
+    let network = Arc::new(SimTor {
+        net: Arc::clone(&net),
+        name,
+        opens_left: Arc::new(Mutex::new(opens)),
+        muted: Arc::new(Mutex::new(false)),
+        kept: Arc::clone(&kept),
+    });
+    let worker = Arc::new(AnonRpcWorker::for_tests(
+        network,
+        Some(Arc::clone(&net)),
+        Some(&roots),
+    ));
+    let turns = turns.to_vec();
+    let (task_worker, task_net) = (Arc::clone(&worker), Arc::clone(&net));
+    let ran = world.block_on(async move {
+        let mut intact = 0;
+        let mut after = Vec::new();
+        for together in turns {
+            intact += intact_of(&task_worker, &task_net, together, origins).await;
+            sleep(&task_net, SHUTDOWN_SETTLE_MS).await;
+            after.push(*kept.lock().unwrap());
+        }
+        (intact, after)
+    });
+    drop(worker);
+    let (intact, kept) = ran.unwrap_or_default();
+    let records = &ledger.lock().unwrap().records;
+    Ran {
+        intact,
+        kept,
+        offers: records.iter().map(|record| record.offered_h2).collect(),
+    }
+}
+
+#[test]
+fn only_nox_leaves_out_http2() {
+    for seed in [0, 1, 2] {
+        let offers = |name| calls_over(name, seed, usize::MAX, &[4], None).offers;
+        let (nox, nym) = (offers(Name::Nox), offers(Name::Nym));
+        assert!(
+            !nox.is_empty() && !nox.contains(&true),
+            "seed {seed}: Nox offered HTTP/2"
+        );
+        assert!(nym.contains(&true), "seed {seed}: Nym offered no HTTP/2");
+    }
+    let canary = Some("nox-offers-http2");
+    let offers = calls_over(Name::Nox, 0, usize::MAX, &[4], canary).offers;
+    assert!(
+        offers.contains(&true),
+        "the check misses a call that offers HTTP/2"
+    );
+}
+
+#[test]
+fn a_first_call_over_nox_leaves_spares() {
+    let ready = Kept {
+        open: 1 + NOX_SPARES,
+        resting: 1 + NOX_SPARES,
+    };
+    for seed in [0, 1, 2] {
+        let Ran {
+            intact,
+            kept: after,
+            ..
+        } = calls_over(Name::Nox, seed, usize::MAX, &[1, 1 + NOX_SPARES], None);
+        assert_eq!(intact, 2 + NOX_SPARES, "seed {seed}: a call failed");
+        assert_eq!(
+            after,
+            [ready, ready],
+            "seed {seed}: the first call left no spares, or the next calls passed them by"
+        );
+    }
+    let Ran { kept: after, .. } = calls_over(
+        Name::Nox,
+        0,
+        usize::MAX,
+        &[1, 1 + NOX_SPARES],
+        Some("first-call-leaves-no-spare"),
+    );
+    assert_ne!(
+        after[0], ready,
+        "the check misses a first call without spares"
+    );
+}
+
+#[test]
+fn a_busy_nox_client_opens_no_spares() {
+    let calls = 1 + NOX_SPARES;
+    let kept = |seed, canary| calls_to(2, Name::Nox, seed, usize::MAX, &[calls], canary).kept;
+    let one_each = Kept {
+        open: calls,
+        resting: calls,
+    };
+    for seed in [0, 1, 2] {
+        assert_eq!(
+            kept(seed, None),
+            [one_each],
+            "seed {seed}: {calls} calls to two hosts opened spares"
+        );
+    }
+    assert_ne!(
+        kept(0, Some("spares-ignore-other-hosts")),
+        [one_each],
+        "the check misses spares for each host"
+    );
+}
+
+#[test]
+fn a_waiting_call_takes_the_connection_that_frees_up() {
+    for seed in [0, 1, 2] {
+        let Ran { intact, .. } = calls_over(Name::Nox, seed, 1, &[2], None);
+        assert_eq!(
+            intact, 2,
+            "seed {seed}: a call waited for its own connection while another came free"
+        );
+    }
+    let Ran { intact, .. } = calls_over(Name::Nox, 0, 1, &[2], Some("shelf-forgets-waiting-calls"));
+    assert!(intact < 2, "the check misses a shelf that forgets a call");
 }

@@ -11,9 +11,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aes-gcm-siv-aead"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "aead-ciphers",
+ "ct-wipe",
+ "provisional-aes-gcm",
+]
+
+[[package]]
 name = "anon-rpc"
 version = "0.5.0-beta.1"
 dependencies = [
+ "anon-rpc-nox-native",
+ "anon-rpc-nym-native",
  "anon-rpc-tor-native",
  "channel",
  "http-url",
@@ -43,6 +54,73 @@ dependencies = [
  "provisional-json",
  "rustls",
  "tokio",
+]
+
+[[package]]
+name = "anon-rpc-nox"
+version = "0.5.0-beta.1"
+dependencies = [
+ "blake3-hash",
+ "ct-choice",
+ "ct-wipe",
+ "ecc-25519",
+ "ecc-field",
+ "keccak-kmac",
+ "provisional-chacha20-poly1305",
+ "provisional-x25519",
+ "sha2-hmac",
+]
+
+[[package]]
+name = "anon-rpc-nox-native"
+version = "0.5.0-beta.1"
+dependencies = [
+ "anon-rpc-nox",
+ "channel",
+ "ecc-field",
+ "http1",
+ "platform-dirs",
+ "poll-loop",
+ "tls-stream",
+]
+
+[[package]]
+name = "anon-rpc-nym"
+version = "0.5.0-beta.1"
+dependencies = [
+ "aes-gcm-siv-aead",
+ "blake2-hash",
+ "blake3-hash",
+ "ct-base64",
+ "ct-choice",
+ "ct-wipe",
+ "ecc-25519",
+ "ecc-field",
+ "provisional-aes-gcm",
+ "provisional-chacha20-poly1305",
+ "provisional-ed25519",
+ "provisional-hkdf",
+ "provisional-json",
+ "provisional-x25519",
+ "sha2-hmac",
+ "tcpip-client",
+ "websocket-client",
+]
+
+[[package]]
+name = "anon-rpc-nym-native"
+version = "0.5.0-beta.1"
+dependencies = [
+ "anon-rpc-nym",
+ "blake3-hash",
+ "channel",
+ "ecc-field",
+ "http-url",
+ "http1",
+ "platform-dirs",
+ "poll-loop",
+ "tcpip-client",
+ "tls-stream",
 ]
 
 [[package]]
@@ -84,6 +162,21 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+
+[[package]]
+name = "blake2-hash"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
+name = "blake3-hash"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+ "ct-wipe",
+]
 
 [[package]]
 name = "bytes"
@@ -483,6 +576,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "provisional-hkdf"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+ "sha2-hmac",
+]
+
+[[package]]
 name = "provisional-json"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -636,6 +737,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tcpip-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-wipe",
+]
+
+[[package]]
 name = "tls-client"
 version = "0.1.0-alpha.0"
 dependencies = [
@@ -773,6 +881,15 @@ name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+
+[[package]]
+name = "websocket-client"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-base64",
+ "http1",
+ "sha1-digest",
+]
 
 [[package]]
 name = "windows-link"

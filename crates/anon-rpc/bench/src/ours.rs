@@ -7,7 +7,7 @@ use std::task::Poll;
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-use anon_rpc::vectors::{Events, NoEvents, Tor, TorError};
+use anon_rpc::vectors::{Events, NoEvents, Name, Network, NetworkError};
 use anon_rpc::{AnonRpcWorker, Body, ErrorCode, Request, TlsRoots};
 use poll_loop::{BoxFuture, ByteStream, Net};
 
@@ -17,14 +17,18 @@ struct Loopback {
     net: Arc<dyn Net>,
 }
 
-impl Tor for Loopback {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for Loopback {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(Loopback {
             net: Arc::clone(&self.net),
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -36,12 +40,12 @@ impl Tor for Loopback {
         &self,
         _host: String,
         port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let net = Arc::clone(&self.net);
         Box::pin(async move {
             net.connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
                 .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+                .map_err(|error| NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string()))
         })
     }
 }
@@ -70,7 +74,6 @@ impl Client for Ours {
 pub(crate) fn run(scenario: Scenario, port: u16, root: &[u8], timed: bool) -> String {
     let config = poll_loop::RuntimeConfig {
         name: "anon-rpc-bench".to_owned(),
-        storage_dir: None,
     };
     let runtime = poll_loop::Runtime::start(config).expect("the loop");
     let driver = (std::env::var("BENCH_DRIVER").as_deref() != Ok("0"))

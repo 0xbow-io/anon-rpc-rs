@@ -3,7 +3,7 @@
 // generate` copies this file into the packages that have such a host.
 
 import type { AnonFetch } from "./plain-values.js";
-import type { AnonRpcValue, PoolGroup, PoolInit, ReplacingInit, WorkerStart as WireWorkerStart } from "./wire.g.js";
+import type { AnonRpcValue, NymCover, PoolGroup, PoolInit, ReplacingInit, WorkerStart as WireWorkerStart } from "./wire.g.js";
 
 /**
  * A plain value (SPEC §9.4), as a forwarded fetch-init entry takes it: JSON,
@@ -22,12 +22,47 @@ export type TorConfig = {
   cacheDir?: string;
 };
 
+/** What a Nym and a Nox client both take. */
+type MixnetConfig = {
+  stateDir?: string;
+  cacheDir?: string;
+  /**
+   * The most clients open at once, one for each isolation key. At the limit a
+   * new key closes the client that has been idle longest, and waits when none
+   * is idle. Defaults to the network's own limit.
+   */
+  maxClients?: number;
+};
+
 /**
- * How a replacing worker or a pool starts each worker: `{ tor: config }` as
- * `AnonRpcWorker.tor(config)` does, or `{ direct: true }` as
- * `AnonRpcWorker.direct()` does, for tests.
+ * Where the Nym client keeps its state and its verified directory, by
+ * default `anon-rpc/nym-state` and `anon-rpc/nym-cache` beside the Tor
+ * client's, and how it runs.
  */
-export type WorkerStart = { tor: TorConfig } | { direct: true };
+export type NymConfig = MixnetConfig & {
+  /**
+   * How much cover traffic each open client sends. `full`, the default, is the
+   * rate the network recommends. `reduced` saves battery and data, and hides
+   * less about when calls run.
+   */
+  cover?: NymCover;
+};
+
+/**
+ * Where the Nox client keeps its state and directory, by default
+ * `anon-rpc/nox-state` and `anon-rpc/nox-cache` beside the Tor client's.
+ * Nox is a demo network: a testnet of a few nodes that one team runs. Don't
+ * rely on it for privacy.
+ */
+export type NoxConfig = MixnetConfig;
+
+/**
+ * How a replacing worker or a pool starts each worker: `{ tor: config }`,
+ * `{ nym: config }` and `{ nox: config }` as the `AnonRpcWorker` function of
+ * that name does, or `{ direct: true }` as `AnonRpcWorker.direct()` does, for
+ * tests.
+ */
+export type WorkerStart = { tor: TorConfig } | { nym: NymConfig } | { nox: NoxConfig } | { direct: true };
 
 export type ReplacingWorkerOptions = {
   /** How each worker starts. */
@@ -78,8 +113,14 @@ export type WorkerGroup = {
 export function wireStart(start: WorkerStart): WireWorkerStart {
   const wire: WireWorkerStart = {};
   if ("tor" in start) wire.tor = { state_dir: start.tor.stateDir, cache_dir: start.tor.cacheDir };
+  if ("nym" in start) wire.nym = { ...wireMixnet(start.nym), cover: start.nym.cover };
+  if ("nox" in start) wire.nox = wireMixnet(start.nox);
   if ("direct" in start) wire.direct = start.direct;
   return wire;
+}
+
+function wireMixnet(config: MixnetConfig) {
+  return { state_dir: config.stateDir, cache_dir: config.cacheDir, max_clients: config.maxClients };
 }
 
 /** The wire form of a replacing worker's options, starting each worker as `start` says. */

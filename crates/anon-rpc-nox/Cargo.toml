@@ -1,0 +1,55 @@
+[package]
+name = "anon-rpc-nox"
+version.workspace = true
+description = "A sans-I/O client for the Nox demo network"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[features]
+# The canaries, and the node side of Sphinx that the simulator's relays run.
+sim = ["node"]
+# Decoders and builders exposed to the fuzz targets.
+fuzz = ["node"]
+# Peeling packets and sealing replies as a relay does: the simulator, the vectors and the bench.
+node = []
+
+[dependencies]
+blake3 = { package = "blake3-hash", path = "../../libs/blake/crates/blake3", version = "0.1.0-alpha.0", default-features = false }
+chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../../libs/aead/crates/chacha20-poly1305", version = "0.1.0-alpha.0", default-features = false }
+ct-choice = { path = "../../libs/ct/crates/choice", version = "0.1.0-alpha.0" }
+ct-wipe = { path = "../../libs/ct/crates/wipe", version = "0.1.0-alpha.0", default-features = false, features = ["alloc"] }
+curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519", version = "0.1.0-alpha.0" }
+ecc-field = { path = "../../libs/ecc/crates/field", version = "0.1.0-alpha.0" }
+keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", version = "0.1.0-alpha.0", default-features = false }
+sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", version = "0.1.0-alpha.0", default-features = false }
+x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", version = "0.1.0-alpha.0", default-features = false }
+
+[[example]]
+name = "nox_dudect"
+required-features = ["node"]
+
+[[test]]
+name = "vectors"
+required-features = ["node"]
+
+[[test]]
+name = "codecs"

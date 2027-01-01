@@ -32,12 +32,16 @@ multiple_unsafe_ops_per_block = "deny"
 missing_safety_doc = "deny"
 
 [features]
-default = ["tor"]
+default = ["nox", "nym", "tor"]
+nox = ["dep:anon-rpc-nox-native"]
+nym = ["dep:anon-rpc-nym-native"]
 tor = ["dep:anon-rpc-tor-native"]
 test-route = []
-sim = ["http1/sim", "poll-loop/sim", "tls-stream/sim", "anon-rpc-tor-native?/sim"]
+sim = ["http1/sim", "poll-loop/sim", "tls-stream/sim", "anon-rpc-nox-native?/sim", "anon-rpc-nym-native?/sim", "anon-rpc-tor-native?/sim"]
 
 [dependencies]
+anon-rpc-nox-native = { path = "../anon-rpc-nox-native", version = "0.5.0-beta.1", optional = true }
+anon-rpc-nym-native = { path = "../anon-rpc-nym-native", version = "0.5.0-beta.1", optional = true }
 anon-rpc-tor-native = { path = "../anon-rpc-tor-native", version = "0.5.0-beta.1", optional = true }
 channel = { path = "../../libs/channel/crates/channel", version = "0.1.0-alpha.0" }
 http-url = { path = "../../libs/http-url/crates/http-url", version = "0.1.0-alpha.0" }

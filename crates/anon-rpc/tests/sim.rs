@@ -20,7 +20,7 @@ use std::{
 use anon_rpc::{
     AnonRpcWorker, ErrorCode, GroupOptions, HostLoop, ReplacingOptions, Request, Stream as _,
     WorkerPool, WorkerPoolOptions,
-    vectors::{Clients, Events, NoEvents, SharedClients, Tor, TorError},
+    vectors::{Clients, Events, Name, Network, NetworkError, NoEvents, SharedClients},
 };
 use anon_rpc_catalog::{
     TOR_EXIT_FAILURE_KINDS,
@@ -542,6 +542,7 @@ impl ByteStream for Scripted {
 }
 
 struct SimTor {
+    name: Name,
     net: Arc<dyn Net>,
     address: SocketAddr,
     route: Route,
@@ -550,9 +551,14 @@ struct SimTor {
     closed: Arc<AtomicUsize>,
 }
 
-impl Tor for SimTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for SimTor {
+    fn name(&self) -> Name {
+        self.name
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(SimTor {
+            name: self.name,
             net: self.net.clone(),
             address: self.address,
             route: self.route,
@@ -562,14 +568,16 @@ impl Tor for SimTor {
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         let route = self.route;
         Box::pin(async move {
             match route {
                 Route::Stuck | Route::Waiting(_) | Route::Unread => {
                     std::future::pending::<()>().await;
                 }
-                Route::Refused => return Err(TorError::new(REFUSED_CODE, "refused")),
+                Route::Refused => {
+                    return Err(NetworkError::new(Name::Tor, REFUSED_CODE, "refused"));
+                }
                 Route::Ok | Route::Fail | Route::Hang => {}
             }
             Ok(())
@@ -580,7 +588,7 @@ impl Tor for SimTor {
         Box::pin(NoEvents)
     }
 
-    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+    fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         let route = self.route;
         Box::pin(async move {
             if route == Route::Unread {
@@ -589,9 +597,9 @@ impl Tor for SimTor {
             let Route::Waiting(kind) = route else {
                 return None;
             };
-            Some(TorError {
+            Some(NetworkError {
                 kind: Some(kind.into()),
-                ..TorError::new(ErrorCode::NetworkError, wait_reason(kind))
+                ..NetworkError::new(Name::Tor, ErrorCode::NetworkError, wait_reason(kind))
             })
         })
     }
@@ -600,7 +608,7 @@ impl Tor for SimTor {
         &self,
         host: String,
         _port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let (net, address) = (self.net.clone(), self.address);
         let route = if host == DEAD_HOST {
             Route::Fail
@@ -625,15 +633,15 @@ impl Tor for SimTor {
                 }) as Box<dyn ByteStream>);
             }
             match route {
-                Route::Fail => Err(TorError {
+                Route::Fail => Err(NetworkError {
                     kind: Some("RemoteStreamError".into()),
-                    ..TorError::new(ErrorCode::NetworkError, "no route")
+                    ..NetworkError::new(Name::Tor, ErrorCode::NetworkError, "no route")
                 }),
                 Route::Hang => std::future::pending().await,
                 Route::Ok | Route::Stuck | Route::Waiting(_) | Route::Unread | Route::Refused => {
-                    net.connect(address)
-                        .await
-                        .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+                    net.connect(address).await.map_err(|error| {
+                        NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string())
+                    })
                 }
             }
         })
@@ -642,6 +650,7 @@ impl Tor for SimTor {
 
 fn sim_worker(net: &Arc<dyn Net>, worker: u32, route: Route) -> AnonRpcWorker {
     let tor = SimTor {
+        name: Name::Tor,
         net: net.clone(),
         address: address(worker),
         route,
@@ -1068,6 +1077,7 @@ const PARKED_START_MS_MAX: u64 = 200;
 
 fn parked_worker(net: &Arc<dyn Net>) -> AnonRpcWorker {
     let tor = SimTor {
+        name: Name::Tor,
         net: net.clone(),
         address: address(0),
         route: Route::Ok,
@@ -3552,6 +3562,79 @@ fn drops_a_connection_idle_for_fifteen_seconds() {
 
 const PARTIAL_WRITE_BYTES: usize = 8;
 
+const MIXNET_LOSSES: [(Name, usize, NetError, Loss); 6] = [
+    (
+        Name::Nym,
+        2,
+        NetError::Reset,
+        Loss {
+            name: "tls lost in the handshake over Nym",
+            https: true,
+            ..MIXNET_LOSS
+        },
+    ),
+    (
+        Name::Nym,
+        2,
+        NetError::Failed("GatewayUnavailable"),
+        Loss {
+            name: "tls lost with the gateway over Nym",
+            https: true,
+            ..MIXNET_LOSS
+        },
+    ),
+    (
+        Name::Nym,
+        1,
+        NetError::Failed("RemoteConnectionRefused"),
+        Loss {
+            name: "tls refused by the server over Nym",
+            https: true,
+            ..MIXNET_LOSS
+        },
+    ),
+    (
+        Name::Nym,
+        1,
+        NetError::Reset,
+        Loss {
+            name: "plain lost after the request over Nym",
+            ..MIXNET_LOSS
+        },
+    ),
+    (
+        Name::Nox,
+        2,
+        NetError::Failed("ExitUnavailable"),
+        Loss {
+            name: "tls lost with the exit over Nox",
+            https: true,
+            ..MIXNET_LOSS
+        },
+    ),
+    (
+        Name::Nox,
+        1,
+        NetError::Failed("GatewayUnavailable"),
+        Loss {
+            name: "tls lost without a link over Nox",
+            https: true,
+            ..MIXNET_LOSS
+        },
+    ),
+];
+
+const MIXNET_LOSS: Loss = Loss {
+    name: "",
+    https: false,
+    connected: true,
+    reused: false,
+    reply: b"",
+    end: None,
+    code: "network-error",
+    kind: None,
+};
+
 fn script(acts: impl Into<Cow<'static, [Act]>>) -> Script {
     Script {
         acts: acts.into(),
@@ -3582,9 +3665,10 @@ struct Scripts {
     closed: Arc<AtomicUsize>,
 }
 
-fn script_worker(net: &Arc<dyn Net>, script: Script) -> Scripts {
+fn script_worker(net: &Arc<dyn Net>, name: Name, script: Script) -> Scripts {
     let (opened, closed) = (Arc::default(), Arc::default());
     let tor = SimTor {
+        name,
         net: net.clone(),
         address: address(0),
         route: Route::Ok,
@@ -3610,6 +3694,118 @@ fn tor_kind(error: &anon_rpc::Error) -> Option<String> {
         })
 }
 
+const RELEASED: &[Act] = &[
+    Act::Read(WHOLE_REPLY),
+    Act::AwaitWrite,
+    Act::Fail(NetError::Unsent),
+];
+const LOST: &[Act] = &[
+    Act::Read(WHOLE_REPLY),
+    Act::AwaitWrite,
+    Act::Fail(NetError::Reset),
+];
+const RELEASED_LATE: &[Act] = &[
+    Act::Sleep(100),
+    Act::Read(WHOLE_REPLY),
+    Act::AwaitWrite,
+    Act::Fail(NetError::Unsent),
+];
+const NEVER_KEPT: &[Act] = &[Act::Fail(NetError::Unsent)];
+
+fn resends(
+    canary: Option<&str>,
+    acts: &'static [Act],
+    grouped: bool,
+) -> Result<(Vec<bool>, usize), String> {
+    let world = world(0, canary);
+    let net = world.net();
+    let scripts = script_worker(&net, Name::Nox, script(acts));
+    let worker = scripts.worker;
+    let calls = world.block_on(async move {
+        let mut calls = Vec::new();
+        for _ in 0..2 {
+            let mut request = Request::post("http://rpc.sim/").with_body(b"{}".to_vec());
+            if grouped {
+                request = keyed(request, "a");
+            }
+            calls.push(worker.fetch(request).await.is_ok());
+        }
+        calls
+    });
+    let calls = calls.map_err(|error| format!("the calls never ended: {error:?}"))?;
+    Ok((calls, scripts.opened.load(Ordering::Relaxed)))
+}
+
+fn resend_with_two_kept(canary: Option<&str>) -> Result<(), String> {
+    let world = world(0, canary);
+    let net = world.net();
+    let scripts = script_worker(&net, Name::Nox, script(RELEASED_LATE));
+    let (worker, opened) = (scripts.worker, Arc::clone(&scripts.opened));
+    let post = || Request::post("http://rpc.sim/").with_body(b"{}".to_vec());
+    let after = world.block_on(async move {
+        let mut first = Box::pin(worker.fetch(post()));
+        let mut second = Box::pin(worker.fetch(post()));
+        let (mut one, mut two) = (None, None);
+        poll_fn(|cx| {
+            for (call, done) in [(&mut first, &mut one), (&mut second, &mut two)] {
+                if done.is_none()
+                    && let Poll::Ready(answer) = call.as_mut().poll(cx)
+                {
+                    *done = Some(answer.is_ok());
+                }
+            }
+            if one.is_some() && two.is_some() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+        let before = opened.load(Ordering::Relaxed);
+        let third = worker.fetch(post()).await.is_ok();
+        (one, two, third, opened.load(Ordering::Relaxed) - before)
+    });
+    let after = after.map_err(|error| format!("the calls never ended: {error:?}"))?;
+    if after != (Some(true), Some(true), true, 1) {
+        return Err(format!("two kept connections gave {after:?}"));
+    }
+    Ok(())
+}
+
+fn released_connections(canary: Option<&str>) -> Result<(), String> {
+    for grouped in [false, true] {
+        for (name, acts, wanted) in [
+            ("a released connection", RELEASED, (vec![true, true], 2)),
+            ("a lost connection", LOST, (vec![true, false], 1)),
+            ("a fresh connection", NEVER_KEPT, (vec![false, false], 4)),
+        ] {
+            let got = resends(canary, acts, grouped)?;
+            if got != wanted {
+                return Err(format!("{name} gave {got:?}, not {wanted:?}"));
+            }
+        }
+    }
+    resend_with_two_kept(canary)
+}
+
+#[test]
+fn a_call_on_a_released_connection_is_sent_again_once() {
+    quiet_check(
+        "released connections",
+        released_connections,
+        &[
+            (
+                "released-connection-fails-the-call",
+                "a released connection gave ([true, false], 1)",
+            ),
+            (
+                "resent-call-takes-a-kept-connection",
+                "two kept connections gave (Some(true), Some(true), false",
+            ),
+        ],
+    );
+}
+
 const HANDSHAKE_STALL_MS: u64 = 30_000;
 const STALLED: &[Act] = &[Act::Stall];
 const SLOW: &[Act] = &[
@@ -3633,6 +3829,7 @@ fn handshake(
     let net = world.net();
     let scripts = script_worker(
         &net,
+        Name::Tor,
         Script {
             answered,
             ..script(acts)
@@ -3773,10 +3970,26 @@ async fn lose(worker: &AnonRpcWorker, loss: &Loss) -> Result<anon_rpc::Error, St
     Err("no call ran".into())
 }
 
-fn judge_loss(canary: Option<&str>, loss: &'static Loss, script: Script) -> Result<(), String> {
+struct Staged {
+    network: Name,
+    opened: usize,
+    script: Script,
+}
+
+impl Staged {
+    fn over_tor(script: Script) -> Staged {
+        Staged {
+            network: Name::Tor,
+            opened: 1,
+            script,
+        }
+    }
+}
+
+fn judge_loss(canary: Option<&str>, loss: &'static Loss, staged: Staged) -> Result<(), String> {
     let world = world(0, canary);
     let net = world.net();
-    let Scripts { worker, opened, .. } = script_worker(&net, script);
+    let Scripts { worker, opened, .. } = script_worker(&net, staged.network, staged.script);
     let error = world
         .block_on(async move { lose(&worker, loss).await })
         .map_err(|error| format!("the call never ended: {error:?}"))??;
@@ -3787,7 +4000,7 @@ fn judge_loss(canary: Option<&str>, loss: &'static Loss, script: Script) -> Resu
         kind.as_deref(),
         error.is_tor_exit_failure(),
     );
-    let wanted = (1, loss.code, loss.kind, loss.kind.is_some());
+    let wanted = (staged.opened, loss.code, loss.kind, loss.kind.is_some());
     if got != wanted {
         return Err(format!("{got:?}, expected {wanted:?}"));
     }
@@ -3797,7 +4010,7 @@ fn judge_loss(canary: Option<&str>, loss: &'static Loss, script: Script) -> Resu
 fn judge_losses(canary: Option<&str>) -> Result<(), String> {
     let mut wrong = Vec::new();
     for loss in LOSSES {
-        if let Err(why) = judge_loss(canary, loss, losing(loss)) {
+        if let Err(why) = judge_loss(canary, loss, Staged::over_tor(losing(loss))) {
             wrong.push(format!("{}: {why}", loss.name));
         }
     }
@@ -3808,8 +4021,18 @@ fn judge_losses(canary: Option<&str>) -> Result<(), String> {
     };
     let after = LOSSES.iter().find(|loss| !loss.https && loss.connected);
     let after = after.ok_or("no plain loss in the table")?;
-    if let Err(why) = judge_loss(canary, after, partial) {
+    if let Err(why) = judge_loss(canary, after, Staged::over_tor(partial)) {
         wrong.push(format!("lost after part of the request: {why}"));
+    }
+    for (network, opened, lost, loss) in &MIXNET_LOSSES {
+        let staged = Staged {
+            network: *network,
+            opened: *opened,
+            script: script(vec![Act::Fail(lost.clone())]),
+        };
+        if let Err(why) = judge_loss(canary, loss, staged) {
+            wrong.push(format!("{}: {why}", loss.name));
+        }
     }
     if wrong.is_empty() {
         return Ok(());
@@ -3822,7 +4045,21 @@ fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
     quiet_check(
         "losses",
         judge_losses,
-        &[("tls-loss-unnamed", "tls closed in the handshake")],
+        &[
+            ("tls-loss-unnamed", "tls closed in the handshake"),
+            (
+                "nym-handshake-lost-once-fails-the-call",
+                "tls lost in the handshake over Nym",
+            ),
+            (
+                "lost-exit-fails-the-nox-call",
+                "tls lost with the exit over Nox",
+            ),
+            (
+                "lost-gateway-fails-the-call",
+                "tls lost with the gateway over Nym",
+            ),
+        ],
     );
 }
 
@@ -3953,6 +4190,7 @@ fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
         )))
         .expect("a server task");
         let tor = SimTor {
+            name: Name::Tor,
             net: net.clone(),
             address: early_address(),
             route: Route::Ok,
@@ -4079,6 +4317,7 @@ fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
         )))
         .expect("a server task");
         let tor = SimTor {
+            name: Name::Tor,
             net: net.clone(),
             address: early_address(),
             route: Route::Ok,
@@ -4137,6 +4376,7 @@ fn early_ok_close_is_delivered(canary: Option<&str>) -> Result<(), String> {
         )))
         .expect("a server task");
         let tor = SimTor {
+            name: Name::Tor,
             net: net.clone(),
             address: early_address(),
             route: Route::Ok,
@@ -4289,8 +4529,12 @@ impl Weather {
     }
 }
 
-fn blocked() -> TorError {
-    TorError::new(ErrorCode::NetworkError, "the directory is blocked")
+fn blocked() -> NetworkError {
+    NetworkError::new(
+        Name::Tor,
+        ErrorCode::NetworkError,
+        "the directory is blocked",
+    )
 }
 
 impl Ledger {
@@ -4333,12 +4577,20 @@ struct PairTor {
     ledger: Shared,
 }
 
-fn ended_error() -> TorError {
-    TorError::new(ErrorCode::Closed, "the Tor client's driver ended")
+fn ended_error() -> NetworkError {
+    NetworkError::new(
+        Name::Tor,
+        ErrorCode::Closed,
+        "the Tor client's driver ended",
+    )
 }
 
-impl Tor for PairTor {
-    fn isolated(&self) -> Arc<dyn Tor> {
+impl Network for PairTor {
+    fn name(&self) -> Name {
+        Name::Tor
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
         Arc::new(PairTor {
             net: self.net.clone(),
             pair: self.pair,
@@ -4350,7 +4602,7 @@ impl Tor for PairTor {
         })
     }
 
-    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
         let (net, closed, ledger) = (self.net.clone(), self.closed.clone(), self.ledger.clone());
         let ended = self.ended.clone();
         let (corrupt, weather) = {
@@ -4369,19 +4621,27 @@ impl Tor for PairTor {
                 return Err(ended_error());
             }
             if corrupt {
-                return Err(TorError {
+                return Err(NetworkError {
                     kind: Some("PersistentStateCorrupted".into()),
-                    ..TorError::new(ErrorCode::PermissionDenied, "corrupt state")
+                    ..NetworkError::new(Name::Tor, ErrorCode::PermissionDenied, "corrupt state")
                 });
             }
             if closed.load(Ordering::SeqCst) {
                 ledger.lock().unwrap().booted_on_closed += 1;
-                return Err(TorError::new(ErrorCode::Closed, "the Tor client ended"));
+                return Err(NetworkError::new(
+                    Name::Tor,
+                    ErrorCode::Closed,
+                    "the Tor client ended",
+                ));
             }
             if weather.obsolete(net.now_ms()) {
-                return Err(TorError {
+                return Err(NetworkError {
                     obsolete: true,
-                    ..TorError::new(ErrorCode::Unsupported, "the version is obsolete")
+                    ..NetworkError::new(
+                        Name::Tor,
+                        ErrorCode::Unsupported,
+                        "the version is obsolete",
+                    )
                 });
             }
             if weather.out(net.now_ms()) {
@@ -4391,7 +4651,7 @@ impl Tor for PairTor {
         })
     }
 
-    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+    fn boot_waiting(&self) -> BoxFuture<Option<NetworkError>> {
         let out = self.ledger.lock().unwrap().weather.out(self.net.now_ms());
         Box::pin(std::future::ready(out.then(blocked)))
     }
@@ -4404,7 +4664,7 @@ impl Tor for PairTor {
         &self,
         host: String,
         _port: u16,
-    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
         let (net, closed) = (self.net.clone(), self.closed.clone());
         let (isolation, ended) = (self.isolation, self.ended.load(Ordering::SeqCst));
         let out = self.ledger.lock().unwrap().weather.out(net.now_ms());
@@ -4413,26 +4673,35 @@ impl Tor for PairTor {
                 return Err(ended_error());
             }
             if closed.load(Ordering::SeqCst) {
-                return Err(TorError::new(ErrorCode::Closed, "the Tor client ended"));
+                return Err(NetworkError::new(
+                    Name::Tor,
+                    ErrorCode::Closed,
+                    "the Tor client ended",
+                ));
             }
             if out {
-                return Err(TorError::new(ErrorCode::NetworkError, "no relay answers"));
+                return Err(NetworkError::new(
+                    Name::Tor,
+                    ErrorCode::NetworkError,
+                    "no relay answers",
+                ));
             }
             if host == DEAD_HOST {
-                return Err(TorError {
+                return Err(NetworkError {
                     kind: Some("RemoteStreamError".into()),
-                    ..TorError::new(ErrorCode::NetworkError, "no route")
+                    ..NetworkError::new(Name::Tor, ErrorCode::NetworkError, "no route")
                 });
             }
             if isolation >= SHARED_ISOLATIONS_MAX {
-                return Err(TorError::new(
+                return Err(NetworkError::new(
+                    Name::Tor,
                     ErrorCode::InternalError,
                     "ran out of isolations",
                 ));
             }
-            net.connect(address(isolation))
-                .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+            net.connect(address(isolation)).await.map_err(|error| {
+                NetworkError::new(Name::Tor, ErrorCode::NetworkError, error.to_string())
+            })
         })
     }
 
@@ -4470,7 +4739,7 @@ struct PairClients {
 }
 
 impl Clients for PairClients {
-    fn start(&self, pair: u32) -> Result<Arc<dyn Tor>, TorError> {
+    fn start(&self, pair: u32) -> Result<Arc<dyn Network>, NetworkError> {
         let mut ledger = self.ledger.lock().unwrap();
         ledger.starts_tried += 1;
         if ledger.panic_start == Some(ledger.starts_tried) {
@@ -5001,4 +5270,115 @@ fn shared_client_seeds_catch_canaries() {
     ] {
         catches_in(seeds, "shared", run_shared, canary, reason);
     }
+}
+
+const BOOT_HINT_MS: u64 = 500;
+type Heard = Arc<Mutex<Vec<(&'static str, usize, String)>>>;
+
+struct HintedNet {
+    net: Arc<dyn Net>,
+    handle: usize,
+    handles: Arc<AtomicUsize>,
+    heard: Heard,
+}
+
+impl HintedNet {
+    fn hear(&self, what: &'static str, host: &str) {
+        let mut heard = self.heard.lock().unwrap();
+        heard.push((what, self.handle, host.to_owned()));
+    }
+}
+
+impl Network for HintedNet {
+    fn name(&self) -> Name {
+        Name::Nym
+    }
+
+    fn isolated(&self) -> Arc<dyn Network> {
+        Arc::new(HintedNet {
+            net: self.net.clone(),
+            handle: self.handles.fetch_add(1, Ordering::Relaxed),
+            handles: self.handles.clone(),
+            heard: self.heard.clone(),
+        })
+    }
+
+    fn bootstrap(&self) -> BoxFuture<Result<(), NetworkError>> {
+        let net = self.net.clone();
+        Box::pin(async move {
+            sleep(&net, BOOT_HINT_MS).await;
+            Ok(())
+        })
+    }
+
+    fn bootstrap_events(&self) -> Events {
+        Box::pin(NoEvents)
+    }
+
+    fn connect(
+        &self,
+        host: String,
+        _port: u16,
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, NetworkError>> {
+        self.hear("connect", &host);
+        Box::pin(async { Err(NetworkError::new(Name::Nym, REFUSED_CODE, "refused")) })
+    }
+
+    fn expect(&self, host: &str) {
+        self.hear("expect", host);
+    }
+}
+
+fn boot_hints(canary: Option<&str>) -> Result<(), String> {
+    for key in KEYS {
+        let world = world(0, canary);
+        let net = world.net();
+        let heard = Heard::default();
+        let network = HintedNet {
+            net: net.clone(),
+            handle: 0,
+            handles: Arc::new(AtomicUsize::new(1)),
+            heard: heard.clone(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(network), Some(net.clone()), None);
+        let call = async move {
+            let request = Request::get("http://rpc.sim/");
+            let request = match key {
+                Some(key) => keyed(request, key),
+                None => request,
+            };
+            worker.fetch(request).await.err()
+        };
+        world.block_on(call).map_err(|error| format!("{error:?}"))?;
+        let heard = heard.lock().unwrap().clone();
+        let hints: Vec<_> = heard
+            .iter()
+            .filter(|(what, ..)| *what == "expect")
+            .collect();
+        let served = heard.iter().find(|(what, ..)| *what == "connect");
+        let ([(_, hinted, host)], Some((_, served, _))) = (&hints[..], served) else {
+            return Err(format!("{key:?}: one hint before the call, not {heard:?}"));
+        };
+        if host != "rpc.sim" || hinted != served {
+            return Err(format!(
+                "{key:?}: the hint went to another handle: {heard:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_booting_network_hears_which_host_the_first_call_waits_for() {
+    quiet_check(
+        "boot hints",
+        boot_hints,
+        &[
+            ("boot-hides-the-waiting-call", "one hint before the call"),
+            (
+                "boot-hint-ignores-the-key",
+                "the hint went to another handle",
+            ),
+        ],
+    );
 }

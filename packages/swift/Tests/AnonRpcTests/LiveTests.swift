@@ -2,7 +2,7 @@ import AnonRpc
 import Foundation
 import Testing
 
-/// Checks against the live Tor network and mainnet. Run with `ANON_RPC_LIVE=1`, or
+/// Checks against the live Tor, Nym and Nox networks and mainnet. Run with `ANON_RPC_LIVE=1`, or
 /// `TEST_RUNNER_ANON_RPC_LIVE=1` under `xcodebuild test`.
 @Suite(
     .enabled(if: ProcessInfo.processInfo.environment["ANON_RPC_LIVE"] == "1"), .serialized,
@@ -49,13 +49,34 @@ struct LiveTests {
         await #expect { try await fetch.value } throws: { code(of: $0) == .cancelled }
     }
 
-    @Test func readsMainnetsChainIdOverTor() async throws {
+    /// Mainnet's chain ID, read over `worker`.
+    func readsMainnetsChainId(over worker: AnonRpcWorker) async throws {
         var request = URLRequest(url: URL(string: "https://ethereum-rpc.publicnode.com")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#.utf8)
-        let (data, response) = try await Self.worker.data(for: request)
+        let (data, response) = try await worker.data(for: request)
         #expect(response.statusCode == 200)
         #expect(String(decoding: data, as: UTF8.self).contains(#""result":"0x1""#))
+    }
+
+    @Test func readsMainnetsChainIdOverTor() async throws {
+        try await readsMainnetsChainId(over: Self.worker)
+    }
+
+    @Test func readsMainnetsChainIdOverNym() async throws {
+        let dirs = temporaryConfig()
+        let worker = try AnonRpcWorker.nym(
+            config: NymConfig(stateDirectory: dirs.stateDirectory, cacheDirectory: dirs.cacheDirectory))
+        try await worker.ready()
+        try await readsMainnetsChainId(over: worker)
+    }
+
+    @Test func readsMainnetsChainIdOverTheNoxDemoNetwork() async throws {
+        let dirs = temporaryConfig()
+        let worker = try AnonRpcWorker.nox(
+            config: NoxConfig(stateDirectory: dirs.stateDirectory, cacheDirectory: dirs.cacheDirectory))
+        try await worker.ready()
+        try await readsMainnetsChainId(over: worker)
     }
 }

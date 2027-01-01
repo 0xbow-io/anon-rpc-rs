@@ -126,6 +126,20 @@ On web, `AnonRpcWorker.tor()` takes the browser Tor worker's options, as [Web](#
 - Any other member of `init` is a forwarded entry (SPEC §9.1), which crosses to the worker. Its value must be a plain value (§9.4: JSON, plus `undefined`, `Uint8Array` and `ArrayBuffer`), or the `fetch` rejects with a `TypeError`.
 - A `tor()` worker reads `anonOptions.isolationKey` (§9.3) by [the crate's isolation rules](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#isolation). On the web, the Tor worker reads it too.
 
+## Nym and Nox
+
+On iOS and Android, `AnonRpcWorker.nym()` and `AnonRpcWorker.nox()` each start a worker over another network, with the same methods as a Tor worker:
+
+```ts
+const nym = AnonRpcWorker.nym();
+const reduced = AnonRpcWorker.nym({ maxClients: 1, cover: "reduced" });
+const nox = AnonRpcWorker.nox();
+```
+
+Nox is a demo network of 10 nodes that one team runs, so that team could link your calls to your IP address. Use it to try the network, not to protect anyone.
+
+Both take `stateDir`, `cacheDir` and `maxClients`, and `nym` also takes `cover`. By default, each network keeps its state and cache in directories of its own, beside the Tor client's. A `start` takes the same options as `{ nym: {...} }` or `{ nox: {...} }`. On web, run the Nym and Nox bundles by their specifiers. [The crate's README](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#nym-and-nox) describes the options, the defaults, and how isolation and failures differ from Tor. A failed call carries its kind as `nymKind` or `noxKind` in the error's details, and `isTorExitFailure` is false for it.
+
 ## Testing without Tor
 
 On iOS and Android, `AnonRpcWorker.direct()` is a worker that sends every request straight from the device, without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. Use it in your own tests to run your code against local servers without bootstrapping Tor. Its `fetch` reaches loopback and private networks, and it anonymizes nothing, so keep it out of production code. A replacing worker or pool takes `{ direct: true }` as its `start`.
@@ -140,9 +154,9 @@ Both constructors take the following options:
 
 | Option | Taken by | Description |
 | --- | --- | --- |
-| `start` | Both | How every worker starts: `{ tor: torConfig }` or `{ direct: true }`. On web, `{ tor }` or `{ specifier: workerInit }`. |
+| `start` | Both | How every worker starts: `{ tor: torConfig }`, `{ nym: nymConfig }`, `{ nox: noxConfig }` or `{ direct: true }`. On web, `{ tor }` or `{ specifier: workerInit }`. |
 | `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. `pool.group(key, { callTimeoutMs })` sets it for one group, for example one that downloads large files. |
-| `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. A Tor worker whose bootstrap waits to retry at that point fails with `timeout` and a message that gives the bootstrap's last failure. The error carries that failure's `torKind`, such as `ClockSkew`, unless the kind is one of an exit failure. |
+| `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. A Tor, Nym or Nox worker whose bootstrap waits to retry at that point fails with `timeout` and a message that gives the bootstrap's last failure. The error carries that failure's `torKind`, `nymKind` or `noxKind`, such as `ClockSkew`, unless a `torKind` is one of an exit failure. |
 | `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
 | `spare` | `WorkerPool` | How many started workers to keep for groups that have none. Default: `0`. |
 | `idleCloseMs` | `WorkerPool` | How long a group's worker can go with no call pending before it closes. `pool.group(key, { idleCloseMs })` sets it for one group. |

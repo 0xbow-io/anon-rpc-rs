@@ -30,7 +30,7 @@ The [specification](SPEC.md) adds these to upstream's:
 | [Rust](crates/anon-rpc/) | `anon-rpc` | Rust applications |
 | [Specifier CLI](crates/anon-rpc-specifier/) | `anon-rpc-specifier` | macOS, Linux, and Windows |
 
-The native packages run no worker bundles: they send every request over a Tor client in your process, written in this repository, or directly without Tor for tests. The specifier CLI manages the onchain contract that pins a worker's code by hash.
+The native packages run no worker bundles: they send every request over a client in your process, written in this repository, for Tor, the [Nym mixnet](crates/anon-rpc/README.md#nym-and-nox), or Nox, a demo network. For tests, they can also send requests directly. The specifier CLI manages the onchain contract that pins a worker's code by hash.
 
 ## Install
 

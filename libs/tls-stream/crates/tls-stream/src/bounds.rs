@@ -10,7 +10,7 @@ pub const PARTITION_BYTES_MAX: usize = 1 << 10;
 pub(crate) const READ_BYTES_FIRST: usize = 4096;
 pub(crate) const SMALL_READ_BYTES: usize = 4096;
 pub(crate) const ANSWERING_KINDS: usize = 3;
-pub(crate) const REQUESTS_MAX: usize = ANSWERING_KINDS + 1;
+pub(crate) const REQUESTS_MAX: usize = ANSWERING_KINDS + 2;
 pub(crate) const ANSWERS_MAX: usize = ANSWERING_KINDS + 1;
 
 const _: () = assert!(PLAINTEXT_CHUNK_BYTES <= MAX_PLAINTEXT);

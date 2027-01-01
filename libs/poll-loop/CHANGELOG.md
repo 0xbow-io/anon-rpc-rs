@@ -22,8 +22,12 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `Net::poll_heavy` and `HEAVY_STEPS_PER_TURN_MAX`: a task asks for one of a turn's heavy steps before a long poll, so one loop turn runs a bounded amount of CPU-heavy work. `World::set_heavy_deferrals`, `World::heavy_deferrals` and the `heavy-step-never-resumes` canary.
 - `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
+- `NetError::Unsent`: the connection closed before any byte of the request left, so the caller can send it again.
+- `ByteStream::rest`: the caller keeps the stream with no call on it until its next write. The default does nothing.
+
 ### Changed
 
+- `Net::load` and `Net::store` take the directory, and `RuntimeConfig` no longer has a `storage_dir`, so clients with different directories share one loop.
 - The loop thread starts at the first spawn, sleep, stream or helper wait instead of in `Runtime::start`, which no longer fails for a thread that can't start; the first use that needs the thread fails instead.
 - Timer generations are allocated in chunks of 64 slots at the first claim in each, instead of all `TIMERS_MAX` at once.
 - On Apple systems, Linux and Android the loop and helper threads start through `pthread_create` with a 2 MiB stack instead of `std::thread::Builder`, which cost about 44,000 more instructions per thread on macOS. A panic in such a thread reports it as unnamed. They ask for a 64 KiB guard page, and a stack overflow on them no longer prints Rust's message.

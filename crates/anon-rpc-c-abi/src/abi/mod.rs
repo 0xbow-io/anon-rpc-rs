@@ -40,6 +40,8 @@ pub const ANON_RPC_BODY_STREAM: u32 = 2;
 pub const ANON_RPC_INIT_TOR: u32 = 0;
 pub const ANON_RPC_INIT_REPLACING: u32 = 3;
 pub const ANON_RPC_INIT_POOL: u32 = 4;
+pub const ANON_RPC_INIT_NYM: u32 = 5;
+pub const ANON_RPC_INIT_NOX: u32 = 6;
 
 #[repr(C)]
 pub struct AnonRpcBuffer {

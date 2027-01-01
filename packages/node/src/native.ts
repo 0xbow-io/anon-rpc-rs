@@ -25,6 +25,8 @@ interface Head {
 /** The add-on's exports. */
 interface Exports {
   tor(initJson: string): Handle<"worker">;
+  nym(initJson: string): Handle<"worker">;
+  nox(initJson: string): Handle<"worker">;
   direct(): Handle<"worker">;
   replacing(initJson: string): Handle<"worker">;
   ready(worker: Handle<"worker">): Promise<void>;
@@ -163,6 +165,14 @@ export class NativeWorker {
 
   static tor(initJson: string): NativeWorker {
     return new NativeWorker(addon.tor(initJson));
+  }
+
+  static nym(initJson: string): NativeWorker {
+    return new NativeWorker(addon.nym(initJson));
+  }
+
+  static nox(initJson: string): NativeWorker {
+    return new NativeWorker(addon.nox(initJson));
   }
 
   static direct(): NativeWorker {

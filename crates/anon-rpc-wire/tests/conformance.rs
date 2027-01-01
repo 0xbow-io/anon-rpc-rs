@@ -2,10 +2,10 @@ use std::collections::HashSet;
 
 use anon_rpc_catalog::wire::{CATALOG, Def, Form, Ty};
 use anon_rpc_wire::{
-    BufferedRequest, BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, PoolGroup,
-    PoolInit, ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead,
-    ResponseHead, RpcCall, SpecifierInit, TorInit, WireError, WorkerSettings, WorkerStart, log_arg,
-    log_arg_json, value, value_json,
+    BufferedRequest, BufferedResponse, Failure, HttpProviderInit, LogEntry, LogLevel, NoxInit,
+    NymCover, NymInit, PoolGroup, PoolInit, ProviderRequest, ProviderResponse, Redirect,
+    ReplacingInit, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit, WireError,
+    WorkerSettings, WorkerStart, log_arg, log_arg_json, value, value_json,
 };
 use json::{Decode, Encode, Value};
 
@@ -39,9 +39,12 @@ fn declared_names(name: &str, catalog: &[&'static str]) -> Option<Vec<&'static s
     Some(match name {
         "Redirect" => variants::<Redirect>(catalog),
         "LogLevel" => variants::<LogLevel>(catalog),
+        "NymCover" => variants::<NymCover>(catalog),
         "ProviderResponse" => responses(catalog),
         "LogEntry" => fields::<LogEntry>(),
         "TorInit" => fields::<TorInit>(),
+        "NymInit" => fields::<NymInit>(),
+        "NoxInit" => fields::<NoxInit>(),
         "WorkerSettings" => fields::<WorkerSettings>(),
         "SpecifierInit" => fields::<SpecifierInit>(),
         "WorkerStart" => fields::<WorkerStart>(),
@@ -111,6 +114,9 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
         "Redirect" => codec_round_trip::<Redirect>(json),
         "LogLevel" => codec_round_trip::<LogLevel>(json),
         "TorInit" => codec_round_trip::<TorInit>(json),
+        "NymCover" => codec_round_trip::<NymCover>(json),
+        "NymInit" => codec_round_trip::<NymInit>(json),
+        "NoxInit" => codec_round_trip::<NoxInit>(json),
         "RequestHead" => {
             let head: RequestHead =
                 anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;

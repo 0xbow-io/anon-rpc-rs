@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::{Future, poll_fn};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -212,12 +212,12 @@ impl Net for Starved {
         self.inner.connect(address)
     }
 
-    fn load(&self, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
-        self.inner.load(key)
+    fn load(&self, dir: &Path, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
+        self.inner.load(dir, key)
     }
 
-    fn store(&self, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
-        self.inner.store(key, bytes)
+    fn store(&self, dir: &Path, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
+        self.inner.store(dir, key, bytes)
     }
 }
 

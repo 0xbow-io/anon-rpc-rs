@@ -1,6 +1,6 @@
 use std::{fmt, sync::Arc};
 
-use crate::Value;
+use crate::{Value, network::is_kind_field};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -42,6 +42,7 @@ pub struct Error {
     message: Arc<str>,
     worker_code: Option<Arc<str>>,
     details: Arc<[(String, Value)]>,
+    unsent: bool,
 }
 
 impl Error {
@@ -51,6 +52,7 @@ impl Error {
             message: message.into(),
             worker_code: None,
             details: Arc::new([]),
+            unsent: false,
         }
     }
 
@@ -61,6 +63,18 @@ impl Error {
 
     pub fn provider(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::NetworkError, message.into())
+    }
+
+    pub(crate) fn unsent() -> Self {
+        let unsent = Self::new(ErrorCode::NetworkError, "HTTP: connection reset");
+        Self {
+            unsent: true,
+            ..unsent
+        }
+    }
+
+    pub(crate) fn is_unsent(&self) -> bool {
+        self.unsent
     }
 
     pub(crate) fn closed() -> Self {
@@ -79,13 +93,13 @@ impl Error {
         &self.details
     }
 
-    pub(crate) fn without_tor_kind(&self) -> Self {
+    pub(crate) fn without_network_kind(&self) -> Self {
         let mut error = self.clone();
-        if self.details.iter().any(|(name, _)| name == "torKind") {
+        if self.details.iter().any(|(name, _)| is_kind_field(name)) {
             error.details = self
                 .details
                 .iter()
-                .filter(|(name, _)| name != "torKind")
+                .filter(|(name, _)| !is_kind_field(name))
                 .cloned()
                 .collect();
         }

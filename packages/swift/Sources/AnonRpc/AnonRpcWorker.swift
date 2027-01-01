@@ -41,6 +41,44 @@ public final class AnonRpcWorker: Sendable {
         return AnonRpcWorker(handle: worker)
     }
 
+    /// Start a worker over a native Nym client and begin connecting in the
+    /// background. Returns at once, and throws as `tor(config:)` does, or
+    /// `unsupported` for a `maxClients` below 1.
+    public static func nym(config: NymConfig = .default) throws -> AnonRpcWorker {
+        try nym(wire: Start.nym(config).wire().nym!)
+    }
+
+    /// `nym(config:)` from its wire document. Directories it leaves out are
+    /// this device's.
+    @_spi(AnonRpcWire) public static func nym(wire document: NymInit) throws -> AnonRpcWorker {
+        requireMatchingLibrary()
+        let json = try WorkerStart(nym: document).nym!.wire()
+        var worker: UInt64 = 0
+        var error = AnonRpcBuffer()
+        let status = withBytes(of: json) { anon_rpc_worker_nym($0, $1, &worker, &error) }
+        try check(status, error)
+        return AnonRpcWorker(handle: worker)
+    }
+
+    /// Start a worker over a native client of the Nox demo network, a testnet
+    /// of a few nodes that one team runs. Don't rely on it for privacy. Returns
+    /// and throws as `nym(config:)` does.
+    public static func nox(config: NoxConfig = .default) throws -> AnonRpcWorker {
+        try nox(wire: Start.nox(config).wire().nox!)
+    }
+
+    /// `nox(config:)` from its wire document. Directories it leaves out are
+    /// this device's.
+    @_spi(AnonRpcWire) public static func nox(wire document: NoxInit) throws -> AnonRpcWorker {
+        requireMatchingLibrary()
+        let json = try WorkerStart(nox: document).nox!.wire()
+        var worker: UInt64 = 0
+        var error = AnonRpcBuffer()
+        let status = withBytes(of: json) { anon_rpc_worker_nox($0, $1, &worker, &error) }
+        try check(status, error)
+        return AnonRpcWorker(handle: worker)
+    }
+
     /// Start a worker that sends every call straight from this device,
     /// without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests`
     /// does. It is for tests: run your code against local servers without

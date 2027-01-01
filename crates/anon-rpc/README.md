@@ -1,6 +1,6 @@
 # anon-rpc
 
-Tor-anonymized HTTP for Rust applications. `AnonRpcWorker` follows the JavaScript `AnonRpcWorker` of the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. `AnonRpcWorker::tor` sends every request over a Tor client running in your process, [`anon-rpc-tor-native`](../anon-rpc-tor-native/README.md), which is written in this repository.
+Anonymized HTTP for Rust applications, over Tor, the Nym mixnet, or the Nox demo network. `AnonRpcWorker` follows the JavaScript `AnonRpcWorker` of the [anon-rpc specification](https://github.com/0xbow-io/anon-rpc-rs/blob/main/SPEC.md): construct it, optionally await `ready`, call `fetch`, pull logs, and `close`. `AnonRpcWorker::tor` sends every request over a Tor client running in your process, [`anon-rpc-tor-native`](../anon-rpc-tor-native/README.md), which is written in this repository. [Nym and Nox](#nym-and-nox) describes the other two networks, whose clients are also written here.
 
 ## Install
 
@@ -66,7 +66,66 @@ let provider = alloy_provider::ProviderBuilder::new().connect_client(client);
 
 ## Features
 
-`tor`, on by default, provides `AnonRpcWorker::tor` and `TorConfig` and links the Tor client. With `default-features = false`, the crate leaves out the Tor client and keeps everything else.
+Each network is a feature, and all three are on by default. With `default-features = false`, the crate leaves out all three clients and keeps everything else, and you add back the ones you want.
+
+| Feature | Provides |
+| --- | --- |
+| `tor` | `AnonRpcWorker::tor` and `TorConfig` |
+| `nym` | `AnonRpcWorker::nym`, `NymConfig` and `NymCover` |
+| `nox` | `AnonRpcWorker::nox` and `NoxConfig` |
+
+## Nym and Nox
+
+`AnonRpcWorker::nym` and `AnonRpcWorker::nox` start a worker the way `tor` does, and `fetch`, `ready`, logs, pools and replacing workers are the same over each network. TLS to your RPC provider runs inside your process, so an exit sees the provider's host name and only ciphertext.
+
+- **Nym** sends your traffic through the [Nym mixnet](https://nym.com). The client accepts a network directory only when at least two of the network's three signers signed it and every record in it matches their signature.
+- **Nox** is a demo network: a testnet of 10 nodes that one team runs, so that team could link your calls to your IP address. Use it to try the network, not to protect anyone.
+
+```rust,no_run
+# #[cfg(feature = "nym")]
+# fn start() {
+use anon_rpc::{AnonRpcWorker, NymConfig};
+
+let worker = AnonRpcWorker::nym(NymConfig::default());
+# }
+# fn main() {}
+```
+
+Both configs take `state_dir`, `cache_dir` and `max_clients`, and `NymConfig` also takes `cover`:
+
+| Field | Nym | Nox |
+| --- | --- | --- |
+| `state_dir` | `anon-rpc/nym-state` in the platform's local data directory. It holds the chosen gateway and the exits that failed in the last hour. | `anon-rpc/nox-state` |
+| `cache_dir` | `anon-rpc/nym-cache` in the platform's cache directory. It holds the checked network directory. | `anon-rpc/nox-cache` |
+| `max_clients` | 2 on iOS and Android, 4 elsewhere, and at most 16 | 8, which is also the most |
+| `cover` | `NymCover::Full` sends cover traffic at the rate that Nym recommends, whether or not a call is running. `NymCover::Reduced` sends less, which saves data and battery and makes your calls easier to tell from cover. | None: Nox has no cover traffic, so its entry node sees when you make calls. |
+
+Workers in one process with equal configs share one client. The rest of this section describes how these networks differ from Tor:
+
+- **Isolation.** Each isolation key gets a client of its own, with its own identity and exit, and the client's network session. A new key costs a full start, and a Nym client keeps sending cover traffic until it closes, so use one key per identity and not one per request. When `max_clients` clients are open, a new key closes the one that has been idle longest. When none is idle, the call waits. On Nym, a key that has used its client for 6 seconds sends its next calls to the queue while another key waits, so keys that never pause take turns. A Nym call fails after 60 seconds, and a Nox call after 30 seconds, with `queue-full` and the kind `ClientLimit`.
+- **Idle time.** A Nym client closes 90 seconds after its last call ends, and the next call starts another. After a second key has started, the worker also keeps one Nym client ready for the next new key. That client counts toward `max_clients` and sends cover traffic for up to 90 seconds. The worker can't tell when a phone app goes to the background, so call `close` there to stop the cover traffic, and start another worker when the app returns. A connection that a Nox client keeps for a later call closes after 60 seconds.
+- **Failures.** `Error::details()` carries `nymKind` or `noxKind` in place of `torKind`, and `Error::is_tor_exit_failure()` is false. As over Tor, a call whose request might have left has no kind. Neither has a Nym call whose stream was lost after the exit connected.
+- **No fallback.** A call that can't use the network you chose fails. It never goes out over another network or directly.
+- **Lost handshakes.** A round trip through the Nym mixnet can outlast the time that a server keeps a half-open connection, and the server then resets it. When that happens during the TLS handshake, the worker connects once more, because no byte of the request has left.
+- **Hosts.** `.onion` hosts work over Tor only. A Nox exit accepts only `https` on port 443, and the worker refuses other targets itself.
+
+The kinds are the following:
+
+| Kind | Network | Meaning |
+| --- | --- | --- |
+| `DirectoryUnavailable` | Both | No directory source answered. |
+| `DirectoryUntrusted` | Both | The sources disagree, or a signature or proof failed. |
+| `DirectoryStale` | Both | The directory is out of date. |
+| `ClockSkew` | Both | The device's clock disagrees with the network's. |
+| `GatewayUnavailable`, `GatewayIdentity` | Both | The entry node didn't answer, or answered with the wrong key. |
+| `CredentialsRequired` | Nym | The gateway asks for payment. |
+| `ExitUnavailable`, `ExitRefused` | Both | No exit forwards traffic, or the exit's policy refuses the target. |
+| `ReplyBlocksExhausted` | Both | The client ran out of the blocks that carry replies back. |
+| `StreamTimeout` | Both | The stream didn't progress in time. |
+| `ClientLimit` | Both | Every client is busy. |
+| `RemoteHostNotFound`, `RemoteConnectionRefused`, `RemoteStreamReset` | Nym | The destination's name or address failed before the stream connected. |
+| `InvalidStreamTarget` | Nym | The host name isn't valid. |
+| `LocalNetworkError`, `PersistentStateAccessFailed`, `Internal` | Nym | The device's network, its storage, or the client failed. |
 
 ## Specifiers
 
@@ -171,7 +230,7 @@ They supervise each call as follows:
 
 - **Call deadline.** `call_timeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.
 - **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `Error::is_tor_exit_failure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
-- **Start failures.** A start that fails retires the worker, and the next call starts another. A Tor worker that isn't ready within `ready_timeout` fails with `timeout` and the `torKind` of its bootstrap's last failure, unless that kind is one of an exit failure.
+- **Start failures.** A start that fails retires the worker, and the next call starts another. A Tor, Nym or Nox worker that isn't ready within `ready_timeout` fails with `timeout` and the `torKind`, `nymKind` or `noxKind` of its bootstrap's last failure, unless a `torKind` is one of an exit failure.
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 

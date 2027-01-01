@@ -196,6 +196,115 @@ class TorInit {
   };
 }
 
+/// How much cover traffic a Nym client sends while it is open.
+enum NymCover {
+  /// The rate the Nym network recommends, whether or not a call is running.
+  full('full'),
+  /// A lower rate that saves battery and data, and hides less about when calls run.
+  reduced('reduced');
+
+  const NymCover(this.wire);
+
+  /// The member's JSON spelling.
+  final String wire;
+
+  static NymCover fromJson(Object? json) {
+    for (final value in values) {
+      if (value.wire == json) return value;
+    }
+    throw _invalid('NymCover');
+  }
+
+  Object? toJson() => wire;
+}
+
+/// The configuration of `anon_rpc_worker_nym`.
+class NymInit {
+  const NymInit({this.stateDir, this.cacheDir, this.dataRoot, this.cacheRoot, this.maxClients, this.cover});
+
+  /// Persistent state, such as the chosen gateway; by default `anon-rpc/nym-state` under `data_root`.
+  final String? stateDir;
+
+  /// The verified network directory, which can be downloaded again; by default `anon-rpc/nym-cache` under `cache_root`.
+  final String? cacheDir;
+
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.
+  final String? dataRoot;
+
+  /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.
+  final String? cacheRoot;
+
+  /// The most clients open at once, one for each isolation key: a whole number, at least 1, or the call fails with
+  /// `unsupported`. At the limit a new key closes the client that has been idle longest. The network's own limit when
+  /// absent.
+  final double? maxClients;
+
+  /// How much cover traffic each client sends; `full` when absent.
+  final NymCover? cover;
+
+  factory NymInit.fromJson(Object? json) {
+    final o = _object(json, 'NymInit', const {'state_dir', 'cache_dir', 'data_root', 'cache_root', 'max_clients', 'cover'});
+    return NymInit(
+      stateDir: o['state_dir'] == null ? null : _string(o['state_dir'], 'NymInit'),
+      cacheDir: o['cache_dir'] == null ? null : _string(o['cache_dir'], 'NymInit'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'NymInit'),
+      cacheRoot: o['cache_root'] == null ? null : _string(o['cache_root'], 'NymInit'),
+      maxClients: o['max_clients'] == null ? null : _number(o['max_clients'], 'NymInit'),
+      cover: o['cover'] == null ? null : NymCover.fromJson(o['cover']),
+    );
+  }
+
+  Object? toJson() => {
+    'state_dir': ?stateDir,
+    'cache_dir': ?cacheDir,
+    'data_root': ?dataRoot,
+    'cache_root': ?cacheRoot,
+    if (maxClients case final maxClients?) 'max_clients': _finite(maxClients),
+    if (cover case final cover?) 'cover': cover.toJson(),
+  };
+}
+
+/// The configuration of `anon_rpc_worker_nox`. Nox is a demo network: a testnet of few nodes that one team runs.
+class NoxInit {
+  const NoxInit({this.stateDir, this.cacheDir, this.dataRoot, this.cacheRoot, this.maxClients});
+
+  /// Persistent state; by default `anon-rpc/nox-state` under `data_root`.
+  final String? stateDir;
+
+  /// The network directory, which can be downloaded again; by default `anon-rpc/nox-cache` under `cache_root`.
+  final String? cacheDir;
+
+  /// The app's data directory, which anon-rpc keeps its files under; the platform's local data directory when absent.
+  final String? dataRoot;
+
+  /// The app's cache directory, which anon-rpc keeps its cache under; the platform's cache directory when absent.
+  final String? cacheRoot;
+
+  /// The most clients open at once, one for each isolation key: a whole number, at least 1, or the call fails with
+  /// `unsupported`. At the limit a new key closes the client that has been idle longest. The network's own limit when
+  /// absent.
+  final double? maxClients;
+
+  factory NoxInit.fromJson(Object? json) {
+    final o = _object(json, 'NoxInit', const {'state_dir', 'cache_dir', 'data_root', 'cache_root', 'max_clients'});
+    return NoxInit(
+      stateDir: o['state_dir'] == null ? null : _string(o['state_dir'], 'NoxInit'),
+      cacheDir: o['cache_dir'] == null ? null : _string(o['cache_dir'], 'NoxInit'),
+      dataRoot: o['data_root'] == null ? null : _string(o['data_root'], 'NoxInit'),
+      cacheRoot: o['cache_root'] == null ? null : _string(o['cache_root'], 'NoxInit'),
+      maxClients: o['max_clients'] == null ? null : _number(o['max_clients'], 'NoxInit'),
+    );
+  }
+
+  Object? toJson() => {
+    'state_dir': ?stateDir,
+    'cache_dir': ?cacheDir,
+    'data_root': ?dataRoot,
+    'cache_root': ?cacheRoot,
+    if (maxClients case final maxClients?) 'max_clients': _finite(maxClients),
+  };
+}
+
 /// The settings of a worker started from bundle bytes, which only a browser lane runs.
 class WorkerSettings {
   const WorkerSettings({this.config = absent, this.storageDir, this.dataRoot, this.allowPrivateNetworks});
@@ -286,7 +395,7 @@ class SpecifierInit {
 /// How a replacing worker or a pool starts each worker: exactly one of its fields, as the matching constructor takes
 /// it. A `direct` of false names no start.
 class WorkerStart {
-  const WorkerStart({this.tor, this.specifier, this.bundle, this.direct});
+  const WorkerStart({this.tor, this.specifier, this.bundle, this.direct, this.nym, this.nox});
 
   /// Start each worker over a native Tor client, as `anon_rpc_worker_tor`.
   final TorInit? tor;
@@ -302,13 +411,21 @@ class WorkerStart {
   /// from this device.
   final bool? direct;
 
+  /// Start each worker over a native Nym client, as `anon_rpc_worker_nym`.
+  final NymInit? nym;
+
+  /// Start each worker over a native client of the Nox demo network, as `anon_rpc_worker_nox`.
+  final NoxInit? nox;
+
   factory WorkerStart.fromJson(Object? json) {
-    final o = _object(json, 'WorkerStart', const {'tor', 'specifier', 'bundle', 'direct'});
+    final o = _object(json, 'WorkerStart', const {'tor', 'specifier', 'bundle', 'direct', 'nym', 'nox'});
     return WorkerStart(
       tor: o['tor'] == null ? null : TorInit.fromJson(o['tor']),
       specifier: o['specifier'] == null ? null : SpecifierInit.fromJson(o['specifier']),
       bundle: o['bundle'] == null ? null : WorkerSettings.fromJson(o['bundle']),
       direct: o['direct'] == null ? null : _bool(o['direct'], 'WorkerStart'),
+      nym: o['nym'] == null ? null : NymInit.fromJson(o['nym']),
+      nox: o['nox'] == null ? null : NoxInit.fromJson(o['nox']),
     );
   }
 
@@ -317,6 +434,8 @@ class WorkerStart {
     if (specifier case final specifier?) 'specifier': specifier.toJson(),
     if (bundle case final bundle?) 'bundle': bundle.toJson(),
     'direct': ?direct,
+    if (nym case final nym?) 'nym': nym.toJson(),
+    if (nox case final nox?) 'nox': nox.toJson(),
   };
 }
 
@@ -703,7 +822,7 @@ class Failure {
   /// The code an embedded worker failed with, intact, when it gave one.
   final String? workerCode;
 
-  /// The failure's other properties (§8), a plain object, such as `torKind`, when it has any.
+  /// The failure's other properties (§8), a plain object, such as `torKind`, `nymKind` or `noxKind`, when it has any.
   final Object? details;
 
   factory Failure.fromJson(Object? json) {
@@ -828,6 +947,9 @@ Object? roundTrip(String name, Object? json) => switch (name) {
   'LogArg' => encodeLogArg(decodeLogArg(json)),
   'LogEntry' => LogEntry.fromJson(json).toJson(),
   'TorInit' => TorInit.fromJson(json).toJson(),
+  'NymCover' => NymCover.fromJson(json).toJson(),
+  'NymInit' => NymInit.fromJson(json).toJson(),
+  'NoxInit' => NoxInit.fromJson(json).toJson(),
   'WorkerSettings' => WorkerSettings.fromJson(json).toJson(),
   'SpecifierInit' => SpecifierInit.fromJson(json).toJson(),
   'WorkerStart' => WorkerStart.fromJson(json).toJson(),

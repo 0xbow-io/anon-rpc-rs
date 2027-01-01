@@ -66,7 +66,6 @@ fn entries(bytes: &[u8]) -> usize {
 fn boot(root: &Path, settle_ms: u64, done: impl Fn() -> bool) -> u64 {
     let config = RuntimeConfig {
         name: "live-append".into(),
-        storage_dir: None,
     };
     let runtime = Runtime::start(config).expect("the runtime");
     let net: Arc<dyn Net> = Arc::new(runtime.clone());

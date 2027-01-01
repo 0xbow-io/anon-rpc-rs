@@ -1,6 +1,6 @@
 # Worker isolation outside the browser
 
-The native packages send every request over a Tor client that this repository writes in Rust and that runs in your process. The `anon-rpc` crate also has a direct path for tests, which skips Tor. Neither runs a worker bundle. SPEC §6 governs how a harness runs a worker's code, so in a native host it has nothing to confine, and the native packages don't claim §3.1 harness conformance.
+The native packages send every request over a Tor, Nym or Nox client that this repository writes in Rust and that runs in your process. The `anon-rpc` crate also has a direct path for tests, which skips them. None of them runs a worker bundle. SPEC §6 governs how a harness runs a worker's code, so in a native host it has nothing to confine, and the native packages don't claim §3.1 harness conformance.
 
 The browser lanes are JavaScript harnesses and keep running bundles by address: the web harness, the browser extension harness, and React Native on the web. A browser gets §6 isolation from a Web Worker in a null-origin iframe.
 

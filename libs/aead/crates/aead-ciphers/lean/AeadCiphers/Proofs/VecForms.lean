@@ -121,12 +121,13 @@ def openVecForm {ε : Type} (unauthentic : ε) (sealed : Slice Std.U8)
 
 /-- Every AEAD's vector `open`: the last 16 octets split off as the tag, and the rest copied into
 a vector and opened in place by `f`. `P` holds of the ciphertext, the tag and the plaintext `f`
-returns, and `Q` of the ciphertext, the tag and its error. -/
-theorem open_vec_form {ε : Type} (unauthentic : ε) (sealed : Slice Std.U8)
+returns, and `Q` of the ciphertext, the tag and its error. `f` need meet them only on a ciphertext
+16 octets shorter than the input, or shorter still. -/
+theorem open_vec_form_within {ε : Type} (unauthentic : ε) (sealed : Slice Std.U8)
     (P : List Std.U8 → Array Std.U8 16#usize → List Std.U8 → Prop)
     (Q : List Std.U8 → Array Std.U8 16#usize → ε → Prop)
     (f : Slice Std.U8 → Array Std.U8 16#usize → Result (core.result.Result Unit ε × Slice Std.U8))
-    (hf : ∀ b tag, f b tag ⦃ r =>
+    (hf : ∀ b tag, b.length + 16 ≤ sealed.length → f b tag ⦃ r =>
       match r.1 with
       | .Ok _ => P b.val tag r.2.val
       | .Err e => Q b.val tag e ⦄) :
@@ -169,7 +170,12 @@ theorem open_vec_form {ε : Type} (unauthentic : ε) (sealed : Slice Std.U8)
       apply Aeneas.Std.Array.ext
       rw [Array.from_slice_val _ _ (by simp [htgl, hsv]; omega), lastTag, Array.make_val, htg, hsv]
     rw [hexp]
-    apply WP.spec_bind (hf v.slice (lastTag sealed hle))
+    have hvl : v.slice.length + 16 ≤ sealed.length := by
+      have : v.slice.val = sealed.val.take (sealed.length - 16) := by rw [← hsv, ← hct, ← hv]
+      have h1 : v.slice.length = v.slice.val.length := rfl
+      have h2 : sealed.length = sealed.val.length := rfl
+      rw [h1, this, List.length_take, ← h2]; omega
+    apply WP.spec_bind (hf v.slice (lastTag sealed hle) hvl)
     rintro ⟨r1, s1⟩ hr
     have hvs : v.slice.val = sealed.val.take (sealed.length - 16) := by
       rw [← hsv, ← hct, ← hv]
@@ -205,5 +211,22 @@ theorem open_vec_form {ε : Type} (unauthentic : ε) (sealed : Slice Std.U8)
         core.convert.FromSame.from]
       rw [bind_tc_ok, WP.spec_ok]
       exact hr
+
+/-- `open_vec_form_within` for an `f` that meets `P` and `Q` on every ciphertext. -/
+theorem open_vec_form {ε : Type} (unauthentic : ε) (sealed : Slice Std.U8)
+    (P : List Std.U8 → Array Std.U8 16#usize → List Std.U8 → Prop)
+    (Q : List Std.U8 → Array Std.U8 16#usize → ε → Prop)
+    (f : Slice Std.U8 → Array Std.U8 16#usize → Result (core.result.Result Unit ε × Slice Std.U8))
+    (hf : ∀ b tag, f b tag ⦃ r =>
+      match r.1 with
+      | .Ok _ => P b.val tag r.2.val
+      | .Err e => Q b.val tag e ⦄) :
+    openVecForm unauthentic sealed f ⦃ r =>
+      if h : 16 ≤ sealed.length then
+        match r with
+        | .Ok v => P (sealed.val.take (sealed.length - 16)) (lastTag sealed h) v.val
+        | .Err e => Q (sealed.val.take (sealed.length - 16)) (lastTag sealed h) e
+      else r = .Err unauthentic ⦄ :=
+  open_vec_form_within unauthentic sealed P Q f (fun b tag _ => hf b tag)
 
 end AeadCiphers.VecForms

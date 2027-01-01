@@ -2,7 +2,8 @@
 The functions the WebAssembly extraction leaves external, written by hand. `check.sh` fails when
 the extraction needs any other.
 
-ecc-25519's are that crate's WebAssembly extraction's (`Ecc25519.Wasm32.Funs`), bound here under
+ecc-field's `Fe::mul`, and the zero `Fe::wipe` leaves, are that crate's own extraction's for the
+target, bound as the host's are. ecc-25519's are that crate's WebAssembly extraction's (`Ecc25519.Wasm32.Funs`), bound here under
 the names the code uses, with `FieldElement::ONE` and `FieldElement::ZERO` wrapped in `ok` as the
 host's are. `carry_over` fails when the extraction reaches a host function that has a WebAssembly
 counterpart, so none is missing. ecc-field's `dit::no_dit::Guard::set` does nothing on a target
@@ -46,9 +47,26 @@ def ecc_25519.field.radix25.FieldElement.ZERO : Result _root_.ecc_25519.wasm32.f
 @[reducible] def ecc_25519.field.radix25.FieldElement.to_bytes := @_root_.ecc_25519.wasm32.field.radix25.FieldElement.to_bytes
 @[reducible] def ecc_25519.wipe.EdwardsPoint.wipe := @_root_.ecc_25519.wasm32.wipe.EdwardsPoint.wipe
 @[reducible] def ecc_25519.wipe.FieldElement.wipe := @_root_.ecc_25519.wasm32.wipe.FieldElement.wipe
+@[reducible] def ecc_25519.scalar.Order.Insts.Ecc_fieldElementFieldParams4.MODULUS := @_root_.ecc_25519.wasm32.scalar.Order.Insts.Ecc_fieldElementFieldParams4.MODULUS
+@[reducible] def ecc_25519.scalar.from_bytes_reduced := @_root_.ecc_25519.wasm32.scalar.from_bytes_reduced
+@[reducible] def ecc_25519.scalar.from_canonical_bytes := @_root_.ecc_25519.wasm32.scalar.from_canonical_bytes
+@[reducible] def ecc_25519.scalar.to_bytes := @_root_.ecc_25519.wasm32.scalar.to_bytes
 
 @[rust_fun "ecc_field::dit::no_dit::{ecc_field::dit::no_dit::Guard}::set"]
 def ecc_field.dit.no_dit.Guard.set : Result ecc_field.dit.no_dit.Guard :=
   ok ()
+
+section
+variable {F : Type _} {N : Std.Usize} (inst : ecc_field.element.FieldParams F N)
+
+def ecc_field.element.Fe.mul (a b : _root_.ecc_field.element.Fe F N) :
+    Result (_root_.ecc_field.element.Fe F N) :=
+  _root_.ecc_field.wasm32.element.Fe.mul inst.toEccField a b
+
+def ecc_field.wipe.Fe.wipe (_x : _root_.ecc_field.element.Fe F N) :
+    Result (_root_.ecc_field.element.Fe F N) :=
+  _root_.ecc_field.wasm32.element.Fe.ZERO inst.toEccField
+
+end
 
 end x25519.wasm32

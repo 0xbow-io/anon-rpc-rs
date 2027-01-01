@@ -418,6 +418,25 @@ def gcmAd (flip : Option Nat) (fs : Fields) : Except String Outcome := do
            (← fs.hex "aad") tag,
          expected := if flip.isSome then none else pt }
 
+/-- `gcm-siv-seal key=<32> nonce=<12> aad=<A> pt=<P> out=<C || T | error>`: RFC 8452 section 4's
+encryption with a 32-octet key-generating key, compared as the ciphertext with the tag appended. -/
+def gcmSivSeal (fs : Fields) : Except String Outcome := do
+  let r := GcmSiv.encrypt (← fs.vec "key" (4 * Aes.aes256.Nk)) (← fs.vec "nonce" 12) (← fs.hex "pt")
+    (← fs.hex "aad")
+  pure { got := r.map fun (c, t) => c ++ toBytes t, expected := ← fs.hexOrError "out" }
+
+/-- `gcm-siv-open key=<32> nonce=<12> aad=<A> out=<C || T> pt=<P | error>`: section 5's
+decryption of the ciphertext with its last 16 octets as the tag. -/
+def gcmSivOpen (flip : Option Nat) (fs : Fields) : Except String Outcome := do
+  let out ← fs.hex "out"
+  let out := match flip with | some i => flipTagBit out 16 i | none => out
+  if out.size < 16 then throw s!"field 'out' is {out.size} octets, shorter than a tag"
+  let some t := toVector? (slice out (out.size - 16) out.size) 16 | throw "bad tag"
+  let pt ← fs.hexOrError "pt"
+  pure { got := GcmSiv.decrypt (← fs.vec "key" (4 * Aes.aes256.Nk)) (← fs.vec "nonce" 12)
+           (slice out 0 (out.size - 16)) (← fs.hex "aad") t,
+         expected := if flip.isSome then none else pt }
+
 def suites : List (String × Tls13.CipherSuite) :=
   [("TLS_AES_128_GCM_SHA256", .aes128GcmSha256), ("TLS_AES_256_GCM_SHA384", .aes256GcmSha384),
    ("TLS_CHACHA20_POLY1305_SHA256", .chacha20Poly1305Sha256)]
@@ -490,13 +509,16 @@ def evaluators : List (String × (Option Nat → Fields → Except String Outcom
     ("gcm-ae", fun _ => gcmAe),
     ("gcm-tag", fun _ => gcmTag),
     ("gcm-ad", gcmAd),
+    ("gcm-siv-seal", fun _ => gcmSivSeal),
+    ("gcm-siv-open", gcmSivOpen),
     ("tls13-nonce", fun _ => tlsNonce),
     ("tls13-protect", fun _ => tlsProtect),
     ("tls13-deprotect", tlsDeprotect) ]
 
 /-- The functions whose successful vectors are rerun with a tag bit flipped. -/
 def flippable : List String :=
-  ["chacha-aead-open", "xchacha-aead-open", "aead-open", "gcm-ad", "tls13-deprotect"]
+  ["chacha-aead-open", "xchacha-aead-open", "aead-open", "gcm-ad", "gcm-siv-open",
+   "tls13-deprotect"]
 
 /-- Evaluates a vector line: `[]` for a blank or comment line, else each function name it ran
 with its outcome (two for a flippable function expected to succeed). `number` picks the flipped

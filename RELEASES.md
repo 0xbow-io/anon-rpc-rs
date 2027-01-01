@@ -88,6 +88,24 @@ keep their own changelogs, and specification changes are in the
 
 ### Every native package
 
+- **Added: the Nym mixnet.** `AnonRpcWorker.nym()` starts a worker that
+  sends its calls through the Nym mixnet, with a client written in this
+  repository. TLS to your RPC provider runs in your process. The client
+  accepts a network directory only when two of the network's three signers
+  signed it. It sends cover traffic at the rate that Nym recommends, or
+  less with the `reduced` cover, and closes 90 seconds after its last
+  connection. Rust starts it with `AnonRpcWorker::nym`, and
+  the C ABI with `anon_rpc_worker_nym`.
+- **Added: the Nox demo network.** `AnonRpcWorker.nox()` starts a worker
+  over Nox, a testnet of 10 nodes that one team runs. That team could link
+  your calls to your IP address, so use it to try the network and not to
+  protect anyone. Rust starts it with `AnonRpcWorker::nox`, and the C ABI
+  with `anon_rpc_worker_nox`.
+- **Added: `nymKind` and `noxKind` in an error's details.** They tell why
+  a network failed a call, as `torKind` does for Tor. A call that can't
+  use the network you chose fails, and never goes out over another
+  network or directly. Replacing workers and pools take `nym` and `nox`
+  starts.
 - **Added: HTTP/2 for `https` calls.** Calls to the same origin and
   isolation key that wait together offer `h2` and `http/1.1`, and when the
   server picks `h2` they share one connection, each on its own stream. A

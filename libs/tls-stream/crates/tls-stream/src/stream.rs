@@ -1,7 +1,7 @@
 use core::future::Future;
 use core::marker::PhantomData;
 use core::pin::Pin;
-use core::task::{Context, Poll};
+use core::task::{Context, Poll, Waker};
 use std::future::poll_fn;
 use std::io::ErrorKind;
 use std::sync::Arc;
@@ -525,5 +525,14 @@ impl<S: ByteStream> ByteStream for TlsStream<S> {
             Life::Closed => Poll::Ready(Ok(())),
             Life::Handshaking | Life::Open | Life::Closing => Poll::Pending,
         }
+    }
+
+    fn rest(&mut self) -> bool {
+        if !matches!(self.life, Life::Open) || self.writing {
+            return false;
+        }
+        self.send(Request::Rest);
+        self.drive(&mut Context::from_waker(Waker::noop()));
+        matches!(self.life, Life::Open)
     }
 }

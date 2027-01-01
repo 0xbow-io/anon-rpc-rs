@@ -184,7 +184,6 @@ fn ours(net: &Arc<dyn Net>, config: &Arc<TlsConfig>, name: &str) -> bool {
 fn server_names_follow_rustls() {
     let runtime = Runtime::start(RuntimeConfig {
         name: "tls-stream-names".to_owned(),
-        storage_dir: None,
     })
     .expect("the loop starts");
     let net: Arc<dyn Net> = Arc::new(runtime.clone());

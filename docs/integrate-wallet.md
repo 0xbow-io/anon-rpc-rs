@@ -208,8 +208,8 @@ follows:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | passthrough | No (reference) | mainnet | none | Runs | Runs | Runs | Does not run |
 | Tor | Tor | mainnet | `gateways`, no default | Runs (Chromium, Firefox, Safari) | Runs | Runs | Does not run; `tor()` runs the same Tor client natively |
-| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
-| Nox | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run |
+| Nym | Nym mixnet | mainnet | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run; `nym()` runs a client written in this repository |
+| Nox, a demo network | Sphinx mixnet over KPS | Sepolia | none | Runs (Chromium, Firefox) | Runs | Runs | Does not run; `nox()` runs a client written in this repository |
 
 Nym runs with `config` left undefined. Your app must handle the following
 behaviors, some specific to Nym and some shared by every worker:
@@ -264,7 +264,9 @@ in the extension harness README.
 The Rust crate [`anon-rpc`](../crates/anon-rpc/) sends requests over a
 native Tor client with `AnonRpcWorker::tor`. Native packages run no worker
 bundles, so they have no address or bundle constructor. Their
-`AnonRpcWorker.tor()` runs the Tor client of `anon-rpc-tor-native`, and
+`AnonRpcWorker.tor()` runs the Tor client of `anon-rpc-tor-native`,
+`AnonRpcWorker.nym()` and `AnonRpcWorker.nox()` run clients for
+[Nym and Nox](../crates/anon-rpc/README.md#nym-and-nox), and
 `AnonRpcWorker.direct()` sends calls without anonymity, for tests. Native apps get the same `AnonRpcWorker` from
 packages over the crate:
 

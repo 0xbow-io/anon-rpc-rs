@@ -1,6 +1,6 @@
 # @0xbow/anon-rpc-rs-node
 
-Anonymized HTTP for Node applications. `AnonRpcWorker` follows the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Start it with `AnonRpcWorker.tor()`, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker sends every request over a native Tor client inside your process, which comes from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
+Anonymized HTTP for Node applications. `AnonRpcWorker` follows the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Start it with `AnonRpcWorker.tor()`, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker sends every request over a native Tor client inside your process, or a native [Nym or Nox](#nym-and-nox) client, which comes from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
 
 Worker bundles, which a specifier address names, run only in the browser harnesses, so this package has no address or bundle constructor.
 
@@ -134,6 +134,20 @@ Failures are `RpcError` objects. Each `code` is one of the specification's error
 
 `AnonRpcWorker.tor({ stateDir, cacheDir })` sets the directories the Tor client uses. By default, state lives in `anon-rpc/tor-state` in the platform's local data directory and the cache in `anon-rpc/tor-cache` in the platform's cache directory. Workers in one process on the same pair of directories share one Tor client, which closes with the last of them, and each still builds its own circuits and connections. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
+## Nym and Nox
+
+`AnonRpcWorker.nym()` and `AnonRpcWorker.nox()` each start a worker over another network, with the same methods as a Tor worker:
+
+```ts
+const nym = AnonRpcWorker.nym();
+const reduced = AnonRpcWorker.nym({ maxClients: 2, cover: "reduced" });
+const nox = AnonRpcWorker.nox();
+```
+
+Nox is a demo network of 10 nodes that one team runs, so that team could link your calls to your IP address. Use it to try the network, not to protect anyone.
+
+Both take `stateDir`, `cacheDir` and `maxClients`, and `nym` also takes `cover`. By default, each network keeps its state and cache in directories of its own, beside the Tor client's. A `start` takes the same options as `{ nym: {...} }` or `{ nox: {...} }`. [The crate's README](https://github.com/0xbow-io/anon-rpc-rs/tree/main/crates/anon-rpc#nym-and-nox) describes the options, the defaults, and how isolation and failures differ from Tor. A failed call carries its kind as `nymKind` or `noxKind` in the error's details, and `isTorExitFailure` is false for it.
+
 ## Testing without Tor
 
 `AnonRpcWorker.direct()` is a worker that sends every call straight from your machine, without Tor, as the Rust crate's `AnonRpcWorker::direct_for_tests` does. Use it in your own tests to run your code against local servers without bootstrapping Tor. Its `fetch` reaches loopback and private networks, and it anonymizes nothing, so keep it out of production code. A replacing worker or pool takes `{ direct: true }` as its `start`.
@@ -148,9 +162,9 @@ Both constructors take the following options:
 
 | Option | Taken by | Description |
 | --- | --- | --- |
-| `start` | Both | How every worker starts: `{ tor: { stateDir, cacheDir } }` or `{ direct: true }`. |
+| `start` | Both | How every worker starts: `{ tor: { stateDir, cacheDir } }`, `{ nym: {...} }`, `{ nox: {...} }` or `{ direct: true }`. |
 | `callTimeoutMs` | Both | How long a call can take after the worker is ready, to the end of its response body. A call with no response head by then fails with `timeout` and counts against the route; a body still open then errors with `timeout`. Without `callTimeoutMs`, a route that stops responding after the worker's first answer is never replaced. `pool.group(key, { callTimeoutMs })` sets it for one group, for example one that downloads large files. |
-| `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. A Tor worker whose bootstrap waits to retry at that point fails with `timeout` and a message that gives the bootstrap's last failure. The error carries that failure's `torKind`, such as `ClockSkew`, unless the kind is one of an exit failure. |
+| `readyTimeoutMs` | Both | How long starting a worker and its `ready` together can take. A Tor, Nym or Nox worker whose bootstrap waits to retry at that point fails with `timeout` and a message that gives the bootstrap's last failure. The error carries that failure's `torKind`, `nymKind` or `noxKind`, such as `ClockSkew`, unless a `torKind` is one of an exit failure. |
 | `maxWorkers` | `WorkerPool` | Required. The most workers alive at once, over every group and every spare. |
 | `spare` | `WorkerPool` | How many started workers to keep for groups that have none. Default: `0`. |
 | `idleCloseMs` | `WorkerPool` | How long a group's worker can go with no call pending before it closes. `pool.group(key, { idleCloseMs })` sets it for one group. |
@@ -183,7 +197,7 @@ Replace `TARGET_TRIPLE` with a triple from that list, such as `aarch64-unknown-l
 
 ## Tests
 
-The first command runs the tests, and the second adds the checks against the live Tor network and mainnet:
+The first command runs the tests, and the second adds the checks against the live Tor, Nym and Nox networks and mainnet:
 
 ```sh
 npm --prefix packages/node test

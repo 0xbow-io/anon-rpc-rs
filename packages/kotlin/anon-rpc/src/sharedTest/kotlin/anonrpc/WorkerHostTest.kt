@@ -389,7 +389,7 @@ class WorkerHostTest {
     /** Assert that [block] fails with the refusal of a bundle start, which names the starts this build runs. */
     private suspend fun assertRefusesBundles(block: suspend () -> Unit) {
         val error = assertCode(ErrorCode.UNSUPPORTED, block)
-        assertTrue(error.message!!, "start with tor or direct" in error.message!!)
+        assertTrue(error.message!!, "start with tor, nym, nox or direct" in error.message!!)
     }
 
     @Test

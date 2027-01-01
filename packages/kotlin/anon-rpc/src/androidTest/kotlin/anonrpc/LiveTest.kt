@@ -18,7 +18,7 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Checks against the live Tor network and mainnet, on a device or emulator. */
+/** Checks against the live Tor, Nym and Nox networks and mainnet, on a device or emulator. */
 @RunWith(AndroidJUnit4::class)
 class LiveTest {
     companion object {
@@ -28,11 +28,15 @@ class LiveTest {
         @BeforeClass
         @JvmStatic
         fun start() {
-            // Fresh Tor directories, never the app's own.
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val root = File(context.cacheDir, "anon-rpc-test-${UUID.randomUUID()}")
+            val root = freshRoot()
             worker = AnonRpcWorker.tor(TorConfig(File(root, "state"), File(root, "cache")))
             runBlocking { withTimeout(300_000) { worker.ready() } }
+        }
+
+        /** Directories of the test's own, never the app's. */
+        private fun freshRoot(): File {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            return File(context.cacheDir, "anon-rpc-test-${UUID.randomUUID()}")
         }
 
         @AfterClass
@@ -64,8 +68,7 @@ class LiveTest {
         }
     }
 
-    @Test
-    fun readsMainnetsChainIdOverTor() = runBlocking {
+    private suspend fun readsMainnetsChainId(worker: AnonRpcWorker) {
         val rpc = "https://ethereum-rpc.publicnode.com"
         val response = worker.fetch(
             AnonRpcRequest(
@@ -77,5 +80,26 @@ class LiveTest {
         )
         assertEquals(200, response.status)
         assertTrue("\"result\":\"0x1\"" in response.body.bytes().decodeToString())
+    }
+
+    @Test
+    fun readsMainnetsChainIdOverTor() = runBlocking { readsMainnetsChainId(worker) }
+
+    @Test
+    fun readsMainnetsChainIdOverNym() = runBlocking {
+        val root = freshRoot()
+        AnonRpcWorker.nym(NymConfig(File(root, "state"), File(root, "cache"))).use {
+            withTimeout(120_000) { it.ready() }
+            readsMainnetsChainId(it)
+        }
+    }
+
+    @Test
+    fun readsMainnetsChainIdOverTheNoxDemoNetwork() = runBlocking {
+        val root = freshRoot()
+        AnonRpcWorker.nox(NoxConfig(File(root, "state"), File(root, "cache"))).use {
+            withTimeout(120_000) { it.ready() }
+            readsMainnetsChainId(it)
+        }
     }
 }

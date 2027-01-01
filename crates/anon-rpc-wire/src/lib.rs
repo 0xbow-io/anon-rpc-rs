@@ -169,6 +169,101 @@ impl TorInit {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NymCover {
+    #[default]
+    Full,
+    Reduced,
+}
+
+#[cfg(feature = "nym")]
+impl From<NymCover> for anon_rpc::NymCover {
+    fn from(cover: NymCover) -> Self {
+        match cover {
+            NymCover::Full => Self::Full,
+            NymCover::Reduced => Self::Reduced,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NymInit {
+    pub state_dir: Option<String>,
+    pub cache_dir: Option<String>,
+    pub data_root: Option<String>,
+    pub cache_root: Option<String>,
+    pub max_clients: Option<f64>,
+    pub cover: Option<NymCover>,
+}
+
+impl NymInit {
+    pub fn state_dir(&self) -> PathBuf {
+        self.state_dir.as_ref().map_or_else(
+            || paths::nym_state_dir(self.data_root.as_deref().map(Path::new)),
+            PathBuf::from,
+        )
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.cache_dir.as_ref().map_or_else(
+            || paths::nym_cache_dir(self.cache_root.as_deref().map(Path::new)),
+            PathBuf::from,
+        )
+    }
+
+    #[cfg(feature = "nym")]
+    pub fn config(&self) -> Result<anon_rpc::NymConfig, WireError> {
+        let mut config = anon_rpc::NymConfig {
+            state_dir: self.state_dir(),
+            cache_dir: self.cache_dir(),
+            cover: self.cover.unwrap_or_default().into(),
+            ..anon_rpc::NymConfig::default()
+        };
+        if let Some(clients) = self.max_clients {
+            config.max_clients = count("max_clients", clients, 1)?;
+        }
+        Ok(config)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NoxInit {
+    pub state_dir: Option<String>,
+    pub cache_dir: Option<String>,
+    pub data_root: Option<String>,
+    pub cache_root: Option<String>,
+    pub max_clients: Option<f64>,
+}
+
+impl NoxInit {
+    pub fn state_dir(&self) -> PathBuf {
+        self.state_dir.as_ref().map_or_else(
+            || paths::nox_state_dir(self.data_root.as_deref().map(Path::new)),
+            PathBuf::from,
+        )
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        self.cache_dir.as_ref().map_or_else(
+            || paths::nox_cache_dir(self.cache_root.as_deref().map(Path::new)),
+            PathBuf::from,
+        )
+    }
+
+    #[cfg(feature = "nox")]
+    pub fn config(&self) -> Result<anon_rpc::NoxConfig, WireError> {
+        let mut config = anon_rpc::NoxConfig {
+            state_dir: self.state_dir(),
+            cache_dir: self.cache_dir(),
+            ..anon_rpc::NoxConfig::default()
+        };
+        if let Some(clients) = self.max_clients {
+            config.max_clients = count("max_clients", clients, 1)?;
+        }
+        Ok(config)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerSettings {
     pub config: Option<Value>,
@@ -188,7 +283,7 @@ pub struct SpecifierInit {
     pub allow_private_networks: Option<bool>,
 }
 
-pub const NO_BUNDLE_HOST: &str = "this build runs no worker bundles: start with tor or direct, or run the bundle in a browser lane";
+pub const NO_BUNDLE_HOST: &str = "this build runs no worker bundles: start with tor, nym, nox or direct, or run the bundle in a browser lane";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerStart {
@@ -196,6 +291,8 @@ pub struct WorkerStart {
     pub specifier: Option<SpecifierInit>,
     pub bundle: Option<WorkerSettings>,
     pub direct: Option<bool>,
+    pub nym: Option<NymInit>,
+    pub nox: Option<NoxInit>,
 }
 
 pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
@@ -204,6 +301,10 @@ pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
 pub enum Start {
     #[cfg(feature = "tor")]
     Tor(anon_rpc::TorConfig),
+    #[cfg(feature = "nym")]
+    Nym(anon_rpc::NymConfig),
+    #[cfg(feature = "nox")]
+    Nox(anon_rpc::NoxConfig),
     Direct,
 }
 
@@ -212,6 +313,10 @@ impl Start {
         match self {
             #[cfg(feature = "tor")]
             Start::Tor(config) => AnonRpcWorker::tor(config.clone()),
+            #[cfg(feature = "nym")]
+            Start::Nym(config) => AnonRpcWorker::nym(config.clone()),
+            #[cfg(feature = "nox")]
+            Start::Nox(config) => AnonRpcWorker::nox(config.clone()),
             Start::Direct => AnonRpcWorker::direct_for_tests(),
         }
     }
@@ -220,6 +325,10 @@ impl Start {
         match self {
             #[cfg(feature = "tor")]
             Start::Tor(config) => AnonRpcWorker::tor_on(config.clone(), net),
+            #[cfg(feature = "nym")]
+            Start::Nym(config) => AnonRpcWorker::nym_on(config.clone(), net),
+            #[cfg(feature = "nox")]
+            Start::Nox(config) => AnonRpcWorker::nox_on(config.clone(), net),
             Start::Direct => AnonRpcWorker::direct_on(net),
         }
     }
@@ -227,24 +336,60 @@ impl Start {
 
 impl WorkerStart {
     pub fn data_dirs(&self) -> Vec<PathBuf> {
-        self.tor.iter().map(TorInit::state_dir).collect()
+        let tor = self.tor.iter().map(TorInit::state_dir);
+        let nym = self.nym.iter().map(NymInit::state_dir);
+        let nox = self.nox.iter().map(NoxInit::state_dir);
+        tor.chain(nym).chain(nox).collect()
+    }
+
+    fn named(&self) -> usize {
+        [
+            self.tor.is_some(),
+            self.nym.is_some(),
+            self.nox.is_some(),
+            self.specifier.is_some(),
+            self.bundle.is_some(),
+            self.direct == Some(true),
+        ]
+        .into_iter()
+        .filter(|named| *named)
+        .count()
     }
 
     pub fn start(self) -> Result<Start, WireError> {
-        let direct = self.direct == Some(true);
-        match (self.tor, self.specifier, self.bundle, direct) {
-            #[cfg(feature = "tor")]
-            (Some(tor), None, None, false) => Ok(Start::Tor(tor.config())),
-            #[cfg(not(feature = "tor"))]
-            (Some(_), None, None, false) => Err(WireError::unsupported(NO_TOR_CLIENT)),
-            (None, None, None, true) => Ok(Start::Direct),
-            (None, Some(_), None, false) | (None, None, Some(_), false) => {
-                Err(WireError::unsupported(NO_BUNDLE_HOST))
-            }
-            _ => Err(WireError::unsupported(
-                "start names exactly one of tor, specifier, bundle and direct",
-            )),
+        if self.named() != 1 {
+            return Err(WireError::unsupported(
+                "start names exactly one of tor, nym, nox, specifier, bundle and direct",
+            ));
         }
+        #[cfg(feature = "tor")]
+        if let Some(tor) = &self.tor {
+            return Ok(Start::Tor(tor.config()));
+        }
+        #[cfg(not(feature = "tor"))]
+        if self.tor.is_some() {
+            return Err(WireError::unsupported(NO_TOR_CLIENT));
+        }
+        #[cfg(feature = "nym")]
+        if let Some(nym) = &self.nym {
+            return nym.config().map(Start::Nym);
+        }
+        #[cfg(not(feature = "nym"))]
+        if self.nym.is_some() {
+            return Err(WireError::unsupported(NO_NYM_CLIENT));
+        }
+        #[cfg(feature = "nox")]
+        if let Some(nox) = &self.nox {
+            return nox.config().map(Start::Nox);
+        }
+        #[cfg(not(feature = "nox"))]
+        if self.nox.is_some() {
+            return Err(WireError::unsupported(NO_NOX_CLIENT));
+        }
+        if self.direct == Some(true) {
+            return Ok(Start::Direct);
+        }
+        Err(WireError::unsupported(NO_BUNDLE_HOST))
     }
 
     pub fn starter(self) -> Result<Starter, WireError> {
@@ -255,6 +400,12 @@ impl WorkerStart {
 
 pub const NO_TOR_CLIENT: &str =
     "this build has no Tor client: build anon-rpc-wire with its tor feature";
+
+pub const NO_NYM_CLIENT: &str =
+    "this build has no Nym client: build anon-rpc-wire with its nym feature";
+
+pub const NO_NOX_CLIENT: &str =
+    "this build has no Nox demo network client: build anon-rpc-wire with its nox feature";
 
 fn deadline(name: &str, ms: Option<f64>) -> Result<Option<Duration>, WireError> {
     let Some(ms) = ms else { return Ok(None) };

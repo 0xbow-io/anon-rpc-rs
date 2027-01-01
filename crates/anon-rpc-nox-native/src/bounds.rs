@@ -1,0 +1,34 @@
+use anon_rpc_nox::client::CLAIMS_MAX;
+use anon_rpc_nox::tunnel::OUTBOX_MAX;
+
+pub const MAILBOX_MAX: u32 = 256;
+pub const EVENTS_QUEUE_MAX: u32 = 64;
+pub const SUBSCRIBERS_MAX: usize = 16;
+pub const BOOT_WAITERS_MAX: usize = 64;
+pub const CLIENTS_MAX: usize = 8;
+pub const OPENS_WAITING_MAX: usize = 256;
+pub const STREAMS_MAX: usize = 128;
+pub const STREAM_CHUNKS_MAX: u32 = 64;
+pub const CREDITS_QUEUED_MAX: u32 = 64;
+pub const READ_BYTES: usize = 16 * 1024;
+pub const WRITE_BYTES_MAX: usize = 16 * 1024;
+pub const WRITE_CREDIT: usize = OUTBOX_MAX;
+pub const RESPONSE_BYTES_MAX: usize = 2 << 20;
+pub const ADDRESSES_MAX: usize = 4;
+pub const CONNECT_MS_MAX: u64 = 15_000;
+pub const SEED_MS_MAX: u64 = 20_000;
+pub const PROVIDER_MS_MAX: u64 = 20_000;
+pub const PACKET_MS_MAX: u64 = 20_000;
+pub const CLAIM_GRACE_MS: u64 = 10_000;
+pub const CLIENT_WAIT_MS: u64 = 30_000;
+pub const REST_MS_MAX: u64 = 50_000;
+pub const LANES_PER_ENTRY: usize = CLAIMS_MAX + 1;
+pub const JOBS_MAX: usize = 256;
+pub const STORED_BYTES_MAX: usize = 64 * 1024;
+pub const FAILED_EXITS_MAX: usize = 8;
+pub const REFRESH_S: u64 = 300;
+pub const REFRESH_RETRY_MS: u64 = 15_000;
+pub const CLOSE_MS_MAX: u64 = 3_000;
+
+const _: () = assert!(WRITE_BYTES_MAX <= WRITE_CREDIT);
+const _: () = assert!(CLIENTS_MAX > 0);
