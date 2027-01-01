@@ -10,17 +10,28 @@ use anon_rpc_nym_sim::mixnet::{GATEWAYS, MS, Mixnet, gateway_host};
 use poll_loop::sim::{SimListener, World};
 use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Works,
+    Loses,
+    HangsUp,
+}
+
 pub struct Session {
     pub gateway: usize,
+    gate: Gate,
     pub model: Gateway,
     pub open: bool,
-    stream: Box<dyn ByteStream>,
+    pub began_ms: u64,
+    pub mixed_ms: Option<u64>,
+    stream: Option<Box<dyn ByteStream>>,
     out: Vec<u8>,
 }
 
 pub struct Host {
     pub mixnet: Mixnet,
     pub sessions: Vec<Session>,
+    pub gates: [Gate; GATEWAYS],
     listeners: Vec<(usize, SimListener)>,
     rng: Drbg,
     net: Arc<dyn Net>,
@@ -52,6 +63,7 @@ impl Host {
         let host = Arc::new(Mutex::new(Host {
             mixnet,
             sessions: Vec::new(),
+            gates: [Gate::Works; GATEWAYS],
             listeners,
             rng: Drbg::new(&rng.array()),
             net: world.net(),
@@ -75,9 +87,12 @@ impl Host {
                 let seed = self.mixnet.gateway_seeds[*gateway];
                 self.sessions.push(Session {
                     gateway: *gateway,
+                    gate: self.gates[*gateway],
                     model: Gateway::new(&seed, &mut self.rng),
                     open: true,
-                    stream,
+                    began_ms: now / MS,
+                    mixed_ms: None,
+                    stream: Some(stream),
                     out: Vec::new(),
                 });
             }
@@ -126,7 +141,10 @@ impl Session {
     fn read(&mut self, mixnet: &mut Mixnet, now: u64, cx: &mut Context<'_>) -> bool {
         let mut buf = [0u8; 16 * 1024];
         let mut progressed = false;
-        while let Poll::Ready(read) = self.stream.poll_read(cx, &mut buf) {
+        while let Some(stream) = &mut self.stream {
+            let Poll::Ready(read) = stream.poll_read(cx, &mut buf) else {
+                break;
+            };
             progressed = true;
             let read = read.unwrap_or(0);
             if read == 0 {
@@ -134,7 +152,15 @@ impl Session {
                 break;
             }
             for Heard::Packet(packet) in self.model.receive(&buf[..read]) {
-                mixnet.accept(&packet, now);
+                self.mixed_ms.get_or_insert(now / MS);
+                match self.gate {
+                    Gate::Works => mixnet.accept(&packet, now),
+                    Gate::Loses => {}
+                    Gate::HangsUp => self.open = false,
+                }
+            }
+            if !self.open {
+                self.stream = None;
             }
         }
         progressed
@@ -144,7 +170,10 @@ impl Session {
         self.out.append(&mut self.model.output);
         let mut progressed = false;
         while !self.out.is_empty() {
-            let Poll::Ready(wrote) = self.stream.poll_write(cx, &self.out) else {
+            let Some(stream) = &mut self.stream else {
+                break;
+            };
+            let Poll::Ready(wrote) = stream.poll_write(cx, &self.out) else {
                 break;
             };
             let Ok(wrote) = wrote else {

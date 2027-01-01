@@ -5,7 +5,6 @@ const GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 enum Phase {
     Upgrade,
-    Greet,
     Handshake,
     Proof { client: [u8; 32], signed: [u8; 64] },
     Claim,
@@ -63,7 +62,7 @@ fn numbers(text: &str) -> Vec<u8> {
 fn payload(data: &[u8]) -> String {
     let list: Vec<String> = data.iter().map(u8::to_string).collect();
     let list = list.join(",");
-    format!(r#"{{"type":"handshakePayload","protocol_version":6,"data":[{list}]}}"#)
+    format!(r#"{{"type":"handshakePayload","protocol_version":5,"data":[{list}]}}"#)
 }
 
 impl Gateway {
@@ -163,7 +162,7 @@ impl Gateway {
             )
             .as_bytes(),
         );
-        self.phase = Phase::Greet;
+        self.phase = Phase::Handshake;
         true
     }
 
@@ -193,11 +192,9 @@ impl Gateway {
     fn on_text(&mut self, text: &str) {
         let phase = std::mem::replace(&mut self.phase, Phase::Broken);
         self.phase = match phase {
-            Phase::Greet if text.contains("supportedProtocol") => {
-                self.frame(1, br#"{"type":"supportedProtocol","version":7}"#);
-                Phase::Handshake
+            Phase::Handshake if text.contains("registerHandshakeInitRequest") => {
+                self.offer(&numbers(text))
             }
-            Phase::Handshake => self.offer(&numbers(text)),
             Phase::Proof { client, signed } => self.check(&numbers(text), client, signed),
             Phase::Claim if text.contains("claimFreeTestnetBandwidth") => {
                 let left = br#"{"type":"bandwidth","available_total":68719476736}"#;
@@ -244,7 +241,7 @@ impl Gateway {
         self.frame(1, payload(&[1]).as_bytes());
         self.frame(
             1,
-            br#"{"type":"register","protocol_version":6,"status":true}"#,
+            br#"{"type":"register","protocol_version":5,"status":true}"#,
         );
         Phase::Claim
     }

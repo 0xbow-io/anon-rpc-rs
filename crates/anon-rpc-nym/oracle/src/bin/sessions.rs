@@ -3,7 +3,9 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use anon_rpc_nym::exit::{self, Addresses, Connect, FrameKind, Incoming, Version};
-use anon_rpc_nym::gateway::{FRAME_LEN_MAX, GatewayError, Greeted, Identity, PACKET_AT, Pushed};
+use anon_rpc_nym::gateway::{
+    CLAIM_BANDWIDTH, FRAME_LEN_MAX, GatewayError, Identity, Offered, PACKET_AT, Pushed, VERSION,
+};
 use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::wire::Writer;
 use futures::channel::mpsc;
@@ -11,7 +13,8 @@ use futures::{Sink, Stream, StreamExt};
 use nym_crypto::asymmetric::ed25519;
 use nym_gateway_requests::registration::handshake::gateway_handshake;
 use nym_gateway_requests::{
-    BandwidthResponse, BinaryResponse, ClientControlRequest, SendResponse, ServerResponse,
+    BandwidthResponse, BinaryResponse, ClientControlRequest, GatewayProtocolVersionExt,
+    SendResponse, ServerResponse,
 };
 use nym_ip_packet_requests::codec::MultiIpPacketCodec;
 use nym_ip_packet_requests::v8::request::{ControlRequest, IpPacketRequest, IpPacketRequestData};
@@ -79,14 +82,7 @@ async fn handshake(seed: u8, wrong_gateway: bool) {
         *keys.public_key()
     };
     let identity = Identity::new(&mut rng);
-    let greeted = Greeted::new(expected.to_bytes());
-    let hello: ClientControlRequest = anon_rpc_nym::gateway::SUPPORTED_PROTOCOL
-        .to_owned()
-        .try_into()
-        .unwrap();
-    assert!(matches!(hello, ClientControlRequest::SupportedProtocol {}));
-    let answer = server(ServerResponse::SupportedProtocol { version: 7 });
-    let (offered, init) = greeted.read(&answer, &identity, &mut rng).unwrap();
+    let (offered, init) = Offered::new(expected.to_bytes(), &identity, &mut rng);
     let ClientControlRequest::RegisterHandshakeInitRequest {
         protocol_version,
         data,
@@ -94,7 +90,9 @@ async fn handshake(seed: u8, wrong_gateway: bool) {
     else {
         panic!("the gateway reads a handshake request");
     };
-    assert_eq!(protocol_version, 6);
+    assert_eq!(protocol_version, VERSION);
+    assert!(protocol_version.supports_key_rotation_packet());
+    assert!(!protocol_version.is_future_version());
     let (to_gateway, from_client) = mpsc::unbounded();
     let (to_client, mut from_gateway) = mpsc::unbounded();
     let gateway = tokio::spawn(async move {
@@ -121,19 +119,19 @@ async fn handshake(seed: u8, wrong_gateway: bool) {
         gateway.abort();
         return;
     }
-    let (proved, material) = proved.unwrap();
+    let (mut session, material) = proved.unwrap();
     to_gateway
         .unbounded_send(Ok(Message::Text(material.into())))
         .unwrap();
-    let accepted = proved.read(&text(&mut from_gateway).await).unwrap();
+    session.on_text(&text(&mut from_gateway).await).unwrap();
     let result = gateway.await.unwrap().unwrap();
     let registered = server(ServerResponse::Register {
-        protocol_version: 6,
+        protocol_version: VERSION,
         status: true,
         upgrade_mode: false,
     });
-    let (claiming, claim) = accepted.read(&registered).unwrap();
-    let claim: ClientControlRequest = claim.to_owned().try_into().unwrap();
+    session.on_text(&registered).unwrap();
+    let claim: ClientControlRequest = CLAIM_BANDWIDTH.to_owned().try_into().unwrap();
     assert!(matches!(
         claim,
         ClientControlRequest::ClaimFreeTestnetBandwidth
@@ -142,7 +140,9 @@ async fn handshake(seed: u8, wrong_gateway: bool) {
         available_total: 1 << 36,
         upgrade_mode: false,
     }));
-    let mut session = claiming.read(&bandwidth).unwrap();
+    assert!(!session.is_settled());
+    session.on_text(&bandwidth).unwrap();
+    assert!(session.is_settled());
     session
         .on_text(&server(ServerResponse::Send(SendResponse {
             remaining_bandwidth: 77,

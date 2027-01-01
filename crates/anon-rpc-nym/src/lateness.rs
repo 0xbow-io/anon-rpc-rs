@@ -53,6 +53,10 @@ impl Lateness {
         (self.mean + 4 * self.spread + GRACE_MARGIN).max(GRACE_MIN)
     }
 
+    pub fn round_trip(&self) -> u64 {
+        self.mean + 4 * self.spread + GRACE_MARGIN
+    }
+
     pub fn is_high(&self) -> bool {
         self.mean > HIGH && !sim_canary!("acks-never-late")
     }

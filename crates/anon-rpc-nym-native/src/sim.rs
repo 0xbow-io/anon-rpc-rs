@@ -46,6 +46,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An exit that forwards nothing is kept until the whole boot times out.",
     },
     Canary {
+        name: "dial-unbounded",
+        sentence: "A dial to a silent gateway runs to the connect timeout instead of failing at DIAL_MS_MAX.",
+    },
+    Canary {
+        name: "slow-dial-never-hedged",
+        sentence: "A dial whose first address is silent starts no second attempt.",
+    },
+    Canary {
         name: "directory-page-stays-compressed",
         sentence: "A compressed directory page reaches the parser as it came.",
     },
@@ -74,6 +82,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Two isolated handles share one client.",
     },
     Canary {
+        name: "link-waits-for-the-directory",
+        sentence: "A client that holds an expired directory opens its link only once the next one has arrived.",
+    },
+    Canary {
+        name: "lossy-gateway-kept",
+        sentence: "A client that boots through a gateway that loses its packets tries exit after exit.",
+    },
+    Canary {
         name: "looked-up-client-goes-to-any-key",
         sentence: "A client that looked up a host for one isolation key serves another key.",
     },
@@ -88,6 +104,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "lookup-never-retried",
         sentence: "A lookup whose first query is lost is never sent again.",
+    },
+    Canary {
+        name: "redials-forgotten-at-once",
+        sentence: "The client redials forever a gateway that opens its link and then hangs up.",
     },
     Canary {
         name: "released-stream-reads-as-ended",

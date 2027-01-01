@@ -123,6 +123,7 @@ pub struct Counters {
     pub cover_sent: u64,
     pub acks: u64,
     pub loops_returned: u64,
+    pub cover_acks: u64,
     pub replies: u64,
     pub abandoned: u64,
     pub discarded: u64,
@@ -368,6 +369,10 @@ impl Mix {
         self.pace.observe(congested || self.lateness.is_high(), now);
     }
 
+    pub fn round_trip(&self) -> u64 {
+        self.lateness.round_trip()
+    }
+
     pub fn expire(&mut self, now: u64) {
         let grace = self.lateness.grace();
         let mut index = 0;
@@ -505,6 +510,7 @@ impl Mix {
         assert!(ecc_field::dit::holds());
         let id = self.ack_key.open(content);
         if let Some(late) = lateness::since(id, now) {
+            self.counters.cover_acks += 1;
             return self.lateness.observe(late);
         }
         let id = FragmentId::from_bytes(id);

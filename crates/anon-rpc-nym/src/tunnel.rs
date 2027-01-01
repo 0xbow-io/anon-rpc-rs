@@ -14,10 +14,12 @@ use crate::rng::Drbg;
 use crate::route::{ExitNode, Topology};
 
 const SECOND: u64 = 1_000_000_000;
-pub const LINK_WAIT: u64 = 15 * SECOND;
+pub const LINK_WAIT: u64 = 6 * SECOND;
 pub const LINK_SILENT_FULL: u64 = 6 * SECOND;
 pub const LINK_SILENT_REDUCED: u64 = 30 * SECOND;
 pub const EXIT_WAIT: u64 = 6 * SECOND;
+pub const EXIT_SILENT: u64 = 3 * SECOND / 2;
+pub const EXIT_ACKS: u64 = 8;
 const PROBE_RETRY: u64 = 5 * SECOND;
 pub const QUIET_MAX: u64 = 40 * SECOND;
 const OPEN_BLOCKS: usize = 10;
@@ -43,12 +45,21 @@ pub enum Event {
 
 enum Exit {
     Idle,
-    Connecting { request: u64, deadline: u64 },
+    Connecting(Connecting),
     Connected,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Connecting {
+    request: u64,
+    since: u64,
+    acks: u64,
+    deadline: u64,
 }
 
 pub struct Config {
     pub topology: Arc<Topology>,
+    pub aged: bool,
     pub gateway: [u8; 32],
     pub cover: Cover,
     pub seed: [u8; 32],
@@ -61,6 +72,7 @@ pub struct Tunnel {
     link_deadline: u64,
     link_open: bool,
     link_silent: u64,
+    aged: bool,
     mix: Mix,
     exit: Exit,
     stream: u64,
@@ -89,6 +101,7 @@ impl Tunnel {
             link: None,
             link_deadline: u64::MAX,
             link_open: false,
+            aged: config.aged && !sim_canary!("aged-directory-mixes"),
             link_silent: match config.cover {
                 Cover::Full => LINK_SILENT_FULL,
                 Cover::Reduced => LINK_SILENT_REDUCED,
@@ -145,6 +158,24 @@ impl Tunnel {
 
     pub fn set_topology(&mut self, topology: Arc<Topology>) {
         self.mix.set_topology(topology);
+        self.aged = false;
+    }
+
+    fn link_waits(&self) -> bool {
+        !self.link_open && self.link.as_ref().is_some_and(Link::is_open)
+    }
+
+    fn check_link(&mut self, now: Now) {
+        if !self.link_waits() {
+            return;
+        }
+        if self.aged {
+            self.link_deadline = u64::MAX;
+            return;
+        }
+        self.link_open = true;
+        self.link_deadline = now.nanos.saturating_add(self.link_silent);
+        self.emit(Event::LinkOpen);
     }
 
     pub fn is_connected(&self) -> bool {
@@ -180,10 +211,12 @@ impl Tunnel {
         if opened.is_err() || sent.is_err() {
             return Err(Kind::Internal);
         }
-        self.exit = Exit::Connecting {
+        self.exit = Exit::Connecting(Connecting {
             request,
-            deadline: now.nanos.saturating_add(EXIT_WAIT),
-        };
+            since: now.nanos,
+            acks: self.counters().cover_acks,
+            deadline: now.nanos.saturating_add(EXIT_SILENT),
+        });
         Ok(())
     }
 
@@ -212,21 +245,17 @@ impl Tunnel {
                 }
             },
         );
-        let opened = !self.link_open && link.is_open();
         for reply in replies {
             self.on_reply(&reply, now, &mut packet);
         }
-        if self.link_open || opened {
+        if self.link_open {
             self.link_deadline = now.nanos.saturating_add(self.link_silent);
         }
         if let Err(error) = received {
             self.drop_link(error.into());
             return Err(error.into());
         }
-        if opened {
-            self.link_open = true;
-            self.emit(Event::LinkOpen);
-        }
+        self.check_link(now);
         Ok(())
     }
 
@@ -259,7 +288,7 @@ impl Tunnel {
 
     fn awaits(&self, answered: u64) -> bool {
         match self.exit {
-            Exit::Connecting { request, .. } => {
+            Exit::Connecting(Connecting { request, .. }) => {
                 request == answered || sim_canary!("exit-any-connect-reply")
             }
             Exit::Idle | Exit::Connected => false,
@@ -304,9 +333,12 @@ impl Tunnel {
     }
 
     pub fn next_deadline(&self) -> u64 {
+        if self.link_waits() && !self.aged {
+            return 0;
+        }
         let exit = match self.exit {
             Exit::Idle => u64::MAX,
-            Exit::Connecting { deadline, .. } => deadline,
+            Exit::Connecting(Connecting { deadline, .. }) => deadline,
             Exit::Connected => self.probe_due(),
         };
         let room = self.link.as_ref().is_some_and(Link::has_room);
@@ -320,16 +352,35 @@ impl Tunnel {
 
     pub fn tick(&mut self, now: Now) {
         let _dit = dit::Guard::set();
+        self.check_link(now);
         if self.link_deadline <= now.nanos && !sim_canary!("link-silence-ignored") {
             self.drop_link(Kind::GatewayUnavailable);
         }
-        if let Exit::Connecting { deadline, .. } = self.exit
-            && deadline <= now.nanos
-        {
-            self.lose_exit(Kind::ExitUnavailable);
-        }
+        self.check_connecting(now);
         self.mix.expire(now.nanos);
         self.pump(now);
+    }
+
+    pub fn round_trip(&self) -> u64 {
+        self.mix.round_trip()
+    }
+
+    fn check_connecting(&mut self, now: Now) {
+        let acks = self.counters().cover_acks;
+        let patience = self.round_trip().clamp(EXIT_SILENT, EXIT_WAIT);
+        let Exit::Connecting(exit) = &mut self.exit else {
+            return;
+        };
+        let waited = now.nanos.saturating_sub(exit.since);
+        let works = acks.saturating_sub(exit.acks) >= EXIT_ACKS
+            && !sim_canary!("silent-exit-waits-in-full");
+        let hasty = sim_canary!("slow-mixnet-blames-the-exit");
+        if waited >= EXIT_WAIT || (waited >= patience && works) || (waited >= EXIT_SILENT && hasty)
+        {
+            self.lose_exit(Kind::ExitUnavailable);
+        } else if waited >= EXIT_SILENT {
+            exit.deadline = exit.since.saturating_add(EXIT_WAIT);
+        }
     }
 
     fn pump(&mut self, now: Now) {

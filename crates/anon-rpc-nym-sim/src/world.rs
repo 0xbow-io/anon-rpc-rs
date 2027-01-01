@@ -12,13 +12,14 @@ use tcpip::{Stack, StreamId, StreamState};
 
 use crate::exit::{Exit, Manner};
 use crate::gateway::{Gateway, Heard};
-use crate::mixnet::{EXITS, Faults, MS, Mixnet};
+use crate::mixnet::{EXITS, Faults, HOP_MS, MS, Mixnet};
 
 pub use crate::mixnet::SECOND;
 
 const SOCKET_BYTES: u64 = 128 * 1024;
 const UNIX_START: u64 = 1_767_200_000;
 const TURNS_AT_ONE_INSTANT_MAX: u32 = 2_000;
+pub const GATEWAY_WIRE: u64 = 30 * MS;
 const SERVER: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 9)), 443);
 
 #[derive(Clone, Debug)]
@@ -27,6 +28,7 @@ pub struct Plan {
     pub loss_per_mille: u64,
     pub duplicate_per_mille: u64,
     pub jitter_ms: u64,
+    pub hop_ms: u64,
     pub uplink_bytes_per_second: u64,
     pub exits: [Manner; EXITS],
     pub impostor: bool,
@@ -35,6 +37,7 @@ pub struct Plan {
     pub rotate_at: Option<u64>,
     pub retire_at: Option<u64>,
     pub sleep_at: Option<(u64, u64)>,
+    pub aged_until: Option<u64>,
     pub idle: u64,
     pub fetches: Vec<(u32, u32)>,
     pub limit: u64,
@@ -47,6 +50,7 @@ impl Default for Plan {
             loss_per_mille: 0,
             duplicate_per_mille: 0,
             jitter_ms: 20,
+            hop_ms: HOP_MS,
             uplink_bytes_per_second: 1_250_000,
             exits: [Manner::Honest; EXITS],
             impostor: false,
@@ -55,6 +59,7 @@ impl Default for Plan {
             rotate_at: None,
             retire_at: None,
             sleep_at: None,
+            aged_until: None,
             idle: 0,
             fetches: vec![(4_000, 700), (30_000, 300)],
             limit: 120 * SECOND,
@@ -68,6 +73,8 @@ pub struct Outcome {
     pub ended: Option<Kind>,
     pub finished: usize,
     pub at: u64,
+    pub linked_at: Option<u64>,
+    pub packet_at: Option<u64>,
     pub ready_at: Option<u64>,
     pub counters: Counters,
     pub link_losses: Vec<(u64, Kind)>,
@@ -135,12 +142,14 @@ impl World {
             loss_per_mille: plan.loss_per_mille,
             duplicate_per_mille: plan.duplicate_per_mille,
             jitter_ms: plan.jitter_ms,
+            hop_ms: plan.hop_ms,
         };
         let mixnet = Mixnet::new(&mut rng, SERVER, plan.exits, faults);
         let mut gateway = Gateway::new(&mixnet.gateway_seeds[0], &mut rng);
         gateway.impostor = plan.impostor;
         let config = Config {
             topology: mixnet.topology.clone(),
+            aged: plan.aged_until.is_some(),
             gateway: gateway.identity,
             cover: plan.cover,
             seed: rng.array(),
@@ -167,6 +176,8 @@ impl World {
                 ended: None,
                 finished: 0,
                 at: 0,
+                linked_at: None,
+                packet_at: None,
                 ready_at: None,
                 counters: Counters::default(),
                 link_losses: Vec::new(),
@@ -281,6 +292,7 @@ impl World {
             plan.hang_up_at,
             plan.rotate_at,
             plan.retire_at,
+            plan.aged_until,
         ];
         let marks = marks.into_iter().flatten().filter(|at| *at > self.now);
         next.min(marks.min().unwrap_or(u64::MAX)).max(self.now)
@@ -302,6 +314,10 @@ impl World {
             self.plan.rotate_at = None;
             let next = self.mixnet.rotate();
             self.client.set_topology(next);
+        }
+        if self.plan.aged_until.is_some_and(|at| at <= self.now) {
+            self.plan.aged_until = None;
+            self.client.set_topology(self.mixnet.topology.clone());
         }
         if self.plan.retire_at.is_some_and(|at| at <= self.now) {
             self.plan.retire_at = None;
@@ -326,6 +342,7 @@ impl World {
                     }
                     self.in_socket -= bytes.len() as u64;
                     for Heard::Packet(packet) in self.gateway.receive(&bytes) {
+                        self.out.packet_at.get_or_insert(self.now);
                         self.mixnet.accept(&packet, self.now);
                     }
                     self.flush_gateway();
@@ -350,7 +367,7 @@ impl World {
         let bytes = std::mem::take(&mut self.gateway.output);
         if !bytes.is_empty() {
             let epoch = self.epoch;
-            self.fly(self.now + 30 * MS, Flight::ToClient { epoch, bytes });
+            self.fly(self.now + GATEWAY_WIRE, Flight::ToClient { epoch, bytes });
         }
     }
 
@@ -414,14 +431,17 @@ impl World {
         self.uplink_free = start + took;
         let epoch = self.epoch;
         self.fly(
-            self.uplink_free + 30 * MS,
+            self.uplink_free + GATEWAY_WIRE,
             Flight::ToGateway { epoch, bytes },
         );
     }
 
     fn on_event(&mut self, event: Event) {
         match event {
-            Event::LinkOpen if self.stack.is_none() => self.try_exit(),
+            Event::LinkOpen if self.stack.is_none() => {
+                self.out.linked_at.get_or_insert(self.now);
+                self.try_exit();
+            }
             Event::LinkOpen => {}
             Event::LinkLost(kind) => {
                 self.out.link_losses.push((self.now, kind));

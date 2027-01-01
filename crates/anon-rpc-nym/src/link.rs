@@ -6,8 +6,7 @@ use websocket::{Connection, Event, Opening, Scheme, Target, Upgrade};
 
 use crate::crypt::KEY_LEN;
 use crate::gateway::{
-    Accepted, Claiming, FRAME_LEN_MAX, GatewayError, Greeted, Identity, Offered, PACKET_AT, Proved,
-    Pushed, SUPPORTED_PROTOCOL, Session,
+    CLAIM_BANDWIDTH, FRAME_LEN_MAX, GatewayError, Identity, Offered, PACKET_AT, Pushed, Session,
 };
 use crate::packet::FORWARD_LEN_MAX;
 use crate::rng::Drbg;
@@ -38,11 +37,7 @@ impl From<GatewayError> for LinkError {
 
 enum Phase {
     Upgrading(Opening),
-    Greeted(Greeted),
     Offered(Offered),
-    Proved(Proved),
-    Accepted(Accepted),
-    Claiming(Claiming),
     Open(Session),
     Failed,
 }
@@ -92,7 +87,12 @@ impl Link {
     }
 
     pub fn is_open(&self) -> bool {
-        matches!(self.phase, Phase::Open(_))
+        match &self.phase {
+            Phase::Open(session) => {
+                session.is_settled() || !sim_canary!("link-waits-for-the-claim")
+            }
+            Phase::Upgrading(_) | Phase::Offered(_) | Phase::Failed => false,
+        }
     }
 
     pub fn congested(&self) -> bool {
@@ -141,7 +141,7 @@ impl Link {
         pushed: &mut impl FnMut(Pushed<'_>),
     ) -> Result<(), LinkError> {
         if matches!(self.phase, Phase::Upgrading(_)) {
-            self.upgrade(rng)?;
+            self.upgrade(identity, rng)?;
         }
         if matches!(self.phase, Phase::Upgrading(_)) {
             return Ok(());
@@ -163,7 +163,7 @@ impl Link {
         self.answer_controls(rng)
     }
 
-    fn upgrade(&mut self, rng: &mut Drbg) -> Result<(), LinkError> {
+    fn upgrade(&mut self, identity: &Identity, rng: &mut Drbg) -> Result<(), LinkError> {
         let Phase::Upgrading(opening) = core::mem::replace(&mut self.phase, Phase::Failed) else {
             return Err(LinkError::Upgrade);
         };
@@ -181,8 +181,9 @@ impl Link {
             } => {
                 self.socket = connection;
                 self.input.drain(..head_len);
-                self.phase = Phase::Greeted(Greeted::new(self.gateway));
-                self.send_text(SUPPORTED_PROTOCOL, rng)?;
+                let (offered, offer) = Offered::new(self.gateway, identity, rng);
+                self.send_text(&offer, rng)?;
+                self.phase = Phase::Offered(offered);
             }
         }
         Ok(())
@@ -229,23 +230,12 @@ impl Link {
     ) -> Result<(), LinkError> {
         let phase = core::mem::replace(&mut self.phase, Phase::Failed);
         self.phase = match phase {
-            Phase::Greeted(greeted) => {
-                let (offered, answer) = greeted.read(text, identity, rng)?;
-                self.send_text(&answer, rng)?;
-                Phase::Offered(offered)
-            }
             Phase::Offered(offered) => {
-                let (proved, answer) = offered.read(text, identity, rng)?;
-                self.send_text(&answer, rng)?;
-                Phase::Proved(proved)
+                let (session, proof) = offered.read(text, identity, rng)?;
+                self.send_text(&proof, rng)?;
+                self.send_text(CLAIM_BANDWIDTH, rng)?;
+                Phase::Open(session)
             }
-            Phase::Proved(proved) => Phase::Accepted(proved.read(text)?),
-            Phase::Accepted(accepted) => {
-                let (claiming, answer) = accepted.read(text)?;
-                self.send_text(answer, rng)?;
-                Phase::Claiming(claiming)
-            }
-            Phase::Claiming(claiming) => Phase::Open(claiming.read(text)?),
             Phase::Open(mut session) => {
                 session.on_text(text)?;
                 Phase::Open(session)

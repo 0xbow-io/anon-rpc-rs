@@ -11,7 +11,7 @@ use tcpip::udp::UdpId;
 use super::{Actor, now};
 use crate::bounds::{
     LOOKUP_FULL_MS, LOOKUP_MS_MAX, LOOKUP_RETRY_MS, LOOKUP_SENDS_MAX, LOOKUPS_MAX,
-    NAMES_CACHED_MAX, PROBE_LOOPS, PROBE_MS_MAX, PROBE_MS_MIN, TTL_SECONDS_MAX, TTL_SECONDS_MIN,
+    NAMES_CACHED_MAX, PROBE_ACKS, PROBE_MS_MAX, PROBE_MS_MIN, TTL_SECONDS_MAX, TTL_SECONDS_MIN,
 };
 use crate::failure::Failure;
 
@@ -39,7 +39,7 @@ struct Asked {
 
 struct Probed {
     since_ms: u64,
-    loops: u64,
+    acks: u64,
     answered: bool,
 }
 
@@ -143,7 +143,7 @@ impl Names {
         }
     }
 
-    fn open(&mut self, stack: &mut Stack, now_ms: u64, loops: u64) -> Result<(), Kind> {
+    fn open(&mut self, stack: &mut Stack, now_ms: u64, acks: u64) -> Result<(), Kind> {
         let socket = stack.udp_bind().map_err(|_| Kind::ExitUnavailable)?;
         self.socket = Some(socket);
         self.cache.clear();
@@ -152,7 +152,7 @@ impl Names {
         }
         self.probe = Some(Probed {
             since_ms: now_ms,
-            loops,
+            acks,
             answered: false,
         });
         Ok(())
@@ -257,7 +257,7 @@ impl Names {
         self.cache.insert(host.to_owned(), held);
     }
 
-    pub(super) fn poll_probe(&mut self, now_ms: u64, loops: u64) -> Probe {
+    pub(super) fn poll_probe(&mut self, now_ms: u64, acks: u64, trip_ms: u64) -> Probe {
         let Some(probe) = &self.probe else {
             return Probe::Waiting;
         };
@@ -266,8 +266,8 @@ impl Names {
             return Probe::Answered;
         }
         let waited = now_ms.saturating_sub(probe.since_ms);
-        let mixnet_works = loops.saturating_sub(probe.loops) >= PROBE_LOOPS;
-        let silent = waited >= PROBE_MS_MIN && mixnet_works;
+        let mixnet_works = acks.saturating_sub(probe.acks) >= PROBE_ACKS;
+        let silent = waited >= trip_ms.max(PROBE_MS_MIN) && mixnet_works;
         let gives_up = silent || waited >= PROBE_MS_MAX;
         if gives_up && !sim_canary!("dead-exit-waits-for-boot") {
             return Probe::Failed;
@@ -297,9 +297,9 @@ impl Names {
 impl Actor {
     pub(super) fn open_probe(&mut self) -> Result<(), Kind> {
         let now_ms = self.net.now_ms();
-        let loops = self.core.counters().loops_returned;
+        let acks = self.core.counters().cover_acks;
         let stack = self.stack.as_mut().ok_or(Kind::ExitUnavailable)?;
-        self.names.open(stack, now_ms, loops)?;
+        self.names.open(stack, now_ms, acks)?;
         if self.names.asked.is_empty() {
             self.names.ask(&self.probe, None, &mut self.rng, now_ms);
         }

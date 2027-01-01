@@ -5,7 +5,7 @@ use anon_rpc_nym::kind::Kind;
 use anon_rpc_nym::link::Address;
 
 use super::{Actor, now};
-use crate::bounds::{READS_PER_PASS_MAX, REDIALS_MAX};
+use crate::bounds::{READS_PER_PASS_MAX, REDIALS_MAX, REDIALS_UNOPENED_MAX};
 use crate::dial::{Door, dial};
 use crate::failure::Failure;
 
@@ -23,8 +23,11 @@ impl Actor {
 
     pub(super) fn lost_link(&mut self, kind: Kind) {
         self.socket = None;
+        if self.linked && self.acks() > self.acks_at_link {
+            self.redials = 0;
+        }
         let retry = matches!(kind, Kind::GatewayUnavailable | Kind::LocalNetworkError);
-        if !retry || self.redials >= REDIALS_MAX {
+        if !retry || !self.may_redial() {
             return self.end(Failure::nym(kind, "the gateway session ended"));
         }
         self.redials += 1;
@@ -56,8 +59,17 @@ impl Actor {
         true
     }
 
+    fn may_redial(&self) -> bool {
+        let most = if self.linked {
+            REDIALS_MAX
+        } else {
+            REDIALS_UNOPENED_MAX
+        };
+        self.redials < most
+    }
+
     fn retry_dial(&mut self, failure: Option<Failure>) {
-        if self.redials < REDIALS_MAX {
+        if self.may_redial() {
             self.redials += 1;
             self.dial();
         } else {

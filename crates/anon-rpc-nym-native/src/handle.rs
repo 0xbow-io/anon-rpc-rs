@@ -22,6 +22,7 @@ use crate::tunnel;
 pub struct Fetched {
     pub topology: Arc<Topology>,
     pub again_ms: u64,
+    pub aged: bool,
 }
 
 pub trait Directory: Send + 'static {

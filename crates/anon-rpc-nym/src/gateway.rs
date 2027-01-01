@@ -11,8 +11,7 @@ use crate::crypt::{self, KEY_LEN};
 use crate::packet::{ACK_CONTENT_LEN, DELIVERED_LEN, FORWARD_LEN_MAX};
 use crate::rng::Drbg;
 
-pub const VERSION_MIN: u8 = 5;
-pub const VERSION: u8 = 6;
+pub const VERSION: u8 = 5;
 const TEXT_LEN_MAX: usize = 4096;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
@@ -27,8 +26,7 @@ const KIND_PUSHED: u8 = 1;
 const ENCRYPTED: u8 = 1;
 const NO_CREDENTIALS: &str = "OnlyCoconutCredentials";
 
-pub const SUPPORTED_PROTOCOL: &str = r#"{"type":"supportedProtocol"}"#;
-const CLAIM_BANDWIDTH: &str = r#"{"type":"claimFreeTestnetBandwidth"}"#;
+pub const CLAIM_BANDWIDTH: &str = r#"{"type":"claimFreeTestnetBandwidth"}"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GatewayError {
@@ -45,7 +43,6 @@ pub enum GatewayError {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Text {
-    SupportedProtocol(u8),
     Handshake { version: u8, data: Vec<u8> },
     HandshakeError,
     Register { status: bool },
@@ -70,7 +67,6 @@ fn parse(text: &str) -> Result<Text, GatewayError> {
     let message = members.ok_or(GatewayError::Malformed)?;
     let kind: String = member(&message, "type")?;
     Ok(match kind.as_str() {
-        "supportedProtocol" => Text::SupportedProtocol(member(&message, "version")?),
         "handshakePayload" => Text::Handshake {
             version: member(&message, "protocol_version")?,
             data: member(&message, "data")?,
@@ -98,8 +94,8 @@ fn refusal(text: &Text) -> GatewayError {
     }
 }
 
-fn payload(kind: &str, version: u8, data: &[u8]) -> String {
-    let mut text = format!(r#"{{"type":"{kind}","protocol_version":{version},"data":["#);
+fn payload(kind: &str, data: &[u8]) -> String {
+    let mut text = format!(r#"{{"type":"{kind}","protocol_version":{VERSION},"data":["#);
     for (index, byte) in data.iter().enumerate() {
         let comma = if index == 0 { "" } else { "," };
         let written = write!(text, "{comma}{byte}");
@@ -124,29 +120,11 @@ impl Identity {
     }
 }
 
-pub struct Greeted {
-    gateway: [u8; KEY_LEN],
-}
-
 pub struct Offered {
     gateway: [u8; KEY_LEN],
-    version: u8,
     private: [u8; KEY_LEN],
     ephemeral: [u8; KEY_LEN],
     salt: [u8; SALT_LEN],
-}
-
-pub struct Proved {
-    version: u8,
-    key: SessionKey,
-}
-
-pub struct Accepted {
-    key: SessionKey,
-}
-
-pub struct Claiming {
-    key: SessionKey,
 }
 
 impl Drop for Offered {
@@ -170,26 +148,11 @@ impl SessionKey {
     }
 }
 
-impl Greeted {
-    pub fn new(gateway: [u8; KEY_LEN]) -> Self {
-        Self { gateway }
-    }
-
-    pub fn read(
-        self,
-        text: &str,
-        identity: &Identity,
-        rng: &mut Drbg,
-    ) -> Result<(Offered, String), GatewayError> {
-        let version = match parse(text)? {
-            Text::SupportedProtocol(version) if version >= VERSION_MIN => version.min(VERSION),
-            Text::SupportedProtocol(version) => return Err(GatewayError::Version(version)),
-            other => return Err(refusal(&other)),
-        };
+impl Offered {
+    pub fn new(gateway: [u8; KEY_LEN], identity: &Identity, rng: &mut Drbg) -> (Self, String) {
         let private = rng.array::<KEY_LEN>();
-        let offered = Offered {
-            gateway: self.gateway,
-            version,
+        let offered = Self {
+            gateway,
             private,
             ephemeral: x25519::x25519_base(&private),
             salt: rng.array(),
@@ -197,25 +160,21 @@ impl Greeted {
         let mut data = identity.public.to_vec();
         data.extend_from_slice(&offered.ephemeral);
         data.extend_from_slice(&offered.salt);
-        let text = payload("registerHandshakeInitRequest", version, &data);
-        Ok((offered, text))
+        let text = payload("registerHandshakeInitRequest", &data);
+        (offered, text)
     }
-}
 
-impl Offered {
     pub fn read(
         self,
         text: &str,
         identity: &Identity,
         rng: &mut Drbg,
-    ) -> Result<(Proved, String), GatewayError> {
-        let (version, data) = match parse(text)? {
-            Text::Handshake { version, data } => (version, data),
+    ) -> Result<(Session, String), GatewayError> {
+        let data = match parse(text)? {
+            Text::Handshake { version, data } if version == VERSION => data,
+            Text::Handshake { version, .. } => return Err(GatewayError::Version(version)),
             other => return Err(refusal(&other)),
         };
-        if version != self.version {
-            return Err(GatewayError::Version(version));
-        }
         let data: &[u8; MATERIAL_LEN] = data
             .as_slice()
             .try_into()
@@ -233,8 +192,12 @@ impl Offered {
         let sealed = key.0.seal(&nonce, &[], &signature);
         let mut material = sealed.map_err(|_| GatewayError::Internal)?;
         material.extend_from_slice(&nonce);
-        let text = payload("handshakePayload", version, &material);
-        Ok((Proved { version, key }, text))
+        let session = Session {
+            key,
+            bandwidth: 0,
+            owed: Owed::Proof,
+        };
+        Ok((session, payload("handshakePayload", &material)))
     }
 
     fn check(
@@ -269,44 +232,18 @@ fn join(out: &mut [u8; 2 * KEY_LEN], first: &[u8; KEY_LEN], second: &[u8; KEY_LE
     tail.copy_from_slice(second);
 }
 
-impl Proved {
-    pub fn read(self, text: &str) -> Result<Accepted, GatewayError> {
-        match parse(text)? {
-            Text::Handshake { version, data } if version == self.version && data == [1] => {
-                Ok(Accepted { key: self.key })
-            }
-            Text::Handshake { .. } => Err(GatewayError::Refused),
-            other => Err(refusal(&other)),
-        }
-    }
-}
-
-impl Accepted {
-    pub fn read(self, text: &str) -> Result<(Claiming, &'static str), GatewayError> {
-        match parse(text)? {
-            Text::Register { status: true } => Ok((Claiming { key: self.key }, CLAIM_BANDWIDTH)),
-            Text::Register { status: false } => Err(GatewayError::Refused),
-            other => Err(refusal(&other)),
-        }
-    }
-}
-
-impl Claiming {
-    pub fn read(self, text: &str) -> Result<Session, GatewayError> {
-        match parse(text)? {
-            Text::Bandwidth(total) if total > 0 => Ok(Session {
-                key: self.key,
-                bandwidth: total,
-            }),
-            Text::Bandwidth(_) => Err(GatewayError::CredentialsRequired),
-            other => Err(refusal(&other)),
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owed {
+    Proof,
+    Registration,
+    Bandwidth,
+    Nothing,
 }
 
 pub struct Session {
     key: SessionKey,
     bandwidth: i64,
+    owed: Owed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -320,17 +257,39 @@ impl Session {
         self.bandwidth
     }
 
+    pub fn is_settled(&self) -> bool {
+        self.owed == Owed::Nothing
+    }
+
     pub fn on_text(&mut self, text: &str) -> Result<(), GatewayError> {
-        match parse(text)? {
-            Text::Send(left) | Text::Bandwidth(left) => {
-                self.bandwidth = left;
-                Ok(())
+        let text = parse(text)?;
+        self.owed = match (self.owed, text) {
+            (Owed::Proof, Text::Handshake { version, data }) if version == VERSION => {
+                if data != [1] {
+                    return Err(GatewayError::Refused);
+                }
+                Owed::Registration
             }
-            Text::Error { credentials: true } => Err(GatewayError::CredentialsRequired),
-            Text::TypedError => Err(GatewayError::OutOfBandwidth),
-            Text::Other | Text::Error { .. } => Ok(()),
-            _ => Err(GatewayError::Unexpected),
-        }
+            (Owed::Registration, Text::Register { status: true }) => Owed::Bandwidth,
+            (Owed::Registration, Text::Register { status: false }) => {
+                return Err(GatewayError::Refused);
+            }
+            (Owed::Bandwidth, Text::Bandwidth(total)) if total <= 0 => {
+                return Err(GatewayError::CredentialsRequired);
+            }
+            (Owed::Bandwidth | Owed::Nothing, Text::Bandwidth(left))
+            | (Owed::Nothing, Text::Send(left)) => {
+                self.bandwidth = left;
+                Owed::Nothing
+            }
+            (_, Text::Error { credentials: true }) => {
+                return Err(GatewayError::CredentialsRequired);
+            }
+            (_, Text::TypedError) => return Err(GatewayError::OutOfBandwidth),
+            (Owed::Nothing, Text::Other | Text::Error { .. }) => Owed::Nothing,
+            (_, other) => return Err(refusal(&other)),
+        };
+        Ok(())
     }
 
     pub fn seal<'a>(

@@ -21,8 +21,8 @@ use tcpip::Stack;
 use tls_stream::TlsConfig;
 
 use crate::bounds::{
-    BOOT_MS_MAX, COMMANDS_PER_PASS_MAX, MAILBOX_MAX, MTU, PACKET_BYTES_MAX, PACKETS_PER_PASS_MAX,
-    PASSES_MAX, READ_BYTES, STREAMS_MAX,
+    BOOT_MS_MAX, COMMANDS_PER_PASS_MAX, GATEWAY_PROOF_MS, GATEWAY_PROOF_SENT, MAILBOX_MAX, MTU,
+    PACKET_BYTES_MAX, PACKETS_PER_PASS_MAX, PASSES_MAX, PROBE_ACKS, READ_BYTES, STREAMS_MAX,
 };
 use crate::dial::{Dialing, Door};
 use crate::failure::Failure;
@@ -57,6 +57,7 @@ pub(crate) struct Parts {
     pub(crate) tls: Arc<TlsConfig>,
     pub(crate) topology: Arc<Topology>,
     pub(crate) gateway: [u8; 32],
+    pub(crate) aged: bool,
     pub(crate) cover: Cover,
     pub(crate) avoid: Vec<[u8; 32]>,
     pub(crate) probe: String,
@@ -86,6 +87,9 @@ pub(crate) struct Actor {
     dialing: Option<Dialing>,
     door: Option<Door>,
     redials: u32,
+    linked: bool,
+    linked_ms: Option<u64>,
+    acks_at_link: u64,
     socket: Option<Box<dyn ByteStream>>,
     stack: Option<Stack>,
     streams: streams::Streams,
@@ -107,6 +111,7 @@ impl Actor {
         let (to_self, from_streams) = mpsc::channel(MAILBOX_MAX);
         let config = core::Config {
             topology: Arc::clone(&parts.topology),
+            aged: parts.aged,
             gateway: parts.gateway,
             cover: parts.cover,
             seed: rng.array(),
@@ -125,6 +130,9 @@ impl Actor {
             dialing: None,
             door: None,
             redials: 0,
+            linked: false,
+            linked_ms: None,
+            acks_at_link: 0,
             socket: None,
             stack: None,
             streams: streams::Streams::default(),
@@ -245,7 +253,12 @@ impl Actor {
             progressed = true;
             match event {
                 CoreEvent::LinkOpen => {
-                    self.redials = 0;
+                    if sim_canary!("redials-forgotten-at-once") {
+                        self.redials = 0;
+                    }
+                    self.acks_at_link = self.acks();
+                    self.linked = true;
+                    self.linked_ms = Some(self.net.now_ms());
                     self.report(Status::Progress("gateway"));
                     if self.stack.is_none() {
                         self.next_exit();
@@ -284,12 +297,32 @@ impl Actor {
         }
     }
 
+    fn acks(&self) -> u64 {
+        let counters = self.core.counters();
+        counters.cover_acks + counters.acks
+    }
+
+    fn gateway_loses(&self, now_ms: u64) -> bool {
+        let waited_ms = self
+            .linked_ms
+            .map_or(0, |since| now_ms.saturating_sub(since));
+        waited_ms >= GATEWAY_PROOF_MS
+            && self.core.counters().cover_sent >= GATEWAY_PROOF_SENT
+            && self.acks() < PROBE_ACKS
+            && !sim_canary!("lossy-gateway-kept")
+    }
+
     fn check_boot(&mut self) {
         let Phase::Booting { deadline_ms } = self.phase else {
             return;
         };
-        let (now_ms, loops) = (self.net.now_ms(), self.core.counters().loops_returned);
-        match self.names.poll_probe(now_ms, loops) {
+        let (now_ms, acks) = (self.net.now_ms(), self.core.counters().cover_acks);
+        let trip_ms = self.core.round_trip() / NANOS_PER_MS;
+        if self.gateway_loses(now_ms) {
+            let detail = "the gateway delivers almost nothing";
+            return self.end(Failure::nym(Kind::GatewayUnavailable, detail));
+        }
+        match self.names.poll_probe(now_ms, acks, trip_ms) {
             Probe::Waiting => {}
             Probe::Answered => {
                 self.phase = Phase::Ready;

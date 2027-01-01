@@ -16,7 +16,7 @@ use poll_loop::{BoxFuture, ByteStream, Net};
 use tls_stream::TlsConfig;
 
 use crate::bounds::{
-    DIRECTORY_CONNECTIONS_KEPT_MAX, DIRECTORY_FETCH_MS_MAX, DIRECTORY_REQUEST_MS_MAX,
+    AGED_S_MAX, DIRECTORY_CONNECTIONS_KEPT_MAX, DIRECTORY_FETCH_MS_MAX, DIRECTORY_REQUEST_MS_MAX,
     DIRECTORY_REQUESTS_MAX, GATEWAY_ADDRESSES_MAX, REFRESH_MS,
 };
 use crate::failure::Failure;
@@ -104,11 +104,32 @@ impl Signed {
         Ok(Fetched {
             topology: Arc::new(topology),
             again_ms,
+            aged: false,
+        })
+    }
+
+    fn aged(&self) -> Option<Fetched> {
+        let clock = &self.held.as_ref()?.clock;
+        let expired = clock.check_clock(self.net.unix_time_s()) == Err(DirError::Expired);
+        let age_s = self.net.unix_time_s().saturating_sub(clock.epoch_end_s());
+        let topology = nodes::topology(self.held.as_ref()?, clock.epoch_start_s);
+        (expired && age_s <= AGED_S_MAX).then(|| Fetched {
+            topology: Arc::new(topology),
+            again_ms: 0,
+            aged: true,
         })
     }
 
     async fn next(&mut self) -> Result<Fetched, Failure> {
-        if !self.loaded && self.load().await {
+        let loads = !self.loaded;
+        let valid = loads && self.load().await;
+        if loads
+            && !valid
+            && let Some(aged) = self.aged()
+        {
+            return Ok(aged);
+        }
+        if valid {
             let held = self.held.as_ref();
             let now_s = self.net.unix_time_s();
             let due = held.is_none_or(|held| held.clock.refresh_due_s() <= now_s);

@@ -17,13 +17,25 @@ const MIXES: usize = 6;
 pub const GATEWAYS: usize = 3;
 pub const EXITS: usize = 3;
 pub const ROTATION: u32 = 540;
-const HOP_NANOS: u64 = 5 * MS;
+pub const HOP_MS: u64 = 5;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Faults {
     pub loss_per_mille: u64,
     pub duplicate_per_mille: u64,
     pub jitter_ms: u64,
+    pub hop_ms: u64,
+}
+
+impl Default for Faults {
+    fn default() -> Self {
+        Self {
+            loss_per_mille: 0,
+            duplicate_per_mille: 0,
+            jitter_ms: 0,
+            hop_ms: HOP_MS,
+        }
+    }
 }
 
 struct Node {
@@ -127,7 +139,7 @@ impl Mixnet {
                 rotation,
                 packet: packet.to_vec(),
             };
-            let at = self.now + delay + HOP_NANOS + jitter;
+            let at = self.now + delay + self.faults.hop_ms * MS + jitter;
             self.flights.insert((at, self.order), flight);
         }
     }

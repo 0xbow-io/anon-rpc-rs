@@ -20,7 +20,7 @@ use anon_rpc_nym_native::STREAMS_MAX;
 use anon_rpc_nym_native::sim::{CANARIES, arm, directory_page};
 use anon_rpc_nym_native::{Config, Directory, Dirs, Failure, Fetched, Nym};
 use anon_rpc_nym_sim::exit::Manner;
-use anon_rpc_nym_sim::mixnet::{EXITS, Faults, Mixnet};
+use anon_rpc_nym_sim::mixnet::{EXITS, Faults, GATEWAYS, Mixnet, gateway_host};
 use anon_rpc_nym_sim::names::{MISSING, ONLY_V6, SILENT};
 use channel::mpsc;
 use http1::sim::{GzipShape, gzip_peer};
@@ -28,7 +28,7 @@ use poll_loop::sim::{SimListener, World};
 use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 use tcpip::sim::peer::{content, serve_request};
 
-use crate::host::Host;
+use crate::host::{Gate, Host, gateway_address};
 
 const SERVER: &str = "1.1.1.1";
 const PAGES: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 9, 0, 1)), 443);
@@ -41,20 +41,41 @@ const CALLS_PER_KEY: u32 = 2;
 
 type Gone = Arc<Mutex<Option<usize>>>;
 
-struct Known(Arc<Topology>, Gone);
+#[derive(Clone)]
+struct Slow {
+    net: Arc<dyn Net>,
+    takes_ms: Arc<Mutex<Option<u64>>>,
+}
+
+struct Known {
+    topology: Arc<Topology>,
+    gone: Gone,
+    slow: Slow,
+    asked: bool,
+}
 
 impl Directory for Known {
-    fn fetch(self: Box<Self>) -> BoxFuture<(Box<dyn Directory>, Result<Fetched, Failure>)> {
-        let mut topology = Topology::clone(&self.0);
-        if let Some(gone) = *self.1.lock().expect("the gone gateway") {
+    fn fetch(mut self: Box<Self>) -> BoxFuture<(Box<dyn Directory>, Result<Fetched, Failure>)> {
+        let mut topology = Topology::clone(&self.topology);
+        if let Some(gone) = *self.gone.lock().expect("the gone gateway") {
             let gone = topology.gateways.remove(gone).identity;
             topology.exits.retain(|exit| exit.recipient.gateway != gone);
         }
+        let takes_ms = *self.slow.takes_ms.lock().expect("the delay");
         let fetched = Fetched {
             topology: Arc::new(topology),
             again_ms: REFRESH_MS,
+            aged: takes_ms.is_some() && !self.asked,
         };
-        Box::pin(async move { (self as Box<dyn Directory>, Ok(fetched)) })
+        self.asked = true;
+        Box::pin(async move {
+            if let Some(takes_ms) = takes_ms.filter(|_| !fetched.aged) {
+                let until = self.slow.net.now_ms() + takes_ms;
+                let slept = self.slow.net.sleep_until_ms(until).await;
+                slept.expect("the world runs");
+            }
+            (self as Box<dyn Directory>, Ok(fetched))
+        })
     }
 }
 
@@ -78,12 +99,14 @@ struct Case {
     host: Arc<Mutex<Host>>,
     pages: Arc<SimListener>,
     gone: Gone,
+    slow: Slow,
 }
 
 struct Scenario {
     name: &'static str,
     exits: [Manner; EXITS],
     down: &'static [usize],
+    prepare: fn(&World),
     trusted: bool,
     cover: Cover,
     run: fn(Case) -> BoxFuture<Result<(), String>>,
@@ -153,11 +176,57 @@ fn serves(case: Case) -> BoxFuture<Result<(), String>> {
     })
 }
 
+fn boots_past_silent_gateways(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        case.nym.bootstrap().await.map_err(wrong)?;
+        let at_ms = case.net.now_ms();
+        check(at_ms < 25_000, format!("ready after {at_ms} ms"))?;
+        fetch(&case.nym, 1, 4_000).await
+    })
+}
+
+fn leaves_bad_gateways(case: Case, gate: Gate, within_ms: u64) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        case.host.lock().expect("the host").gates = [gate, Gate::Works, gate];
+        case.nym.bootstrap().await.map_err(wrong)?;
+        let at_ms = case.net.now_ms();
+        check(at_ms < within_ms, format!("ready after {at_ms} ms"))?;
+        fetch(&case.nym, 1, 4_000).await
+    })
+}
+
+fn hedges_a_slow_dial(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        case.nym.bootstrap().await.map_err(wrong)?;
+        let at_ms = case.net.now_ms();
+        check(at_ms < 4_500, format!("ready after {at_ms} ms"))?;
+        fetch(&case.nym, 1, 4_000).await
+    })
+}
+
+fn links_before_the_directory(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        case.nym.bootstrap().await.map_err(wrong)?;
+        case.nym.close().await;
+        *case.slow.takes_ms.lock().expect("the delay") = Some(3_000);
+        let started_ms = case.net.now_ms();
+        let nym = (case.start)();
+        nym.bootstrap().await.map_err(wrong)?;
+        let sessions = &case.host.lock().expect("the host").sessions;
+        let session = sessions.last().ok_or("no session")?;
+        let linked_ms = session.began_ms - started_ms;
+        check(linked_ms < 1_000, format!("dialed after {linked_ms} ms"))?;
+        let mixed_ms = session.mixed_ms.ok_or("no packet arrived")? - started_ms;
+        check(mixed_ms >= 3_000, format!("mixed after {mixed_ms} ms"))?;
+        check(sessions.len() == 2, "the link was opened twice")
+    })
+}
+
 fn boots_past_dead_exits(case: Case) -> BoxFuture<Result<(), String>> {
     Box::pin(async move {
         case.nym.bootstrap().await.map_err(wrong)?;
         let at_ms = case.net.now_ms();
-        check(at_ms < 30_000, format!("ready after {at_ms} ms"))?;
+        check(at_ms < 20_000, format!("ready after {at_ms} ms"))?;
         fetch(&case.nym, 1, 4_000).await
     })
 }
@@ -538,6 +607,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "serves",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: serves,
@@ -550,6 +620,7 @@ const SCENARIOS: &[Scenario] = &[
             Manner::AcceptsThenDropsAll,
         ],
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: boots_past_dead_exits,
@@ -558,6 +629,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "every exit dead, then back",
         exits: [Manner::AcceptsThenDropsAll; EXITS],
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: retries_avoided_exits,
@@ -566,6 +638,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "isolation",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: isolates,
@@ -574,14 +647,25 @@ const SCENARIOS: &[Scenario] = &[
         name: "restarts",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: keeps_its_choices,
     },
     Scenario {
+        name: "expired directory",
+        exits: HONEST,
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        run: links_before_the_directory,
+    },
+    Scenario {
         name: "idle",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
         run: closes_when_idle,
@@ -590,6 +674,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "busy and quiet",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
         run: stays_up_when_busy,
@@ -598,6 +683,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "client limit",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
         run: limits_clients,
@@ -606,6 +692,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "kept streams",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
         run: rests_kept_streams,
@@ -614,6 +701,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "full of kept streams",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
         run: makes_room_for_streams,
@@ -622,6 +710,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "names",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: finds_names,
@@ -630,6 +719,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "call during boot",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: boots_for_a_waiting_call,
@@ -638,6 +728,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "another key after boot",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: keeps_a_lookup_to_its_key,
@@ -646,6 +737,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "closed during a lookup",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: closes_during_a_lookup,
@@ -654,6 +746,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "first lookup lost",
         exits: [Manner::LosesFirstLookup; EXITS],
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: keeps_the_exit,
@@ -662,6 +755,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "forged answers",
         exits: [Manner::ForgesLookupFirst; EXITS],
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: keeps_the_exit,
@@ -670,6 +764,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "answers from a stranger",
         exits: [Manner::StrangerAnswersFirst; EXITS],
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: keeps_the_exit,
@@ -678,14 +773,65 @@ const SCENARIOS: &[Scenario] = &[
         name: "two gateways down",
         exits: HONEST,
         down: &[0, 2],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: serves,
     },
     Scenario {
+        name: "two gateways silent",
+        exits: HONEST,
+        down: &[],
+        prepare: |world| {
+            for gateway in [0, 2] {
+                let silent = world.black_hole(gateway_address(gateway));
+                silent.expect("room for an address");
+            }
+        },
+        trusted: true,
+        cover: Cover::Full,
+        run: boots_past_silent_gateways,
+    },
+    Scenario {
+        name: "two gateways lose packets",
+        exits: HONEST,
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        run: |case| leaves_bad_gateways(case, Gate::Loses, 20_000),
+    },
+    Scenario {
+        name: "two gateways hang up",
+        exits: HONEST,
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        run: |case| leaves_bad_gateways(case, Gate::HangsUp, 8_000),
+    },
+    Scenario {
+        name: "silent first address",
+        exits: HONEST,
+        down: &[],
+        prepare: |world| {
+            let silent = SocketAddr::from(([203, 0, 113, 99], 9000));
+            world.black_hole(silent).expect("room for an address");
+            for gateway in 0..GATEWAYS {
+                let answers = gateway_address(gateway).ip();
+                let named = world.name(&gateway_host(gateway), &[silent.ip(), answers]);
+                named.expect("room for a name");
+            }
+        },
+        trusted: true,
+        cover: Cover::Full,
+        run: hedges_a_slow_dial,
+    },
+    Scenario {
         name: "every gateway down",
         exits: HONEST,
         down: &[0, 1, 2],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: no_gateway,
@@ -694,6 +840,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "more keys than clients",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: shares_two_clients,
@@ -702,6 +849,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "busy keys take turns",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: takes_turns,
@@ -710,6 +858,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "gateway leaves during a call",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: outlives_its_gateway,
@@ -718,6 +867,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "compressed directory pages",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
         run: reads_compressed_pages,
@@ -726,6 +876,7 @@ const SCENARIOS: &[Scenario] = &[
         name: "untrusted directory",
         exits: HONEST,
         down: &[],
+        prepare: |_| {},
         trusted: false,
         cover: Cover::Full,
         run: untrusted,
@@ -746,6 +897,8 @@ const CAUGHT_BY: &[(&str, &str)] = &[
         "directory-page-stays-compressed",
         "compressed directory pages",
     ),
+    ("dial-unbounded", "two gateways silent"),
+    ("slow-dial-never-hedged", "silent first address"),
     ("directory-page-unbounded", "compressed directory pages"),
     (
         "ended-client-fails-the-call",
@@ -756,6 +909,9 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("idle-client-kept", "idle"),
     ("isolation-merged", "isolation"),
     ("looked-up-client-goes-to-any-key", "another key after boot"),
+    ("link-waits-for-the-directory", "expired directory"),
+    ("lossy-gateway-kept", "two gateways lose packets"),
+    ("redials-forgotten-at-once", "two gateways hang up"),
     ("lookup-any-answer", "forged answers"),
     ("lookup-from-anyone", "answers from a stranger"),
     ("lookup-never-retried", "first lookup lost"),
@@ -780,6 +936,7 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
     let mixnet = Mixnet::new(&mut rng, direct, scenario.exits, faults);
     let topology = Arc::clone(&mixnet.topology);
     let host = Host::start(&world, mixnet, &mut rng, scenario.down);
+    (scenario.prepare)(&world);
     let tls = tls_stream::TlsConfig::mozilla().expect("roots");
     let config = Config {
         clients_max: 2,
@@ -788,11 +945,21 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
     let (net, trusted) = (world.net(), scenario.trusted);
     let gone = Gone::default();
     let leaving = Arc::clone(&gone);
+    let slow = Slow {
+        net: world.net(),
+        takes_ms: Arc::default(),
+    };
+    let slowed = slow.clone();
     let start = move || {
         let (net, tls) = (Arc::clone(&net), Arc::clone(&tls));
         let dirs = Dirs::under(Path::new("data"), Path::new("cache"));
         let nym = if trusted {
-            let known = Known(Arc::clone(&topology), Arc::clone(&leaving));
+            let known = Known {
+                topology: Arc::clone(&topology),
+                gone: Arc::clone(&leaving),
+                slow: slowed.clone(),
+                asked: false,
+            };
             Nym::start_with(net, tls, config, dirs, known)
         } else {
             Nym::start_with(net, tls, config, dirs, Untrusted)
@@ -806,6 +973,7 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
         host,
         pages,
         gone,
+        slow,
     };
     let ran = world.block_on((scenario.run)(case));
     let ran = ran.map_err(wrong).and_then(|ran| ran);

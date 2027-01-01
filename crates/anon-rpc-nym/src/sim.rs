@@ -18,6 +18,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The wait for an acknowledgement ignores how late they arrive.",
     },
     Canary {
+        name: "aged-directory-mixes",
+        sentence: "The client sends packets through the nodes of a directory that has expired.",
+    },
+    Canary {
         name: "exit-any-connect-reply",
         sentence: "A connect reply opens the exit whichever request it answers.",
     },
@@ -42,6 +46,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A gateway that stops answering keeps its session for ever.",
     },
     Canary {
+        name: "link-waits-for-the-claim",
+        sentence: "The client sends no packet before the gateway answers its proof and its bandwidth claim.",
+    },
+    Canary {
         name: "mix-never-resends",
         sentence: "A fragment with no acknowledgement is dropped and never sent again.",
     },
@@ -52,6 +60,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "reply-stranger-gets-blocks",
         sentence: "A request for reply blocks is answered whoever it names.",
+    },
+    Canary {
+        name: "silent-exit-waits-in-full",
+        sentence: "The client waits EXIT_WAIT for an exit that stays silent while the mixnet acknowledges its cover.",
+    },
+    Canary {
+        name: "slow-mixnet-blames-the-exit",
+        sentence: "The client gives up an honest exit when the mixnet itself is slow.",
     },
     Canary {
         name: "rotation-keeps-old-blocks",

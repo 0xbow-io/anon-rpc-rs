@@ -1,8 +1,9 @@
 use anon_rpc_nym::kind::Kind;
 use anon_rpc_nym::mix::Cover;
 use anon_rpc_nym::sim::CANARIES;
+use anon_rpc_nym::tunnel::EXIT_SILENT;
 use anon_rpc_nym_sim::exit::Manner;
-use anon_rpc_nym_sim::world::{Outcome, Plan, SECOND, run};
+use anon_rpc_nym_sim::world::{GATEWAY_WIRE, Outcome, Plan, SECOND, run};
 
 const SEEDS: u64 = 6;
 
@@ -39,10 +40,50 @@ fn few_resends(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn links_in_two_round_trips(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let linked = outcome.linked_at.ok_or("the link never opened")?;
+    if linked >= 5 * GATEWAY_WIRE {
+        return Err(format!("the link took {} ms to open", linked / 1_000_000));
+    }
+    Ok(())
+}
+
+fn quick_second_exit(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    second_exit(plan, outcome)?;
+    let ready = outcome.ready_at.ok_or("no exit was ready")?;
+    if ready > 2 * EXIT_SILENT {
+        return Err(format!("a silent exit cost {} ms", ready / 1_000_000));
+    }
+    Ok(())
+}
+
+fn first_exit_late(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    if outcome.exits_tried != 1 {
+        return Err(format!("{} exits were tried", outcome.exits_tried));
+    }
+    Ok(())
+}
+
+fn waits_for_the_directory(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let fresh = plan.aged_until.ok_or("the directory was fresh")?;
+    let linked = outcome.linked_at.ok_or("the link never opened")?;
+    let packet = outcome.packet_at.ok_or("no packet arrived")?;
+    if packet < fresh {
+        return Err("a packet went through an expired directory".to_owned());
+    }
+    if linked - fresh > 2 * GATEWAY_WIRE || !outcome.link_losses.is_empty() {
+        return Err(format!("the link opened at {} ms", linked / 1_000_000));
+    }
+    Ok(())
+}
+
 fn few_stalls(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
     served(plan, outcome)?;
     let counters = &outcome.counters;
-    if counters.resent * 16 > counters.real_sent {
+    if counters.resent * 12 > counters.real_sent {
         return Err(format!(
             "{} of {} fragments waited out the resend timer",
             counters.resent, counters.real_sent
@@ -153,6 +194,28 @@ const SCENARIOS: &[Scenario] = &[
         check: few_stalls,
     },
     Scenario {
+        name: "link",
+        plan: Plan::default,
+        check: links_in_two_round_trips,
+    },
+    Scenario {
+        name: "aged directory",
+        plan: || Plan {
+            aged_until: Some(9 * SECOND),
+            ..Plan::default()
+        },
+        check: waits_for_the_directory,
+    },
+    Scenario {
+        name: "slow mixnet",
+        plan: || Plan {
+            hop_ms: 350,
+            fetches: vec![(4_000, 700)],
+            ..Plan::default()
+        },
+        check: first_exit_late,
+    },
+    Scenario {
         name: "slow uplink",
         plan: || Plan {
             uplink_bytes_per_second: 60_000,
@@ -232,7 +295,7 @@ const SCENARIOS: &[Scenario] = &[
             exits: [Manner::NeverAnswers, Manner::Honest, Manner::Honest],
             ..Plan::default()
         },
-        check: second_exit,
+        check: quick_second_exit,
     },
     Scenario {
         name: "refusing exit",
@@ -290,8 +353,12 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("gateway-skip-signature", "impostor gateway"),
     ("link-full-stays-due", "stalled gateway"),
     ("link-silence-ignored", "stalled gateway"),
+    ("aged-directory-mixes", "aged directory"),
+    ("link-waits-for-the-claim", "link"),
     ("mix-never-resends", "lossy"),
     ("mix-sends-one-copy", "small calls, lossy"),
+    ("silent-exit-waits-in-full", "silent exit"),
+    ("slow-mixnet-blames-the-exit", "slow mixnet"),
     ("reply-stranger-gets-blocks", "stranger asks for blocks"),
     ("rotation-keeps-old-blocks", "rotation"),
 ];

@@ -95,6 +95,7 @@ pub(crate) struct Client {
     commands: mpsc::Receiver<Command>,
     fetching: Option<Fetching>,
     topology: Option<Arc<Topology>>,
+    aged: Option<Arc<Topology>>,
     refresh_at_ms: u64,
     state_dir: PathBuf,
     kept: Kept,
@@ -128,6 +129,7 @@ impl Client {
             commands: parts.commands,
             fetching: None,
             topology: None,
+            aged: None,
             refresh_at_ms: 0,
             kept: Kept::default(),
             stored: Kept::default(),
@@ -296,7 +298,14 @@ impl Client {
         let now_ms = self.net.now_ms();
         self.refresh_at_ms = now_ms.saturating_add(REFRESH_MS);
         match fetched {
-            Ok(Fetched { topology, again_ms }) => {
+            Ok(Fetched { topology, aged, .. }) if aged => {
+                self.refresh_at_ms = now_ms;
+                self.aged = (!sim_canary!("link-waits-for-the-directory")).then_some(topology);
+            }
+            Ok(Fetched {
+                topology, again_ms, ..
+            }) => {
+                self.aged = None;
                 self.refresh_at_ms = now_ms.saturating_add(again_ms);
                 for slot in self.slots.values() {
                     let command = tunnel::Command::Topology(Arc::clone(&topology));
@@ -306,6 +315,8 @@ impl Client {
             }
             Err(failure) if self.topology.is_none() => {
                 self.refresh_at_ms = 0;
+                self.aged = None;
+                self.slots.clear();
                 self.publish(&Event::Blocked(failure.clone()));
                 self.fail_waiting(&failure);
             }
@@ -363,6 +374,9 @@ impl Client {
 
     fn tunnel_ended(&mut self, isolation: u64, failure: &Failure) {
         self.slots.remove(&isolation);
+        if self.aged.take().is_some() {
+            return;
+        }
         let gateway_failed = matches!(
             failure.kind(),
             Some(Kind::GatewayUnavailable | Kind::GatewayIdentity | Kind::CredentialsRequired)
@@ -389,7 +403,7 @@ impl Client {
     }
 
     fn serve_waiting(&mut self) -> bool {
-        if self.topology.is_none() || self.loading.is_some() {
+        if self.loading.is_some() || !self.may_start() {
             return false;
         }
         let now_ms = self.net.now_ms();
@@ -429,6 +443,12 @@ impl Client {
             }
         }
         self.started != started
+    }
+
+    fn may_start(&self) -> bool {
+        let aged = self.aged.as_ref().zip(self.kept.gateway);
+        self.topology.is_some()
+            || aged.is_some_and(|(aged, gateway)| aged.gateway(&gateway).is_ok())
     }
 
     fn yielding(&self, now_ms: u64) -> Option<u64> {
@@ -517,7 +537,9 @@ impl Client {
     }
 
     fn start_tunnel(&mut self, host: Option<&str>) -> Result<Slot, Failure> {
-        let topology = self.topology.clone().ok_or(Failure::Closed)?;
+        let aged = self.topology.is_none();
+        let topology = self.topology.clone().or_else(|| self.aged.clone());
+        let topology = topology.ok_or(Failure::Closed)?;
         let gateway = self.pick_gateway(&topology)?;
         let host = host.filter(|_| !sim_canary!("probe-ignores-host"));
         let (commands_in, commands) = mpsc::channel(MAILBOX_MAX);
@@ -527,6 +549,7 @@ impl Client {
             net: Arc::clone(&self.net),
             tls: Arc::clone(&self.tls),
             topology,
+            aged,
             gateway,
             cover: self.config.cover,
             avoid: self.kept.avoided(self.net.unix_time_s()),
