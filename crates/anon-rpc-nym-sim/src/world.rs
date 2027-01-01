@@ -17,6 +17,7 @@ use crate::mixnet::{EXITS, Faults, HOP_MS, MS, Mixnet};
 pub use crate::mixnet::SECOND;
 
 const SOCKET_BYTES: u64 = 128 * 1024;
+pub const DEEP_SOCKET_BYTES: u64 = 1024 * 1024;
 const UNIX_START: u64 = 1_767_200_000;
 const TURNS_AT_ONE_INSTANT_MAX: u32 = 2_000;
 pub const GATEWAY_WIRE: u64 = 30 * MS;
@@ -30,7 +31,9 @@ pub struct Plan {
     pub jitter_ms: u64,
     pub hop_ms: u64,
     pub acks_end_at: u64,
+    pub patient_server: bool,
     pub uplink_bytes_per_second: u64,
+    pub socket_bytes: u64,
     pub exits: [Manner; EXITS],
     pub impostor: bool,
     pub stall_at: Option<u64>,
@@ -38,6 +41,7 @@ pub struct Plan {
     pub rotate_at: Option<u64>,
     pub retire_at: Option<u64>,
     pub sleep_at: Option<(u64, u64)>,
+    pub pause_at: Option<(u64, u64)>,
     pub aged_until: Option<u64>,
     pub idle: u64,
     pub fetches: Vec<(u32, u32)>,
@@ -53,7 +57,9 @@ impl Default for Plan {
             jitter_ms: 20,
             hop_ms: HOP_MS,
             acks_end_at: u64::MAX,
+            patient_server: false,
             uplink_bytes_per_second: 1_250_000,
+            socket_bytes: SOCKET_BYTES,
             exits: [Manner::Honest; EXITS],
             impostor: false,
             stall_at: None,
@@ -61,6 +67,7 @@ impl Default for Plan {
             rotate_at: None,
             retire_at: None,
             sleep_at: None,
+            pause_at: None,
             aged_until: None,
             idle: 0,
             fetches: vec![(4_000, 700), (30_000, 300)],
@@ -147,6 +154,7 @@ impl World {
             jitter_ms: plan.jitter_ms,
             hop_ms: plan.hop_ms,
             acks_end_at: plan.acks_end_at,
+            patient_server: plan.patient_server,
         };
         let mixnet = Mixnet::new(&mut rng, SERVER, plan.exits, faults);
         let mut gateway = Gateway::new(&mixnet.gateway_seeds[0], &mut rng);
@@ -332,6 +340,13 @@ impl World {
         }
     }
 
+    fn past_pause(&self, at: u64) -> u64 {
+        match self.plan.pause_at {
+            Some((from, len)) if (from..from + len).contains(&at) => from + len,
+            _ => at,
+        }
+    }
+
     fn stalled(&self) -> bool {
         self.epoch == 1 && self.plan.stall_at.is_some_and(|at| at <= self.now)
     }
@@ -373,7 +388,8 @@ impl World {
         let bytes = std::mem::take(&mut self.gateway.output);
         if !bytes.is_empty() {
             let epoch = self.epoch;
-            self.fly(self.now + GATEWAY_WIRE, Flight::ToClient { epoch, bytes });
+            let at = self.past_pause(self.now) + GATEWAY_WIRE;
+            self.fly(at, Flight::ToClient { epoch, bytes });
         }
     }
 
@@ -427,7 +443,7 @@ impl World {
     }
 
     fn write_socket(&mut self) {
-        let room = SOCKET_BYTES.saturating_sub(self.in_socket);
+        let room = self.plan.socket_bytes.saturating_sub(self.in_socket);
         let output = self.client.output();
         let len = output
             .len()
@@ -440,7 +456,7 @@ impl World {
         self.in_socket += len as u64;
         let start = self.uplink_free.max(self.now);
         let took = len as u64 * SECOND / self.plan.uplink_bytes_per_second;
-        self.uplink_free = start + took;
+        self.uplink_free = self.past_pause(start + took);
         let epoch = self.epoch;
         self.fly(
             self.uplink_free + GATEWAY_WIRE,

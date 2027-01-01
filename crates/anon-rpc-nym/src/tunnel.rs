@@ -146,6 +146,7 @@ impl Tunnel {
         if self.link.take().is_some() {
             self.link_open = false;
             self.link_deadline = u64::MAX;
+            self.mix.lose_link();
             self.emit(Event::LinkLost(kind));
         }
     }
@@ -393,7 +394,7 @@ impl Tunnel {
         let Some(link) = &mut self.link else {
             return;
         };
-        self.mix.observe_backlog(link.congested(), now.nanos);
+        self.mix.settle(now.nanos);
         for _ in 0..PACKETS_PER_PUMP_MAX {
             if !self.link_open || !link.has_room() {
                 return;

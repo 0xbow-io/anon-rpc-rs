@@ -1767,7 +1767,7 @@ def lateness.STAMP : Result Std.U32 := 1#u32 <<< 31#i32
 def lateness.DELAY_UNIT : Result Std.U64 := 2#u64 * lateness.MILLI
 
 /-- [anon_rpc_nym::lateness::clock]:
-    Source: 'src/lateness.rs', lines 23:0-26:1 -/
+    Source: 'src/lateness.rs', lines 28:0-31:1 -/
 def lateness.clock (now : Std.U64) : Result Std.U32 := do
   let i ← now / lateness.MILLI
   let i1 ← lateness.STAMP
@@ -1777,7 +1777,7 @@ def lateness.clock (now : Std.U64) : Result Std.U32 := do
   ok (core.result.Result.unwrap_or r 0#u32)
 
 /-- [anon_rpc_nym::lateness::stamp]:
-    Source: 'src/lateness.rs', lines 28:0-32:1
+    Source: 'src/lateness.rs', lines 33:0-37:1
     Visibility: public -/
 def lateness.stamp
   (now : Std.U64) (delay : Std.U64) : Result (Array Std.U8 5#usize) := do
@@ -1796,7 +1796,7 @@ def lateness.stamp
   ok (Array.make 5#usize [ a1, b, c, d, delay1 ])
 
 /-- [anon_rpc_nym::lateness::since]:
-    Source: 'src/lateness.rs', lines 34:0-43:1
+    Source: 'src/lateness.rs', lines 39:0-48:1
     Visibility: public -/
 def lateness.since
   (id : Array Std.U8 5#usize) (now : Std.U64) : Result (Option Std.U64) := do

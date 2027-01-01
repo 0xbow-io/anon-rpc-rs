@@ -70,6 +70,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An idle send slot carries cover while a fragment waits for its acknowledgement, so each lost packet waits out the resend timer.",
     },
     Canary {
+        name: "pace-ignores-delivery",
+        sentence: "A queue on the uplink slows the client by a fixed step, whatever rate the link delivers.",
+    },
+    Canary {
+        name: "pause-reads-as-a-queue",
+        sentence: "Acknowledgements that a paused link held back make the client resend and slow down once the link is back.",
+    },
+    Canary {
         name: "reply-stranger-gets-blocks",
         sentence: "A request for reply blocks is answered whoever it names.",
     },

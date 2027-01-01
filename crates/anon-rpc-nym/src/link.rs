@@ -14,7 +14,7 @@ use crate::rng::Drbg;
 const HEAD_LEN_MAX: usize = 8 * 1024;
 pub const INPUT_LEN_MAX: usize = 128 * 1024;
 pub const OUTPUT_LEN_MAX: usize = 256 * 1024;
-const CONGESTED_LEN: usize = 32 * 1024;
+const UNSENT_LEN_MAX: usize = 32 * 1024;
 const TEXT_ROOM: usize = 4096;
 const FRAME_AT: usize = websocket::HEADER_BYTES_MAX;
 const FRAME_ROOM: usize = FRAME_AT + FRAME_LEN_MAX;
@@ -95,8 +95,8 @@ impl Link {
         }
     }
 
-    pub fn congested(&self) -> bool {
-        self.output.len() - self.sent > CONGESTED_LEN
+    fn is_backed_up(&self) -> bool {
+        self.output.len() - self.sent > UNSENT_LEN_MAX
     }
 
     pub fn output(&self) -> &[u8] {
@@ -281,7 +281,7 @@ impl Link {
     }
 
     pub fn has_room(&self) -> bool {
-        self.output.len() + FRAME_ROOM <= OUTPUT_LEN_MAX
+        !self.is_backed_up() && self.output.len() + FRAME_ROOM <= OUTPUT_LEN_MAX
     }
 
     pub fn send_packet<E>(

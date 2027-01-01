@@ -3,7 +3,7 @@ use anon_rpc_nym::mix::{Cover, PENDING_MAX};
 use anon_rpc_nym::sim::CANARIES;
 use anon_rpc_nym::tunnel::EXIT_SILENT;
 use anon_rpc_nym_sim::exit::Manner;
-use anon_rpc_nym_sim::world::{GATEWAY_WIRE, Outcome, Plan, SECOND, run};
+use anon_rpc_nym_sim::world::{DEEP_SOCKET_BYTES, GATEWAY_WIRE, Outcome, Plan, SECOND, run};
 
 const SEEDS: u64 = 6;
 
@@ -166,6 +166,25 @@ fn downloads_at_full_pace(plan: &Plan, outcome: &Outcome) -> Result<(), String> 
     Ok(())
 }
 
+fn full_pace_after_a_pause(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let (_, paused) = plan.pause_at.ok_or("the link never paused")?;
+    let took = outcome.at - outcome.ready_at.ok_or("no exit was ready")?;
+    if outcome.counters.resent > 40 || took > paused + 25 * SECOND {
+        return Err(format!("the download took {} ms", took / 1_000_000));
+    }
+    Ok(())
+}
+
+fn fills_a_narrow_uplink(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
+    served(plan, outcome)?;
+    let took = outcome.at - outcome.ready_at.ok_or("no exit was ready")?;
+    if took > 42 * SECOND {
+        return Err(format!("the download took {} ms", took / 1_000_000));
+    }
+    Ok(())
+}
+
 fn fresh_blocks(plan: &Plan, outcome: &Outcome) -> Result<(), String> {
     served(plan, outcome)?;
     if outcome.blocks_after_retiring < 40 {
@@ -297,6 +316,29 @@ const SCENARIOS: &[Scenario] = &[
         check: downloads_at_full_pace,
     },
     Scenario {
+        name: "paused link",
+        plan: || Plan {
+            hop_ms: 120,
+            patient_server: true,
+            socket_bytes: DEEP_SOCKET_BYTES,
+            pause_at: Some((8 * SECOND, 4 * SECOND)),
+            fetches: vec![(3_000_000, 300)],
+            ..Plan::default()
+        },
+        check: full_pace_after_a_pause,
+    },
+    Scenario {
+        name: "download over a narrow uplink",
+        plan: || Plan {
+            hop_ms: 120,
+            patient_server: true,
+            uplink_bytes_per_second: 100_000,
+            fetches: vec![(3_000_000, 300)],
+            ..Plan::default()
+        },
+        check: fills_a_narrow_uplink,
+    },
+    Scenario {
         name: "blocks run out",
         plan: || Plan {
             fetches: vec![(600_000, 100)],
@@ -402,6 +444,8 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("mix-sends-one-copy", "small calls, lossy"),
     ("silent-exit-waits-in-full", "silent exit"),
     ("slow-mixnet-blames-the-exit", "slow mixnet"),
+    ("pace-ignores-delivery", "download over a narrow uplink"),
+    ("pause-reads-as-a-queue", "paused link"),
     ("reply-stranger-gets-blocks", "stranger asks for blocks"),
     ("rotation-keeps-old-blocks", "rotation"),
 ];

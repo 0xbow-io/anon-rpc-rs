@@ -18,6 +18,8 @@ pub const GATEWAYS: usize = 3;
 pub const EXITS: usize = 3;
 pub const ROTATION: u32 = 540;
 pub const HOP_MS: u64 = 5;
+const RTO_MS_MIN: u64 = 1_000;
+const RTO_HOPS: u64 = 25;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Faults {
@@ -26,6 +28,16 @@ pub struct Faults {
     pub jitter_ms: u64,
     pub hop_ms: u64,
     pub acks_end_at: u64,
+    pub patient_server: bool,
+}
+
+impl Faults {
+    fn rto_ms(&self) -> u64 {
+        if self.patient_server {
+            return 60 * RTO_MS_MIN;
+        }
+        RTO_MS_MIN.max(self.hop_ms * RTO_HOPS)
+    }
 }
 
 impl Default for Faults {
@@ -36,6 +48,7 @@ impl Default for Faults {
             jitter_ms: 0,
             hop_ms: HOP_MS,
             acks_end_at: u64::MAX,
+            patient_server: false,
         }
     }
 }
@@ -93,7 +106,7 @@ impl Mixnet {
         let exits: Vec<Exit> = (0..EXITS)
             .map(|index| {
                 let home = gateways[index % GATEWAYS];
-                let mut exit = Exit::new(rng, home, server, rng_seed(index), faults.hop_ms);
+                let mut exit = Exit::new(rng, home, server, rng_seed(index), faults.rto_ms());
                 exit.manner = manners[index];
                 exit
             })

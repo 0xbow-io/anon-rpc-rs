@@ -17,8 +17,6 @@ const RESERVE: usize = 10;
 const WANTED: u32 = 20;
 const ASK_AGAIN: u64 = 10_000_000_000;
 const BUNDLE_LEN_MAX: usize = 1500;
-const RTO_MS_MIN: u64 = 1_000;
-const RTO_HOPS: u64 = 25;
 const FLIGHT_BYTES: u32 = 1 << 20;
 
 pub const CLIENT_V4: Ipv4Addr = Ipv4Addr::new(10, 0, 3, 7);
@@ -125,9 +123,8 @@ impl Exit {
         gateway: [u8; 32],
         server: SocketAddr,
         seed: u64,
-        hop_ms: u64,
+        rto_ms: u64,
     ) -> Self {
-        let rto_ms = RTO_MS_MIN.max(hop_ms * RTO_HOPS);
         let private = rng.array();
         let key = ed25519::SigningKey::from_seed(&rng.array());
         Self {

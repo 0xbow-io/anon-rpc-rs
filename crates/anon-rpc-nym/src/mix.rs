@@ -18,14 +18,15 @@ use crate::route::{NoRoute, Topology};
 use crate::wire::Writer;
 
 const MILLI: u64 = 1_000_000;
+const SECOND: u64 = 1_000 * MILLI;
 const HOP_MEAN: u64 = 15 * MILLI;
 const STREAM_MEAN: u64 = 20 * MILLI;
 const LOOP_MEAN: u64 = 200 * MILLI;
 const REDUCED_FACTOR: u64 = 5;
 const LATE_MAX: u64 = 100 * MILLI;
-const SLOW_FACTOR_MAX: u64 = 6;
-const SLOW_AFTER: u64 = 1_000 * MILLI;
-const FAST_AFTER: u64 = 2_000 * MILLI;
+const FULL_PACE: u64 = 1_000;
+const SLOWEST_PACE: u64 = 6 * FULL_PACE;
+const PACE_SPAN: u64 = 1_000 * MILLI;
 pub const QUEUED_MAX: usize = 256;
 pub const PENDING_MAX: usize = 512;
 pub const SENDS_MAX: u8 = 6;
@@ -74,7 +75,8 @@ struct Pace {
     stream_at: u64,
     loop_at: u64,
     slow: u64,
-    changed_at: u64,
+    due: u64,
+    delivered: Spending,
 }
 
 impl Pace {
@@ -83,8 +85,9 @@ impl Pace {
             cover,
             stream_at: now + rng.exponential(STREAM_MEAN * cover.factor()),
             loop_at: now + rng.exponential(LOOP_MEAN * cover.factor()),
-            slow: 1,
-            changed_at: now,
+            slow: FULL_PACE,
+            due: now,
+            delivered: Spending::default(),
         }
     }
 
@@ -97,7 +100,7 @@ impl Pace {
     }
 
     fn step_stream(&mut self, rng: &mut Drbg, now: u64) {
-        let wait = rng.exponential(STREAM_MEAN * self.cover.factor() * self.slow);
+        let wait = rng.exponential(STREAM_MEAN * self.cover.factor() * self.slow / FULL_PACE);
         self.stream_at = Self::after(self.stream_at, now, wait);
     }
 
@@ -106,14 +109,29 @@ impl Pace {
         self.loop_at = Self::after(self.loop_at, now, wait);
     }
 
-    fn observe(&mut self, congested: bool, now: u64) {
-        let since = now.saturating_sub(self.changed_at);
-        if congested && since >= SLOW_AFTER {
-            self.slow = (self.slow + 1).min(SLOW_FACTOR_MAX);
-            self.changed_at = now;
-        } else if !congested && since >= FAST_AFTER {
-            self.slow = self.slow.saturating_sub(1).max(1);
-            self.changed_at = now;
+    fn slower(&self) -> u64 {
+        if sim_canary!("pace-ignores-delivery") {
+            return (self.slow + FULL_PACE).min(SLOWEST_PACE);
+        }
+        let per_second = |mean: u64| SECOND / (mean * self.cover.factor());
+        let delivered = self.delivered.last.max(self.delivered.current);
+        let delivered = u64::try_from(delivered).unwrap_or(u64::MAX);
+        let room = (delivered * 3 / 4).saturating_sub(per_second(LOOP_MEAN));
+        let slow = per_second(STREAM_MEAN) * FULL_PACE / room.max(1);
+        slow.clamp(self.slow, SLOWEST_PACE)
+    }
+
+    fn observe(&mut self, lateness: &Lateness, now: u64) {
+        self.delivered.roll(now);
+        if now < self.due {
+            return;
+        }
+        self.due = now + PACE_SPAN;
+        if lateness.is_high() {
+            self.slow = self.slower();
+            self.due += lateness.queue() + lateness.mean();
+        } else if !lateness.is_raised() {
+            self.slow = (self.slow - self.slow / 8).max(FULL_PACE);
         }
     }
 }
@@ -420,13 +438,28 @@ impl Mix {
     pub fn next_deadline(&self) -> u64 {
         let due = self.pending.iter().map(|pending| pending.due).min();
         let grace = self.lateness.grace();
-        due.map_or(u64::MAX, |due| due.saturating_add(grace))
+        due.map(|due| due.saturating_add(grace))
+            .filter(|due| *due < self.lateness.silent_from())
+            .unwrap_or(u64::MAX)
             .min(self.pace.next())
     }
 
-    pub fn observe_backlog(&mut self, congested: bool, now: u64) {
+    pub fn settle(&mut self, now: u64) {
         self.spending.roll(now);
-        self.pace.observe(congested || self.lateness.is_high(), now);
+        self.pace.observe(&self.lateness, now);
+    }
+
+    pub fn lose_link(&mut self) {
+        self.lateness.forget_silence();
+    }
+
+    fn hear(&mut self, now: u64) {
+        let Some(silent) = self.lateness.hear(now) else {
+            return;
+        };
+        for pending in &mut self.pending {
+            pending.due = pending.due.saturating_add(silent);
+        }
     }
 
     pub fn round_trip(&self) -> u64 {
@@ -434,6 +467,9 @@ impl Mix {
     }
 
     pub fn expire(&mut self, now: u64) {
+        if now >= self.lateness.silent_from() {
+            return;
+        }
         let grace = self.lateness.grace();
         let mut index = 0;
         // Bound: each pass advances or shortens a list of at most PENDING_MAX.
@@ -568,6 +604,8 @@ impl Mix {
     pub fn on_ack(&mut self, content: &[u8; ACK_CONTENT_LEN], now: u64) {
         #[cfg(feature = "sim")]
         assert!(ecc_field::dit::holds());
+        self.hear(now);
+        self.pace.delivered.count(now);
         let id = self.ack_key.open(content);
         if let Some(late) = lateness::since(id, now) {
             self.counters.cover_acks += 1;
@@ -594,6 +632,7 @@ impl Mix {
     ) -> Result<Delivered, BadReply> {
         #[cfg(feature = "sim")]
         assert!(ecc_field::dit::holds());
+        self.hear(now);
         let Some((head, sealed)) = delivered.split_first_chunk::<KEY_LEN>() else {
             return Err(BadReply::Length);
         };

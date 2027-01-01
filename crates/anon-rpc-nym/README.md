@@ -27,6 +27,8 @@ Every loop, queue and buffer has a named bound, and the crate checks a length fr
 
 - The directory needs two of the network's three signers, and every record is checked against their signatures. The official client trusts one unsigned API answer.
 - The wait for an acknowledgement follows the lateness that cover packets measure, so a slow route doesn't cause needless resends.
+- When acknowledgements queue for more than 600 ms above the least delay seen, the client sends at three quarters of the rate that the mixnet acknowledges, and then speeds up again step by step. The pace never falls below a sixth of the full one.
+- When the gateway link delivers nothing for a second and then resumes, the client moves every resend back by the length of the silence, so a pause doesn't count as loss or as a queue.
 - A key rotation overlaps: the client sends the exit fresh reply blocks before the old keys expire.
 - Requests carry no User-Agent from the client.
 
