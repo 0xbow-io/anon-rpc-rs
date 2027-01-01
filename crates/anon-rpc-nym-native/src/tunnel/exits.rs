@@ -10,6 +10,7 @@ pub(super) struct Exits {
     avoid: Vec<[u8; 32]>,
     current: Option<[u8; 32]>,
     tried: u32,
+    asked_ms: u64,
 }
 
 impl Exits {
@@ -19,6 +20,7 @@ impl Exits {
             avoid,
             current: None,
             tried: 0,
+            asked_ms: 0,
         }
     }
 
@@ -49,6 +51,11 @@ impl Exits {
         None
     }
 
+    pub(super) fn patience_ms(&self, now_ms: u64) -> u64 {
+        let connect_ms = now_ms.saturating_sub(self.asked_ms);
+        connect_ms.saturating_add(connect_ms / 2)
+    }
+
     fn fail_current(&mut self) -> Option<[u8; 32]> {
         let failed = self.current.take()?;
         if self.avoid.len() == EXITS_AVOIDED_MAX {
@@ -75,6 +82,7 @@ impl Actor {
             return self.end(Failure::nym(Kind::ExitUnavailable, detail));
         };
         self.exits.current = Some(exit.recipient.gateway);
+        self.exits.asked_ms = self.net.now_ms();
         if let Err(kind) = self.core.connect_exit(&exit, now(&*self.net)) {
             self.end(Failure::nym(
                 kind,

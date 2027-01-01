@@ -40,6 +40,7 @@ struct Asked {
 struct Probed {
     since_ms: u64,
     acks: u64,
+    patience_ms: u64,
     answered: bool,
 }
 
@@ -143,18 +144,14 @@ impl Names {
         }
     }
 
-    fn open(&mut self, stack: &mut Stack, now_ms: u64, acks: u64) -> Result<(), Kind> {
+    fn open(&mut self, stack: &mut Stack, now_ms: u64, probe: Probed) -> Result<(), Kind> {
         let socket = stack.udp_bind().map_err(|_| Kind::ExitUnavailable)?;
         self.socket = Some(socket);
         self.cache.clear();
         for asked in &mut self.asked {
             (asked.sent, asked.due_ms) = (0, now_ms);
         }
-        self.probe = Some(Probed {
-            since_ms: now_ms,
-            acks,
-            answered: false,
-        });
+        self.probe = Some(probe);
         Ok(())
     }
 
@@ -257,7 +254,7 @@ impl Names {
         self.cache.insert(host.to_owned(), held);
     }
 
-    pub(super) fn poll_probe(&mut self, now_ms: u64, acks: u64, trip_ms: u64) -> Probe {
+    pub(super) fn poll_probe(&mut self, now_ms: u64, acks: u64) -> Probe {
         let Some(probe) = &self.probe else {
             return Probe::Waiting;
         };
@@ -267,7 +264,7 @@ impl Names {
         }
         let waited = now_ms.saturating_sub(probe.since_ms);
         let mixnet_works = acks.saturating_sub(probe.acks) >= PROBE_ACKS;
-        let silent = waited >= trip_ms.max(PROBE_MS_MIN) && mixnet_works;
+        let silent = waited >= probe.patience_ms && mixnet_works;
         let gives_up = silent || waited >= PROBE_MS_MAX;
         if gives_up && !sim_canary!("dead-exit-waits-for-boot") {
             return Probe::Failed;
@@ -277,7 +274,7 @@ impl Names {
 
     pub(super) fn deadline_ms(&self, now_ms: u64) -> u64 {
         let probe = self.probe.as_ref().map(|probe| {
-            let early = probe.since_ms.saturating_add(PROBE_MS_MIN);
+            let early = probe.since_ms.saturating_add(probe.patience_ms);
             let late = probe.since_ms.saturating_add(PROBE_MS_MAX);
             if early > now_ms { early } else { late }
         });
@@ -297,9 +294,18 @@ impl Names {
 impl Actor {
     pub(super) fn open_probe(&mut self) -> Result<(), Kind> {
         let now_ms = self.net.now_ms();
-        let acks = self.core.counters().cover_acks;
+        let mut patience_ms = self.exits.patience_ms(now_ms);
+        if sim_canary!("dead-exit-waits-for-slow-acks") {
+            patience_ms = self.core.round_trip() / super::NANOS_PER_MS;
+        }
+        let probe = Probed {
+            since_ms: now_ms,
+            acks: self.core.counters().cover_acks,
+            patience_ms: patience_ms.clamp(PROBE_MS_MIN, PROBE_MS_MAX),
+            answered: false,
+        };
         let stack = self.stack.as_mut().ok_or(Kind::ExitUnavailable)?;
-        self.names.open(stack, now_ms, acks)?;
+        self.names.open(stack, now_ms, probe)?;
         if self.names.asked.is_empty() {
             self.names.ask(&self.probe, None, &mut self.rng, now_ms);
         }

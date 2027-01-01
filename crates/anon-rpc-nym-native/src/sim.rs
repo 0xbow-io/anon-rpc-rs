@@ -49,6 +49,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An exit that forwards nothing is kept until the whole boot times out.",
     },
     Canary {
+        name: "dead-exit-waits-for-slow-acks",
+        sentence: "An exit that forwards nothing is kept for as long as the slowest acks take, not one trip to the exit.",
+    },
+    Canary {
         name: "dial-unbounded",
         sentence: "A dial to a silent gateway runs to the connect timeout instead of failing at DIAL_MS_MAX.",
     },

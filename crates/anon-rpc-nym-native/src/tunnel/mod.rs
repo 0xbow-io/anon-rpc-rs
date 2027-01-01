@@ -317,12 +317,11 @@ impl Actor {
             return;
         };
         let (now_ms, acks) = (self.net.now_ms(), self.core.counters().cover_acks);
-        let trip_ms = self.core.round_trip() / NANOS_PER_MS;
         if self.gateway_loses(now_ms) {
             let detail = "the gateway delivers almost nothing";
             return self.end(Failure::nym(Kind::GatewayUnavailable, detail));
         }
-        match self.names.poll_probe(now_ms, acks, trip_ms) {
+        match self.names.poll_probe(now_ms, acks) {
             Probe::Waiting => {}
             Probe::Answered => {
                 self.phase = Phase::Ready;

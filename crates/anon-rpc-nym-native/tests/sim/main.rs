@@ -36,6 +36,8 @@ const REFRESH_MS: u64 = 300_000;
 const PAGE_SEEDS: u64 = 12;
 const NAMED: &str = "rpc.test";
 const SEEDS: u64 = 4;
+const JITTER_MS: u64 = 20;
+const JITTER_MS_HIGH: u64 = 600;
 const KEYS_AT_ONCE: u32 = 5;
 const CALLS_PER_KEY: u32 = 2;
 
@@ -109,6 +111,7 @@ struct Scenario {
     prepare: fn(&World),
     trusted: bool,
     cover: Cover,
+    jitter_ms: u64,
     run: fn(Case) -> BoxFuture<Result<(), String>>,
 }
 
@@ -222,11 +225,11 @@ fn links_before_the_directory(case: Case) -> BoxFuture<Result<(), String>> {
     })
 }
 
-fn boots_past_dead_exits(case: Case) -> BoxFuture<Result<(), String>> {
+fn boots_past_dead_exits(case: Case, within_ms: u64) -> BoxFuture<Result<(), String>> {
     Box::pin(async move {
         case.nym.bootstrap().await.map_err(wrong)?;
         let at_ms = case.net.now_ms();
-        check(at_ms < 20_000, format!("ready after {at_ms} ms"))?;
+        check(at_ms < within_ms, format!("ready after {at_ms} ms"))?;
         fetch(&case.nym, 1, 4_000).await
     })
 }
@@ -685,6 +688,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: serves,
     },
     Scenario {
@@ -698,7 +702,22 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
-        run: boots_past_dead_exits,
+        jitter_ms: JITTER_MS,
+        run: |case| boots_past_dead_exits(case, 5_000),
+    },
+    Scenario {
+        name: "dead exits and late packets",
+        exits: [
+            Manner::AcceptsThenDropsAll,
+            Manner::Honest,
+            Manner::AcceptsThenDropsAll,
+        ],
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        jitter_ms: JITTER_MS_HIGH,
+        run: |case| boots_past_dead_exits(case, 25_000),
     },
     Scenario {
         name: "every exit dead, then back",
@@ -707,6 +726,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: retries_avoided_exits,
     },
     Scenario {
@@ -716,6 +736,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: isolates,
     },
     Scenario {
@@ -725,6 +746,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: keeps_its_choices,
     },
     Scenario {
@@ -734,6 +756,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: links_before_the_directory,
     },
     Scenario {
@@ -743,6 +766,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
+        jitter_ms: JITTER_MS,
         run: closes_when_idle,
     },
     Scenario {
@@ -752,6 +776,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
+        jitter_ms: JITTER_MS,
         run: stays_up_when_busy,
     },
     Scenario {
@@ -761,6 +786,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
+        jitter_ms: JITTER_MS,
         run: limits_clients,
     },
     Scenario {
@@ -770,6 +796,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
+        jitter_ms: JITTER_MS,
         run: rests_kept_streams,
     },
     Scenario {
@@ -779,6 +806,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Reduced,
+        jitter_ms: JITTER_MS,
         run: makes_room_for_streams,
     },
     Scenario {
@@ -788,6 +816,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: finds_names,
     },
     Scenario {
@@ -797,6 +826,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: boots_for_a_waiting_call,
     },
     Scenario {
@@ -806,6 +836,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: keeps_a_lookup_to_its_key,
     },
     Scenario {
@@ -815,6 +846,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: closes_during_a_lookup,
     },
     Scenario {
@@ -824,6 +856,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: keeps_the_exit,
     },
     Scenario {
@@ -833,6 +866,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: keeps_the_exit,
     },
     Scenario {
@@ -842,6 +876,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: keeps_the_exit,
     },
     Scenario {
@@ -851,6 +886,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: serves,
     },
     Scenario {
@@ -865,6 +901,7 @@ const SCENARIOS: &[Scenario] = &[
         },
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: boots_past_silent_gateways,
     },
     Scenario {
@@ -874,6 +911,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: |case| leaves_bad_gateways(case, Gate::Loses, 20_000),
     },
     Scenario {
@@ -883,6 +921,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: |case| leaves_bad_gateways(case, Gate::HangsUp, 8_000),
     },
     Scenario {
@@ -900,6 +939,7 @@ const SCENARIOS: &[Scenario] = &[
         },
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: hedges_a_slow_dial,
     },
     Scenario {
@@ -909,6 +949,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: no_gateway,
     },
     Scenario {
@@ -918,6 +959,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: shares_two_clients,
     },
     Scenario {
@@ -927,6 +969,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: boots_once_for_every_key,
     },
     Scenario {
@@ -936,6 +979,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: boots_ahead_of_the_next_key,
     },
     Scenario {
@@ -945,6 +989,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: asks_a_silent_page_again,
     },
     Scenario {
@@ -954,6 +999,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: blocks_only_the_failed_key,
     },
     Scenario {
@@ -963,6 +1009,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: takes_turns,
     },
     Scenario {
@@ -972,6 +1019,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: outlives_its_gateway,
     },
     Scenario {
@@ -981,6 +1029,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: true,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: reads_compressed_pages,
     },
     Scenario {
@@ -990,6 +1039,7 @@ const SCENARIOS: &[Scenario] = &[
         prepare: |_| {},
         trusted: false,
         cover: Cover::Full,
+        jitter_ms: JITTER_MS,
         run: untrusted,
     },
 ];
@@ -1004,6 +1054,10 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("choices-forgotten", "restarts"),
     ("closed-client-lingers", "closed during a lookup"),
     ("dead-exit-waits-for-boot", "dead exits"),
+    (
+        "dead-exit-waits-for-slow-acks",
+        "dead exits and late packets",
+    ),
     (
         "directory-page-stays-compressed",
         "compressed directory pages",
@@ -1046,7 +1100,7 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
     key[..8].copy_from_slice(&seed.to_le_bytes());
     let mut rng = Drbg::new(&key);
     let faults = Faults {
-        jitter_ms: 20,
+        jitter_ms: scenario.jitter_ms,
         ..Faults::default()
     };
     let mixnet = Mixnet::new(&mut rng, direct, scenario.exits, faults);
