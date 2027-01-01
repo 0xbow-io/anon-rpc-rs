@@ -22,6 +22,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `Net::poll_heavy` and `HEAVY_STEPS_PER_TURN_MAX`: a task asks for one of a turn's heavy steps before a long poll, so one loop turn runs a bounded amount of CPU-heavy work. `World::set_heavy_deferrals`, `World::heavy_deferrals` and the `heavy-step-never-resumes` canary.
 - `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
+- `NetError::Unsent`: the connection closed before any byte of the request left, so the caller can send it again.
 - `ByteStream::rest`: the caller keeps the stream with no call on it until its next write. The default does nothing.
 
 ### Changed
