@@ -71,6 +71,7 @@ type ClaimRequest = (Vec<[u8; DELIVERY_ID_LEN]>, Vec<[u8; DELIVERY_ID_LEN]>, u32
 pub struct World {
     pub members: Vec<Member>,
     pub faults: Faults,
+    pub lose_hop: Option<u64>,
     pub dead: Vec<bool>,
     rng: Drbg,
     events: BTreeMap<(u64, u64), Event>,
@@ -81,6 +82,8 @@ pub struct World {
     fragments: Vec<FragmentSet>,
     pub digest: [u8; 32],
     pub delivered_replies: u64,
+    pub wasted_bytes: u64,
+    pub uploaded_again: u64,
 }
 
 impl World {
@@ -105,6 +108,7 @@ impl World {
         World {
             members,
             faults,
+            lose_hop: None,
             dead: vec![false; count],
             rng: Drbg::new(seed),
             events: BTreeMap::new(),
@@ -115,6 +119,8 @@ impl World {
             fragments: Vec::new(),
             digest: [0; 32],
             delivered_replies: 0,
+            wasted_bytes: 0,
+            uploaded_again: 0,
         }
     }
 
@@ -173,6 +179,13 @@ impl World {
     fn hop(&mut self, node: usize, packet: Vec<u8>, now_ms: u64) {
         if self.dead.get(node).copied().unwrap_or(true) {
             return;
+        }
+        if let Some(left) = self.lose_hop {
+            self.lose_hop = left.checked_sub(1);
+            if left == 0 {
+                self.note(b"lose", now_ms);
+                return;
+            }
         }
         if self.rng.below(1_000) < self.faults.drop_per_mille {
             self.note(b"drop", now_ms);
@@ -418,6 +431,8 @@ impl World {
             return;
         };
         let sealed = exit.request(request, blocks, now_ms);
+        self.wasted_bytes += std::mem::take(&mut exit.wasted);
+        self.uploaded_again += std::mem::take(&mut exit.uploaded_again);
         self.send_sealed(sealed, now_ms);
         let when = now_ms + FLUSH_MS;
         self.at(when, Event::Flush { node });

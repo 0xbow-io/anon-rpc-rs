@@ -23,6 +23,7 @@ pub struct Behavior {
 pub struct Session {
     pub id: [u8; TUNNEL_ID_LEN],
     seq: u32,
+    seq_from: u64,
     surbs: Vec<Surb>,
     cursor: u64,
     base: u64,
@@ -70,6 +71,8 @@ pub struct Exit {
     pub behavior: Behavior,
     pub counter: u64,
     pub rejected: u32,
+    pub wasted: u64,
+    pub uploaded_again: u64,
 }
 
 impl Exit {
@@ -79,6 +82,8 @@ impl Exit {
             behavior,
             counter: 0,
             rejected: 0,
+            wasted: 0,
+            uploaded_again: 0,
         }
     }
 
@@ -110,6 +115,11 @@ impl Exit {
                     RejectCode::Malformed,
                 );
             }
+            self.wasted += request.data.len() as u64;
+            if request.seq > 0 && request.ack_offset > session.seq_from {
+                self.uploaded_again += request.data.len() as u64;
+            }
+            self.wasted += session.cursor.saturating_sub(request.ack_offset);
             session.cursor = request.ack_offset;
             session.base = request.ack_offset;
             session.eof_sent = false;
@@ -118,6 +128,7 @@ impl Exit {
                 .extend(surbs.into_iter().take(SURBS_PER_EXCHANGE));
         } else if request.seq == session.seq.wrapping_add(1) {
             session.seq = request.seq;
+            session.seq_from = session.sent_max;
             session.server.feed(&request.data, request.close);
             session.surbs = surbs.into_iter().take(SURBS_PER_EXCHANGE).collect();
             session.cursor = session.cursor.max(request.ack_offset);
@@ -177,6 +188,7 @@ impl Exit {
         self.sessions.push(Session {
             id: request.tunnel_id,
             seq: 0,
+            seq_from: 0,
             surbs: surbs.into_iter().take(SURBS_PER_EXCHANGE).collect(),
             cursor: 0,
             base: 0,

@@ -114,6 +114,22 @@ pub fn choose_gateway(
     })
 }
 
+pub fn change_mixes(nodes: &[Node], route: Route, random: &mut Drbg) -> Route {
+    let mut avoid = Avoid::default();
+    for at in [route.mix, route.mix_back] {
+        if let Some(node) = nodes.get(at) {
+            avoid.add(node.member.address);
+        }
+    }
+    let mix = pick_or_any(nodes, LAYER_MIX, &avoid, random).unwrap_or(route.mix);
+    let mix_back = pick_or_any(nodes, LAYER_MIX, &avoid, random).unwrap_or(mix);
+    Route {
+        mix,
+        mix_back,
+        ..route
+    }
+}
+
 pub fn hop(nodes: &[Node], at: usize) -> Option<Hop<'_>> {
     let node = nodes.get(at)?;
     Some(Hop {

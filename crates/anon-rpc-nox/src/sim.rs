@@ -53,6 +53,22 @@ pub const CANARIES: &[Canary] = &[
         name: "directory-accepts-any-work",
         sentence: "A seed may ask for any proof-of-work difficulty the packet builder can solve.",
     },
+    Canary {
+        name: "tunnel-copies-late",
+        sentence: "An exchange that got no answer is sent again only after the exit's longest hold.",
+    },
+    Canary {
+        name: "tunnel-asks-by-copy",
+        sentence: "A tunnel asks for more reply blocks by repeating its exchange, so the exit sends parts in flight again.",
+    },
+    Canary {
+        name: "tunnel-uploads-again",
+        sentence: "A repeated exchange carries its upload again after the exit confirmed it.",
+    },
+    Canary {
+        name: "tunnel-waits-out-a-lost-tail",
+        sentence: "A lost last part waits for the exit's hold to end, because a full part before it asks for nothing.",
+    },
 ];
 
 pub const DRIVER_CANARIES: &[Canary] = &[

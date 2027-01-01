@@ -16,6 +16,8 @@ pub const HOST: &str = "rpc.sim.test";
 pub const ATTEMPTS_MAX: u32 = 4;
 pub const READ_CHUNK: usize = 8_192;
 pub const PAUSE_FROM_MS: u64 = 300;
+pub const LOSE_HOP_MAX: u64 = 60;
+pub const ONE_LOSS_MS_MAX: u64 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scenario {
@@ -29,10 +31,11 @@ pub enum Scenario {
     Isolation,
     Starved,
     EntriesDown,
+    OneLoss,
 }
 
 impl Scenario {
-    pub const ALL: [Scenario; 10] = [
+    pub const ALL: [Scenario; 11] = [
         Scenario::Clean,
         Scenario::Lossy,
         Scenario::DeadEntry,
@@ -43,6 +46,7 @@ impl Scenario {
         Scenario::Isolation,
         Scenario::Starved,
         Scenario::EntriesDown,
+        Scenario::OneLoss,
     ];
 }
 
@@ -53,6 +57,8 @@ pub struct Outcome {
     pub case: Case,
     pub verdict: Result<(), String>,
     pub elapsed_ms: u64,
+    pub wasted: u64,
+    pub uploaded_again: u64,
 }
 
 pub fn seed_bytes(seed: u64, label: &[u8]) -> [u8; SEED_LEN] {
@@ -259,6 +265,7 @@ fn setup(scenario: Scenario, world: &mut World, rng: &mut Drbg) -> (Faults, u64)
                 }
             }
         }
+        Scenario::OneLoss => world.lose_hop = Some(rng.below(LOSE_HOP_MAX)),
         Scenario::Background => pause = 40_000 + rng.below(160_000),
         _ => {}
     }
@@ -304,6 +311,8 @@ pub fn run(seed: u64) -> Outcome {
         case,
         verdict: Ok(()),
         elapsed_ms: 0,
+        wasted: 0,
+        uploaded_again: 0,
     };
     let got = fetch(&members, case).err().map(|error| error.kind);
     if got != case.expected() {
@@ -394,8 +403,26 @@ fn traffic(
         }
     }
     let result = run_loop(scenario, &mut world, &mut peers, pause, outcome);
+    outcome.wasted = world.wasted_bytes;
+    outcome.uploaded_again = world.uploaded_again;
     outcome.digest = sha256_two(&world.digest, &outcome.digest);
-    outcome.verdict = result.and_then(|()| judge(scenario, &peers));
+    outcome.verdict = result
+        .and_then(|()| judge(scenario, &peers))
+        .and_then(|()| match scenario {
+            Scenario::OneLoss if outcome.elapsed_ms > ONE_LOSS_MS_MAX => Err(format!(
+                "one lost packet held two streams up for {} ms",
+                outcome.elapsed_ms
+            )),
+            Scenario::Clean if outcome.wasted > 0 => Err(format!(
+                "a network without faults carried {} bytes twice",
+                outcome.wasted
+            )),
+            _ if outcome.uploaded_again > 0 => Err(format!(
+                "{} confirmed bytes were uploaded again",
+                outcome.uploaded_again
+            )),
+            _ => Ok(()),
+        });
 }
 
 fn limit_check(client: &mut Client) -> Result<(), String> {

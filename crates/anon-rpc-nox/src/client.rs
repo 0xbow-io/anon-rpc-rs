@@ -15,7 +15,7 @@ use crate::route::{self, Avoid, Route};
 use crate::sphinx::{self, DELIVERY_ID_LEN, PAYLOAD_MAX};
 use crate::surb::{self, Recovery, Surb};
 use crate::topology::LAYER_EXIT;
-use crate::tunnel::{Exchange, Heard, Tunnel};
+use crate::tunnel::{Exchange, Heard, RTT_FIRST_MS, Tunnel};
 use ecc_field::dit;
 
 pub const TUNNELS_MAX: usize = 32;
@@ -131,6 +131,7 @@ pub struct Client {
     next_token: u64,
     next_generation: u64,
     route_failures: u32,
+    rtt_ms: u64,
     last_active_ms: u64,
     polled_ms: u64,
 }
@@ -163,6 +164,7 @@ impl Client {
             next_token: 1,
             next_generation: 1,
             route_failures: 0,
+            rtt_ms: RTT_FIRST_MS,
             last_active_ms: now_ms,
             polled_ms: now_ms,
         })
@@ -202,7 +204,7 @@ impl Client {
         let generation = self.next_generation;
         self.next_generation += 1;
         let id: [u8; TUNNEL_ID_LEN] = self.rng.array();
-        let tunnel = Tunnel::new(id, String::from(host), port, now_ms);
+        let tunnel = Tunnel::new(id, String::from(host), port, self.rtt_ms, now_ms);
         if let Some(place) = self.slots.get_mut(slot) {
             *place = Some(Slot {
                 tunnel,
@@ -481,6 +483,11 @@ impl Client {
             }
             let exit = place.exit;
             let exchange = place.tunnel.poll_exchange(now_ms);
+            if exchange.as_ref().is_some_and(|exchange| exchange.copy)
+                && !sim_canary!("route-keeps-dead-mix")
+            {
+                self.route = route::change_mixes(&self.nodes, self.route, &mut self.rng);
+            }
             if let Some(exchange) = exchange
                 && let Err(error) = self.send(slot, exit, &exchange, now_ms)
                 && let Some(Some(place)) = self.slots.get_mut(slot)
@@ -776,7 +783,11 @@ impl Client {
         if matches!(&reply, TunnelReply::Data { data, .. } if data.len() < PART_DATA_MAX) {
             slot.reclaim_ms = now_ms + RECLAIM_MS;
         }
-        match slot.tunnel.on_reply(&reply, now_ms) {
+        let heard = slot.tunnel.on_reply(&reply, now_ms);
+        if let Some(rtt_ms) = slot.tunnel.opening_rtt_ms() {
+            self.rtt_ms = rtt_ms;
+        }
+        match heard {
             Heard::Nothing => {}
             Heard::Reopen => self.reopen(pending.slot, now_ms),
             Heard::Failed(error) => {

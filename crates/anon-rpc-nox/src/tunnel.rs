@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use crate::exit_rules::{HELLO_MAX, Refusal, check_message, hello_prefix};
 use crate::kind::{Error, Kind};
-use crate::payload::{Fin, RejectCode, TUNNEL_ID_LEN, TunnelReply};
+use crate::payload::{Fin, PART_DATA_MAX, RejectCode, TUNNEL_ID_LEN, TunnelReply};
 use ecc_field::dit;
 
 mod receive;
@@ -21,8 +21,10 @@ pub const OUTBOX_MAX: usize = 256 * 1024;
 pub const EXCHANGE_DATA_MAX: usize = 200 * 1024;
 pub const NUDGE_MS: u64 = 1_500;
 pub const NUDGE_HOLD_MS: u32 = 1_000;
-pub const RTT_FIRST_MS: u64 = 4_000;
+pub const ASK_HOLD_MS: u32 = 1_000;
+pub const RTT_FIRST_MS: u64 = 800;
 pub const COPY_AFTER_MIN_MS: u64 = 1_500;
+pub const TAIL_COPIES_MAX: u32 = 2;
 pub const GAP_MIN_MS: u64 = 1_000;
 pub const INBOX_MAX: usize = 1 << 20;
 pub const HELD_MAX: usize = 64;
@@ -39,6 +41,7 @@ pub struct Exchange {
     pub ack_offset: u64,
     pub surbs: u32,
     pub hold_ms: u32,
+    pub copy: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,9 +70,11 @@ pub struct Tunnel {
     in_flight_close: bool,
     acked: bool,
     asked_ms: u64,
+    first_asked_ms: u64,
     surbs_out: u32,
     surbs_next: u32,
     need_more: bool,
+    more_waits: bool,
     starved: bool,
     copies: u32,
     relistens: u32,
@@ -111,7 +116,13 @@ pub fn reject_kind(code: RejectCode) -> Kind {
 }
 
 impl Tunnel {
-    pub fn new(id: [u8; TUNNEL_ID_LEN], host: String, port: u16, now_ms: u64) -> Tunnel {
+    pub fn new(
+        id: [u8; TUNNEL_ID_LEN],
+        host: String,
+        port: u16,
+        rtt_ms: u64,
+        now_ms: u64,
+    ) -> Tunnel {
         Tunnel {
             id,
             host,
@@ -127,15 +138,17 @@ impl Tunnel {
             in_flight_close: false,
             acked: false,
             asked_ms: now_ms,
+            first_asked_ms: now_ms,
             surbs_out: 0,
             surbs_next: SURBS_MIN,
             need_more: false,
+            more_waits: false,
             starved: false,
             copies: 0,
             relistens: 0,
             batch_data: false,
             nudged: false,
-            rtt_ms: RTT_FIRST_MS,
+            rtt_ms,
             gap_since: None,
             delivered: 0,
             inbox: VecDeque::new(),
@@ -200,6 +213,10 @@ impl Tunnel {
         self.sent
     }
 
+    pub fn opening_rtt_ms(&self) -> Option<u64> {
+        (self.seq == 0 && self.acked).then_some(self.rtt_ms)
+    }
+
     pub fn finished(&self) -> bool {
         self.failed.is_some() || (self.at_eof() && self.shutdown_sent && self.outbox.is_empty())
     }
@@ -219,7 +236,8 @@ impl Tunnel {
     fn take_outbox(&mut self) {
         let take = self.outbox.len().min(EXCHANGE_DATA_MAX);
         self.in_flight = self.outbox.drain(..take).collect();
-        self.in_flight_close = self.shutdown_wanted && self.outbox.is_empty();
+        self.in_flight_close =
+            self.shutdown_wanted && !self.shutdown_sent && self.outbox.is_empty();
         if self.in_flight_close {
             self.shutdown_sent = true;
         }
@@ -233,6 +251,7 @@ impl Tunnel {
         self.asked_ms = now_ms;
         self.surbs_out = self.surbs_next;
         self.need_more = false;
+        self.more_waits = false;
         self.batch_data = false;
         self.sent_bytes = self.sent_bytes.saturating_add(self.in_flight.len() as u64);
         Exchange {
@@ -243,6 +262,7 @@ impl Tunnel {
             ack_offset: self.delivered,
             surbs: self.surbs_next,
             hold_ms,
+            copy: false,
         }
     }
 
@@ -263,13 +283,20 @@ impl Tunnel {
         }
         let flush = !self.outbox.is_empty() && now_ms >= self.last_write_ms + COALESCE_MS;
         let close = self.shutdown_wanted && !self.shutdown_sent && self.outbox.is_empty();
-        if flush || close {
+        let more = self.need_more
+            && self.more_waits
+            && !self.starved
+            && self.listening()
+            && !sim_canary!("tunnel-asks-by-copy");
+        if flush || close || more {
             self.seq = self.seq.wrapping_add(1);
             self.take_outbox();
             self.acked = false;
             self.copies = 0;
             self.nudged = false;
-            return Some(self.exchange(now_ms));
+            self.first_asked_ms = now_ms;
+            let hold_ms = if flush || close { HOLD_MS } else { ASK_HOLD_MS };
+            return Some(self.exchange_held(now_ms, hold_ms));
         }
         if !self.listening() {
             return None;
@@ -278,7 +305,8 @@ impl Tunnel {
             .gap_since
             .is_some_and(|since| now_ms >= since + self.gap_after());
         if gap {
-            self.gap_since = Some(now_ms);
+            let again = !self.held.is_empty() || self.copies + 1 < TAIL_COPIES_MAX;
+            self.gap_since = again.then_some(now_ms);
         }
         if self.need_more && !self.starved && !sim_canary!("tunnel-counts-asks-as-losses") {
             return Some(self.exchange(now_ms));
@@ -295,23 +323,27 @@ impl Tunnel {
     }
 
     fn copy_after(&self) -> u64 {
-        (3 * self.rtt_ms).clamp(COPY_AFTER_MIN_MS, u64::from(HOLD_MS) + GRACE_MS)
+        let most = u64::from(HOLD_MS) + GRACE_MS;
+        if sim_canary!("tunnel-copies-late") {
+            return most;
+        }
+        let first = (3 * self.rtt_ms).clamp(COPY_AFTER_MIN_MS, most);
+        (first << self.copies.min(COPIES_MAX)).min(most)
     }
 
     fn gap_after(&self) -> u64 {
-        (2 * self.rtt_ms).max(GAP_MIN_MS)
+        (2 * self.rtt_ms).max(GAP_MIN_MS) << self.copies.min(COPIES_MAX)
     }
 
     fn poll_unconfirmed(&mut self, now_ms: u64) -> Option<Exchange> {
-        if now_ms >= self.asked_ms + self.copy_after() {
-            return self.copy(now_ms);
-        }
         if !self.outbox.is_empty() && !self.nudged && now_ms >= self.asked_ms + NUDGE_MS {
             self.nudged = true;
             self.copies += 1;
             return Some(self.exchange_held(now_ms, NUDGE_HOLD_MS));
         }
-        None
+        (now_ms >= self.asked_ms + self.copy_after())
+            .then(|| self.copy(now_ms))
+            .flatten()
     }
 
     fn poll_open(&mut self, now_ms: u64) -> Option<Exchange> {
@@ -329,6 +361,7 @@ impl Tunnel {
         self.seq = 0;
         self.in_flight = self.outbox.drain(..used).collect();
         self.in_flight_close = false;
+        self.first_asked_ms = now_ms;
         Some(self.exchange(now_ms))
     }
 
@@ -352,7 +385,11 @@ impl Tunnel {
             self.failed = Some(error);
             return None;
         }
-        Some(self.exchange(now_ms))
+        let copy = !self.acked;
+        Some(Exchange {
+            copy,
+            ..self.exchange(now_ms)
+        })
     }
 
     pub fn reopen(&mut self, id: [u8; TUNNEL_ID_LEN], now_ms: u64) -> bool {
@@ -435,19 +472,29 @@ impl Tunnel {
         }
         if seq == self.seq {
             if !self.acked {
-                let sample = now_ms.saturating_sub(self.asked_ms);
+                let waited = now_ms.saturating_sub(self.first_asked_ms);
+                let sample = if self.copies == 0 {
+                    waited
+                } else {
+                    waited.min(2 * self.rtt_ms)
+                };
                 self.rtt_ms = (3 * self.rtt_ms + sample) / 4;
             }
             self.acked = true;
+            if seq > 0 && !sim_canary!("tunnel-uploads-again") {
+                self.in_flight = Vec::new();
+            }
             self.asked_ms = now_ms;
             self.surbs_out = self.surbs_out.saturating_sub(1);
         }
         let before = self.delivered;
         self.place(offset, data);
-        self.gap_since = if self.held.is_empty() {
-            None
-        } else {
+        self.gap_since = if !self.held.is_empty() {
             self.gap_since.or(Some(now_ms))
+        } else if self.part_due(data, fin) {
+            Some(now_ms)
+        } else {
+            None
         };
         if self.delivered > before {
             self.copies = 0;
@@ -460,8 +507,10 @@ impl Tunnel {
                 let end = offset.saturating_add(data.len() as u64);
                 self.eof_at = Some(self.eof_at.map_or(end, |known| known.min(end)));
             }
+            Some(Fin::NeedSurbs | Fin::Expired) if seq != self.seq => {}
             Some(Fin::NeedSurbs) => {
                 self.need_more = true;
+                self.more_waits = data.len() == PART_DATA_MAX;
                 self.starved = self.delivered == before && data.is_empty();
                 self.surbs_next = SURBS_MAX;
             }
@@ -477,6 +526,13 @@ impl Tunnel {
         if seq == self.seq && self.surbs_out == 0 {
             self.need_more = true;
         }
+    }
+
+    fn part_due(&self, data: &[u8], fin: Option<Fin>) -> bool {
+        data.len() == PART_DATA_MAX
+            && fin.is_none()
+            && self.copies < TAIL_COPIES_MAX
+            && !sim_canary!("tunnel-waits-out-a-lost-tail")
     }
 
     fn place(&mut self, offset: u64, data: &[u8]) {
@@ -506,6 +562,7 @@ impl Tunnel {
             ack_offset: self.delivered,
             surbs: 0,
             hold_ms: HOLD_MS,
+            copy: false,
         })
     }
 }

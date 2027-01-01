@@ -3450,12 +3450,12 @@ def surb.unpadded_len (body : Slice Std.U8) : Result (Option Std.Usize) := do
   core.bool.Bool.then_some b marker
 
 /-- [anon_rpc_nox::tunnel::HELD_MAX]
-    Source: 'src/tunnel.rs', lines 28:0-28:31
+    Source: 'src/tunnel.rs', lines 30:0-30:31
     Visibility: public -/
 @[global_simps, irreducible] def tunnel.HELD_MAX : Std.Usize := 64#usize
 
 /-- [anon_rpc_nox::tunnel::INBOX_MAX]
-    Source: 'src/tunnel.rs', lines 27:0-27:37
+    Source: 'src/tunnel.rs', lines 29:0-29:37
     Visibility: public -/
 @[global_simps, irreducible]
 def tunnel.INBOX_MAX : Result Std.Usize := 1#usize <<< 20#i32
