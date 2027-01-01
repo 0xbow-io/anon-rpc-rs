@@ -6,6 +6,7 @@ version = 4
 name = "aead-ciphers"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "aes-gcm-siv-aead",
  "ct-choice",
  "ct-hex",
  "ct-wipe",

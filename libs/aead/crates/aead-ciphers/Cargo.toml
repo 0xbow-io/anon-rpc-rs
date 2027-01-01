@@ -37,9 +37,10 @@ alloc = ["ct-wipe/alloc"]
 ct-choice = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/choice" }
 ct-wipe = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/wipe", default-features = false }
 
-# The known-answer runner (tests/kat.rs) and the timing test (examples/aead_ciphers_dudect.rs) run both AEADs.
+# The known-answer runner (tests/kat.rs) runs every AEAD, and the timing test (examples/aead_ciphers_dudect.rs) the two TLS uses.
 [dev-dependencies]
 aes-gcm = { package = "provisional-aes-gcm", path = "../aes-gcm", features = ["kat"] }
+aes-gcm-siv = { package = "aes-gcm-siv-aead", path = "../aes-gcm-siv", features = ["kat"] }
 chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../chacha20-poly1305", features = ["kat"] }
 ct-hex = { path = "../../../ct/crates/hex", version = "0.1.0-alpha.0" }
 ecc-field = { path = "../../../ecc/crates/field" }
