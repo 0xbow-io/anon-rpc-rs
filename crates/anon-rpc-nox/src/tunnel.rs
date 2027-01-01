@@ -390,6 +390,12 @@ impl Tunnel {
         self.accepted = true;
     }
 
+    pub fn on_queued(&mut self, now_ms: u64) {
+        if self.sent && !self.acked {
+            self.asked_ms = now_ms;
+        }
+    }
+
     pub fn on_lost(&mut self, now_ms: u64) {
         if self.sent && !self.acked {
             self.ask_again = !sim_canary!("lost-exchange-waits-for-its-copy");

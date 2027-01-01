@@ -35,6 +35,11 @@ pub const REDIALS_MAX: u32 = 1;
 pub const REDIAL_MS_MIN: u64 = 250;
 pub const REDIAL_MS_MAX: u64 = 1_000;
 pub const PROBE_MS_MAX: u64 = 3_000;
+pub const PACES_MAX: usize = 8;
+pub const PACE_GAP_MS: u64 = 50;
+pub const PACE_GAP_MS_MIN: u64 = 10;
+pub const PACE_GAP_MS_MAX: u64 = 1_000;
+pub const BUSY_PAUSE_MS: u64 = 500;
 pub const LEFT_CLAIM_MS: u64 = 1_000;
 pub const FRAGMENT_DATA: usize = PAYLOAD_MAX - FORWARD_FRAGMENT_OVERHEAD;
 pub const FRAGMENTS_MAX: usize = 8;
@@ -69,6 +74,7 @@ pub enum Answer<'a> {
     Accepted,
     Batch(&'a [u8]),
     Empty,
+    Busy(&'a [u8]),
     Refused,
     Unreachable,
 }
@@ -104,6 +110,14 @@ impl Slot {
 struct Sent {
     slot: Option<usize>,
     entry: usize,
+}
+
+struct Pace {
+    entry: usize,
+    gap_ms: u64,
+    next_ms: u64,
+    claims_ms: u64,
+    token: u64,
 }
 
 struct Pending {
@@ -145,6 +159,7 @@ pub struct Client {
     hold_until_ms: u64,
     left_claim_ms: u64,
     probe_until_ms: Option<u64>,
+    paces: Vec<Pace>,
     rtt_ms: u64,
     last_active_ms: u64,
     polled_ms: u64,
@@ -182,6 +197,7 @@ impl Client {
             hold_until_ms: 0,
             left_claim_ms: 0,
             probe_until_ms: None,
+            paces: Vec::new(),
             rtt_ms: RTT_FIRST_MS,
             last_active_ms: now_ms,
             polled_ms: now_ms,
@@ -522,7 +538,7 @@ impl Client {
             return None;
         }
         self.drive_tunnels(now_ms);
-        let request = if let Some((mut request, sent)) = self.queue.pop_front() {
+        let request = if let Some((mut request, sent)) = self.next_packet(now_ms) {
             request.token = self.token();
             self.in_flight.push((request.token, sent));
             Some(request)
@@ -534,6 +550,90 @@ impl Client {
             && !sim_canary!("redials-never-pause");
         self.probe_until_ms = probes.then(|| now_ms.saturating_add(PROBE_MS_MAX));
         request
+    }
+
+    fn next_packet(&mut self, now_ms: u64) -> Option<(Request, Sent)> {
+        let paces = &self.paces;
+        let at = self.queue.iter().position(|(_, sent)| {
+            let mut paces = paces.iter();
+            !paces.any(|pace| pace.entry == sent.entry && now_ms < pace.next_ms)
+        })?;
+        let next = self.queue.remove(at)?;
+        if let Some(pace) = self.pace_of(next.1.entry) {
+            pace.next_ms = now_ms.saturating_add(pace.gap_ms);
+        }
+        Some(next)
+    }
+
+    fn pace_of(&mut self, entry: usize) -> Option<&mut Pace> {
+        self.paces.iter_mut().find(|pace| pace.entry == entry)
+    }
+
+    fn paced_at(&self) -> Option<u64> {
+        let paces = self.paces.iter().filter(|pace| {
+            let mut queue = self.queue.iter();
+            queue.any(|(_, sent)| sent.entry == pace.entry)
+        });
+        paces.map(|pace| pace.next_ms).min()
+    }
+
+    fn pace_eases(&mut self, entry: usize, token: u64) {
+        if let Some(pace) = self.pace_of(entry)
+            && token >= pace.token
+        {
+            pace.gap_ms -= (pace.gap_ms / 32).max(1);
+            if pace.gap_ms < PACE_GAP_MS_MIN {
+                self.paces.retain(|pace| pace.entry != entry);
+            }
+        }
+    }
+
+    fn slow_down(&mut self, entry: usize, token: u64, now_ms: u64) {
+        let next_token = self.next_token;
+        if self.pace_of(entry).is_none() {
+            if self.paces.len() >= PACES_MAX {
+                self.paces.remove(0);
+            }
+            self.paces.push(Pace {
+                entry,
+                gap_ms: PACE_GAP_MS / 2,
+                next_ms: 0,
+                claims_ms: 0,
+                token: 0,
+            });
+        }
+        if let Some(pace) = self.pace_of(entry)
+            && token >= pace.token
+        {
+            pace.token = next_token;
+            pace.gap_ms = (pace.gap_ms * 2).min(PACE_GAP_MS_MAX);
+            pace.next_ms = now_ms.saturating_add(BUSY_PAUSE_MS);
+        }
+    }
+
+    fn packet_refused(&mut self, sent: Sent, token: u64, body: &[u8], now_ms: u64) {
+        self.gateway_works();
+        self.slow_down(sent.entry, token, now_ms);
+        let host = self
+            .nodes
+            .get(sent.entry)
+            .and_then(|node| node.member.ingress_host().map(String::from));
+        match host.filter(|_| self.queue.len() < QUEUE_MAX) {
+            Some(host) => self.queue.push_front((
+                Request {
+                    token: 0,
+                    host,
+                    purpose: Purpose::Packet,
+                    body: body.to_vec(),
+                    wait_ms: 0,
+                },
+                sent,
+            )),
+            None => self.packet_lost(sent, now_ms),
+        }
+        if sent.entry == self.route.entry {
+            self.leave_gateway();
+        }
     }
 
     fn gateway_works(&mut self) {
@@ -551,6 +651,12 @@ impl Client {
                 continue;
             }
             let exit = place.exit;
+            if !self.paces.is_empty() {
+                let mut queue = self.queue.iter();
+                if queue.any(|(_, sent)| sent.slot == Some(slot)) {
+                    place.tunnel.on_queued(now_ms);
+                }
+            }
             let exchange = place.tunnel.poll_exchange(now_ms);
             match exchange.as_ref().map(|exchange| exchange.again) {
                 Some(Again::NewMixes) if !sim_canary!("route-keeps-dead-mix") => {
@@ -653,10 +759,12 @@ impl Client {
     }
 
     fn entry_claims_at(&self, entry: usize) -> u64 {
+        let paced = self.paces.iter().find(|pace| pace.entry == entry);
+        let paced_ms = paced.map_or(0, |pace| pace.claims_ms);
         if entry == self.route.entry {
-            0
+            paced_ms
         } else {
-            self.left_claim_ms
+            self.left_claim_ms.max(paced_ms)
         }
     }
 
@@ -753,6 +861,7 @@ impl Client {
             .filter(|slot| !slot.released && slot.rested_ms.is_none())
             .filter_map(|slot| slot.tunnel.deadline())
             .chain(self.reclaim_at())
+            .chain(self.paced_at())
             .chain((held_ms > self.polled_ms).then_some(held_ms))
             .map(|at| at.max(held_ms))
             .min()
@@ -785,12 +894,21 @@ impl Client {
             .position(|(token_sent, _)| *token_sent == token)
         {
             let (_, sent) = self.in_flight.swap_remove(at);
-            if matches!(answer, Answer::Refused | Answer::Unreachable) {
+            if let Answer::Busy(body) = answer
+                && !sim_canary!("busy-gateway-counts-as-lost")
+            {
+                return self.packet_refused(sent, token, body, now_ms);
+            }
+            if matches!(
+                answer,
+                Answer::Busy(_) | Answer::Refused | Answer::Unreachable
+            ) {
                 self.packet_lost(sent, now_ms);
                 self.gateway_failed(sent.entry, token, now_ms);
                 return;
             }
             self.gateway_works();
+            self.pace_eases(sent.entry, token);
             if let Some(Some(place)) = sent.slot.and_then(|slot| self.slots.get_mut(slot)) {
                 place.tunnel.on_accepted(now_ms);
             }
@@ -803,6 +921,12 @@ impl Client {
         match answer {
             Answer::Batch(body) => self.on_batch(claim.entry, token, body, now_ms),
             Answer::Empty | Answer::Accepted => self.gateway_works(),
+            Answer::Busy(_) => {
+                self.slow_down(claim.entry, token, now_ms);
+                if let Some(pace) = self.pace_of(claim.entry) {
+                    pace.claims_ms = now_ms.saturating_add(BUSY_PAUSE_MS);
+                }
+            }
             Answer::Refused | Answer::Unreachable => {
                 for place in self.slots_waiting_at(claim.entry) {
                     place.tunnel.on_deaf();

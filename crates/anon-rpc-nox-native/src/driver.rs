@@ -150,6 +150,7 @@ fn answer(delivered: &Delivered) -> Answer<'_> {
         Delivered::Accepted => Answer::Accepted,
         Delivered::Batch(body) => Answer::Batch(body),
         Delivered::Empty => Answer::Empty,
+        Delivered::Busy(body) => Answer::Busy(body),
         Delivered::Refused => Answer::Refused,
         Delivered::Unreachable => Answer::Unreachable,
     }

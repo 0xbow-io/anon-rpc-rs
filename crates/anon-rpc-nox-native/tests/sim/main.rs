@@ -3,6 +3,7 @@
     reason = "the test steps the mixnet model between the turns of its tasks"
 )]
 
+use std::collections::BTreeMap;
 use std::future::{Future, poll_fn};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
@@ -65,6 +66,8 @@ const CLAIMS_STEADY_MAX: usize = 2;
 const LINK_TUNNELS: u32 = 4;
 const LINK_DOWN_MS: u64 = 6_000;
 const LINK_STALL_MS: u64 = 12_000;
+const BUSY_ROUNDS: u32 = 4;
+const BUSY_REPLY_LEN: u32 = 9_000;
 const CROWD_REPLY_LEN: u32 = 200_000;
 const CROWD_FLAPS: u32 = 12;
 const CROWD_FLAP_GAP_MS: u64 = 400;
@@ -82,7 +85,23 @@ struct Link {
     stalled_until_ms: u64,
 }
 
+#[derive(Clone, Copy)]
+struct Limit {
+    per_s: u64,
+    burst: u64,
+}
+
+#[derive(Default)]
+struct Spent {
+    thousandths: u64,
+    at_ms: u64,
+}
+
 struct Shared {
+    limit: Option<Limit>,
+    spent: BTreeMap<String, Spent>,
+    refused: usize,
+    packets: usize,
     link: Link,
     cuts: Vec<oneshot::Sender<()>>,
     mixnet: Mixnet,
@@ -205,10 +224,37 @@ impl Sim {
     }
 }
 
+impl Shared {
+    fn admits(&mut self, host: &str, now_ms: u64) -> bool {
+        self.packets += 1;
+        let Some(limit) = self.limit else {
+            return true;
+        };
+        let spent = self.spent.entry(host.to_owned()).or_default();
+        let drained = (now_ms - spent.at_ms) * limit.per_s;
+        let after = spent.thousandths.saturating_sub(drained) + 1_000;
+        if after > limit.burst * 1_000 {
+            self.refused += 1;
+            return false;
+        }
+        (spent.thousandths, spent.at_ms) = (after, now_ms);
+        true
+    }
+}
+
 impl Sim {
     fn post(&mut self, request: Request) -> BoxFuture<Delivered> {
         let (reply, answer) = oneshot::channel();
         let now = self.net.now_ms();
+        if request.purpose == Purpose::Packet
+            && !self
+                .shared
+                .lock()
+                .expect("the model")
+                .admits(&request.host, now)
+        {
+            return Box::pin(std::future::ready(Delivered::Busy(request.body)));
+        }
         {
             let mut shared = self.shared.lock().expect("the model");
             shared.next += 1;
@@ -1102,6 +1148,41 @@ async fn crowded_flaps(case: Case) -> Result<(), String> {
     Ok(())
 }
 
+async fn entries_limit_packets(case: Case) -> Result<(), String> {
+    let nox = (case.start)(Config::default());
+    let mut open = Vec::new();
+    for at in 0..TUNNELS_MAX {
+        open.push(exchange(&case, &nox, &at.to_be_bytes()).await?);
+    }
+    case.with(|shared| {
+        shared.limit = Some(Limit {
+            per_s: 20,
+            burst: 30,
+        });
+        (shared.packets, shared.refused) = (0, 0);
+    });
+    let began_ms = case.net.now_ms();
+    for round in 0..BUSY_ROUNDS {
+        let request = frame(BUSY_REPLY_LEN, &round.to_be_bytes());
+        for stream in &mut open {
+            write_all(&mut **stream, &request).await?;
+        }
+        for stream in &mut open {
+            let reply = frame_reply(&request);
+            within(&case.net, EXCHANGE_MS, read_exact(&mut **stream, &reply))
+                .await
+                .unwrap_or(Err("a call never got its answer".to_owned()))?;
+        }
+    }
+    let took = case.net.now_ms() - began_ms;
+    let (sent, refused) = case.with(|shared| (shared.packets, shared.refused));
+    println!("limit: {took} ms, {sent} packets, {refused} refused");
+    check(
+        refused * 4 <= sent,
+        &format!("the gateways refused {refused} of {sent} packets"),
+    )
+}
+
 async fn link_stalls(case: Case) -> Result<(), String> {
     let nox = (case.start)(Config::default());
     let took = calls_through(&case, &nox, stall).await?;
@@ -1183,6 +1264,7 @@ const SCENARIOS: &[Scenario] = &[
     scenario!("link flaps", link_flaps),
     scenario!("link stalls", link_stalls),
     scenario!("crowded flaps", crowded_flaps),
+    scenario!("entries limit packets", entries_limit_packets),
     scenario!("link stays down", link_stays_down),
 ];
 
@@ -1217,6 +1299,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("lost-exchange-waits-for-its-copy", "link flaps"),
     ("exit-blamed-for-a-stalled-link", "link stalls"),
     ("redials-never-pause", "link drops"),
+    ("busy-gateway-counts-as-lost", "entries limit packets"),
     ("full-client-keeps-old-reply-blocks", "crowded flaps"),
 ];
 
@@ -1246,6 +1329,10 @@ fn run(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> (Result<(
     let mixnet = Mixnet::new(members, faults, &key, &[]);
     let (kick, kicks) = mpsc::channel(KICKS_MAX);
     let shared = Arc::new(Mutex::new(Shared {
+        limit: None,
+        spent: BTreeMap::new(),
+        refused: 0,
+        packets: 0,
         link: Link::default(),
         cuts: Vec::new(),
         mixnet,

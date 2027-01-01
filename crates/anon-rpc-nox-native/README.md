@@ -72,7 +72,7 @@ directory is used while it is younger than `USABLE_S`.
 
 The driver refreshes the directory on demand, never on a timer:
 
-- The first open after the directory is older than `REFRESH_S` (60 s) starts a
+- The first open after the directory is older than `REFRESH_S` (five minutes) starts a
   fetch in the background and goes ahead on the current directory.
 - New clients use the new directory. A busy client finishes on the old one; an
   idle client from an old directory is replaced at its next open.
@@ -83,6 +83,11 @@ The driver refreshes the directory on demand, never on a timer:
 
 A refresh emits `Directory`, or `Progress` if it failed; only the first
 directory emits `Ready`.
+
+The entry nodes limit how many packets one address sends, and answer HTTP 429
+above the limit. The client keeps a refused packet and sends the same bytes
+again after a pause. It spaces later packets to that entry by what the entry
+accepts, and sends new exchanges through another entry.
 
 The timer wakes the driver at the earliest time a client can act or a waiting
 open expires. With neither pending, the driver sets no timer and sleeps until a
@@ -106,6 +111,7 @@ model in `anon-rpc-nox-sim`. Its scenarios:
   stored avoid list; the client limit; an open past the tunnel limit.
 - A link that drops for 6 seconds, flaps for 50 ms, stalls for 12 seconds or
   stays down, and a client at its tunnel limit whose link flaps 12 times.
+- Entries that refuse packets above a rate.
 - Streams that rest: one that wakes, one that ends for another key, and one that
   nobody takes back.
 - Quiet tunnels: a kept-alive idle stream, a finished stream that the app keeps

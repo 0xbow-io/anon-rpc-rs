@@ -17,12 +17,14 @@ pub const PACKETS_PATH: &str = "/api/v1/packets";
 pub const CLAIM_PATH: &str = "/api/v1/responses/claim";
 const OCTETS: &str = "application/octet-stream";
 const JSON: &str = "application/json";
+const TOO_MANY_REQUESTS: u16 = 429;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Delivered {
     Accepted,
     Batch(Vec<u8>),
     Empty,
+    Busy(Vec<u8>),
     Refused,
     Unreachable,
 }
@@ -53,14 +55,15 @@ impl HttpsTransport {
     }
 }
 
-fn delivered(purpose: Purpose, response: Response) -> Delivered {
+fn delivered(outgoing: Outgoing, response: Response) -> Delivered {
     let batch = response
         .content_type
         .is_some_and(|kind| kind.starts_with(BATCH_CONTENT_TYPE));
-    match (purpose, response.status) {
+    match (outgoing.purpose, response.status) {
         (Purpose::Packet, 200..=299) => Delivered::Accepted,
         (Purpose::Claim, 204) => Delivered::Empty,
         (Purpose::Claim, 200) if batch => Delivered::Batch(response.body),
+        (_, TOO_MANY_REQUESTS) => Delivered::Busy(outgoing.body),
         (_, 500..=599) => Delivered::Unreachable,
         _ => Delivered::Refused,
     }
@@ -88,14 +91,15 @@ impl Transport for HttpsTransport {
                 return (conn, Vec::new());
             };
             let mut conn = conn.unwrap_or_else(|| Conn::new(host));
+            let count = outgoing.len();
             let requests: Vec<Request<'_>> = outgoing.iter().map(request).collect();
             let (responses, error) = conn.send_all(&net, &tls, &requests).await;
             let mut answers: Vec<Delivered> = responses
                 .into_iter()
-                .zip(&outgoing)
-                .map(|(response, outgoing)| delivered(outgoing.purpose, response))
+                .zip(outgoing)
+                .map(|(response, outgoing)| delivered(outgoing, response))
                 .collect();
-            answers.resize(outgoing.len(), Delivered::Unreachable);
+            answers.resize(count, Delivered::Unreachable);
             (error.is_none().then_some(conn), answers)
         })
     }

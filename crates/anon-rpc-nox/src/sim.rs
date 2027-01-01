@@ -101,6 +101,10 @@ pub const DRIVER_CANARIES: &[Canary] = &[
         sentence: "A client that holds its most reply blocks fails the tunnel that asks for more instead of dropping the oldest.",
     },
     Canary {
+        name: "busy-gateway-counts-as-lost",
+        sentence: "A packet that a gateway refuses for its rate limit is rebuilt and sent again at once, so the client uploads it over and over.",
+    },
+    Canary {
         name: "redials-never-pause",
         sentence: "A client whose link is down tries its gateways again without a pause.",
     },
