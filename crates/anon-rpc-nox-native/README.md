@@ -40,7 +40,9 @@ waits when its client holds `TUNNELS_MAX` tunnels.
 
 A stream rests from `ByteStream::rest` until its next write. When a client needs
 room for another tunnel, it ends the stream that has rested longest, and a
-stream that rests for `REST_MS_MAX` ends as well.
+stream that rests for `REST_MS_MAX` ends as well. Both end with
+`NetError::Unsent`, which tells the caller that nothing written since the rest
+was sent.
 
 An open that waits for the directory also fails after `client_wait_ms`, with
 `DirectoryUnavailable`. `Config::only_exit` pins every client to one exit, and

@@ -476,14 +476,20 @@ async fn rests_kept_streams(case: Case) -> Result<(), String> {
         case.sessions() == 1,
         "a client closed for another key leaves its tunnel open at the exit",
     )?;
+    released(&mut *kept).await?;
     check(other.rest(), "a quiet stream cannot rest")?;
     case.sleep(REST_MS_MAX + 5_000).await;
     check(
         case.sessions() == 0,
         "a stream nobody took back keeps its tunnel open",
     )?;
-    drop((kept, other));
-    Ok(())
+    released(&mut *other).await
+}
+
+async fn released(stream: &mut dyn ByteStream) -> Result<(), String> {
+    let got = poll_fn(|cx| stream.poll_read(cx, &mut [0; 1])).await;
+    let unsent = got == Err(poll_loop::NetError::Unsent);
+    check(unsent, "a released stream does not say so")
 }
 
 async fn steady_calls(case: Case) -> Result<(), String> {
@@ -977,6 +983,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("full-client-refuses-opens", "tunnel limit"),
     ("resting-stream-stays-busy", "kept streams"),
     ("resting-stream-lives-on", "kept streams"),
+    ("released-stream-reads-as-ended", "kept streams"),
     ("claims-leave-out-the-newest", "crowded claims"),
     ("claims-pile-up", "steady calls"),
     ("each-packet-dials-the-gateway", "bursts"),

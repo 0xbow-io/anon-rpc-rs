@@ -51,6 +51,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An open past a client's tunnel limit fails at once instead of waiting for a tunnel to close.",
     },
     Canary {
+        name: "released-stream-reads-as-ended",
+        sentence: "A resting stream closed to make room reads as ended, so its next call cannot tell it is safe to resend.",
+    },
+    Canary {
         name: "resting-stream-stays-busy",
         sentence: "A stream kept for a later call holds its client's place against a call that waits.",
     },

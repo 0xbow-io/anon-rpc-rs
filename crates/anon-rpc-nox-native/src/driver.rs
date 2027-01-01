@@ -76,6 +76,18 @@ struct Slot {
     rested_ms: Option<u64>,
 }
 
+impl Slot {
+    fn release(&self) {
+        let idle = self.rested_ms.is_some() && !sim_canary!("released-stream-reads-as-ended");
+        let last = if idle {
+            Chunk::Released
+        } else {
+            Chunk::End(None)
+        };
+        let _ = self.inbound.try_send(&mut Some(last));
+    }
+}
+
 struct Waiting {
     isolation: u64,
     host: String,
@@ -180,7 +192,7 @@ impl<T: Transport> Driver<T> {
         std::future::poll_fn(|cx| self.poll(cx)).await;
         let _dit = ecc_field::dit::Guard::set();
         for slot in &mut self.slots {
-            let _ = slot.inbound.try_send(&mut Some(Chunk::End(None)));
+            slot.release();
         }
         let closers = std::mem::take(&mut self.closers);
         drop(self);
@@ -586,7 +598,7 @@ impl<T: Transport> Driver<T> {
 
     fn end_slot(&mut self, at: usize) {
         let slot = self.slots.swap_remove(at);
-        let _ = slot.inbound.try_send(&mut Some(Chunk::End(None)));
+        slot.release();
         let now = self.net.now_ms();
         let peer = self
             .peers
@@ -1001,7 +1013,10 @@ fn serve(slot: &mut Slot, client: &mut Client, now: u64, cx: &mut Context<'_>) -
     }
     client.set_resting(slot.handle, slot.rested_ms, now);
     let Some(tunnel) = client.tunnel_mut(slot.handle, now) else {
-        slot.held = Some(Chunk::End(Some(Kind::StreamTimeout)));
+        slot.held = Some(match slot.rested_ms {
+            Some(_) => Chunk::Released,
+            None => Chunk::End(Some(Kind::StreamTimeout)),
+        });
         slot.ended = true;
         return true;
     };
@@ -1083,7 +1098,7 @@ impl<T: Transport> Driver<T> {
             let _ = waiter.send(Err(Failure::Closed));
         }
         for slot in self.slots.drain(..) {
-            let _ = slot.inbound.try_send(&mut Some(Chunk::End(None)));
+            slot.release();
             if sim_canary!("closed-client-lingers") {
                 continue;
             }

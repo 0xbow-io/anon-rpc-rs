@@ -164,6 +164,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A connection that frees up goes to the shelf while a call to its origin waits out a new handshake.",
     },
     Canary {
+        name: "released-connection-fails-the-call",
+        sentence: "A call fails when its network closes the kept connection it took, though it sent nothing.",
+    },
+    Canary {
+        name: "resent-call-takes-a-kept-connection",
+        sentence: "A call that lost a released connection takes another kept one, which can be released too.",
+    },
+    Canary {
         name: "shelf-skips-the-probe",
         sentence: "A call takes a kept HTTP/1.1 connection without reading it first, so it can take one the server closed.",
     },

@@ -1,4 +1,4 @@
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Waker};
 
 use anon_rpc_nox::kind::Kind;
 use channel::{mpsc, oneshot};
@@ -10,6 +10,7 @@ use crate::handle::Command;
 pub(crate) enum Chunk {
     Data(Vec<u8>),
     End(Option<Kind>),
+    Released,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +18,7 @@ enum Read {
     Open,
     Ended,
     Failed(Option<Kind>),
+    Released,
 }
 
 fn failed(kind: Option<Kind>) -> NetError {
@@ -75,7 +77,7 @@ impl NoxStream {
     pub fn end_kind(&self) -> Option<Kind> {
         match self.read {
             Read::Failed(kind) => kind,
-            Read::Open | Read::Ended => None,
+            Read::Open | Read::Ended | Read::Released => None,
         }
     }
 
@@ -98,7 +100,7 @@ impl NoxStream {
         for _ in 0..=CREDITS_QUEUED_MAX {
             match self.credits.poll_recv(cx) {
                 Poll::Ready(Some(more)) => self.credit = self.credit.saturating_add(more),
-                Poll::Ready(None) => return Poll::Ready(Err(NetError::Reset)),
+                Poll::Ready(None) => return Poll::Ready(Err(self.lost())),
                 Poll::Pending => break,
             }
         }
@@ -109,13 +111,51 @@ impl NoxStream {
         }
     }
 
+    fn poll_receive(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+        if self.read == Read::Open {
+            match self.inbound.poll_recv(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Some(Chunk::Data(bytes))) => {
+                    self.connected = true;
+                    self.held = bytes;
+                    self.held_at = 0;
+                    return Poll::Ready(Ok(()));
+                }
+                Poll::Ready(Some(Chunk::End(None))) => self.read = Read::Ended,
+                Poll::Ready(Some(Chunk::End(kind))) => self.read = Read::Failed(kind),
+                Poll::Ready(Some(Chunk::Released)) => self.read = Read::Released,
+                Poll::Ready(None) => self.read = Read::Failed(None),
+            }
+        }
+        Poll::Ready(self.ended())
+    }
+
+    fn ended(&self) -> Result<(), NetError> {
+        match self.read {
+            Read::Open | Read::Ended => Ok(()),
+            Read::Failed(kind) => Err(failed(kind)),
+            Read::Released => Err(NetError::Unsent),
+        }
+    }
+
+    fn lost(&mut self) -> NetError {
+        let mut quiet = Context::from_waker(Waker::noop());
+        if self.held_at < self.held.len() {
+            return NetError::Reset;
+        }
+        match self.poll_receive(&mut quiet) {
+            Poll::Ready(Err(error)) => error,
+            _ => NetError::Reset,
+        }
+    }
+
     fn poll_pending(&mut self, cx: &mut Context<'_>) -> Poll<Result<usize, NetError>> {
         match self.mailbox.poll_send(&mut self.pending, cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Ok(())) => Poll::Ready(Ok(self.pending_len)),
             Poll::Ready(Err(_)) => {
                 self.pending = None;
-                Poll::Ready(Err(NetError::Shutdown))
+                Poll::Ready(Err(self.lost()))
             }
         }
     }
@@ -126,37 +166,16 @@ impl ByteStream for NoxStream {
         if buf.is_empty() || self.held_at < self.held.len() {
             return Poll::Ready(Ok(self.take_held(buf)));
         }
-        match self.read {
-            Read::Ended => return Poll::Ready(Ok(0)),
-            Read::Failed(kind) => return Poll::Ready(Err(failed(kind))),
-            Read::Open => {}
-        }
-        match self.inbound.poll_recv(cx) {
+        match self.poll_receive(cx) {
             Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => {
-                self.read = Read::Failed(None);
-                Poll::Ready(Err(NetError::Shutdown))
-            }
-            Poll::Ready(Some(Chunk::End(None))) => {
-                self.read = Read::Ended;
-                Poll::Ready(Ok(0))
-            }
-            Poll::Ready(Some(Chunk::End(kind))) => {
-                self.read = Read::Failed(kind);
-                Poll::Ready(Err(failed(kind)))
-            }
-            Poll::Ready(Some(Chunk::Data(bytes))) => {
-                self.connected = true;
-                self.held = bytes;
-                self.held_at = 0;
-                Poll::Ready(Ok(self.take_held(buf)))
-            }
+            Poll::Ready(Ok(())) => Poll::Ready(Ok(self.take_held(buf))),
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
         }
     }
 
     fn poll_write(&mut self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {
-        if let Read::Failed(kind) = self.read {
-            return Poll::Ready(Err(failed(kind)));
+        if let Err(error) = self.ended() {
+            return Poll::Ready(Err(error));
         }
         if buf.is_empty() && self.pending.is_none() {
             return Poll::Ready(Ok(0));

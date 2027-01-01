@@ -136,6 +136,7 @@ pub(crate) struct Trip {
     hops: u32,
     resends: u32,
     replayable: bool,
+    released: bool,
     gzip: bool,
 }
 
@@ -161,6 +162,7 @@ impl Trip {
             hops: 0,
             resends: 0,
             replayable,
+            released: false,
             gzip,
         }
     }
@@ -239,7 +241,11 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
     let answer = guarded(hopped, &mut term, |_| false).await;
     let answer = match answer {
         Ok(Ok(answer)) => answer,
-        Ok(Err(error)) | Err(Halt::Terminated(error)) => return Caller::Done(Err(error)),
+        Ok(Err(error)) => {
+            return released(trip, error)
+                .map_or_else(|error| Caller::Done(Err(error)), Caller::Miss);
+        }
+        Err(Halt::Terminated(error)) => return Caller::Done(Err(error)),
         Err(Halt::Dropped) => return Caller::Done(Err(Error::closed())),
     };
     match after(trip, answer, conn) {
@@ -269,6 +275,16 @@ async fn over_mux(context: &Context, drive: Drive, trip: Trip, started_ms: u64) 
             Err(error) => Caller::Done(Err(error)),
         },
         Reply::Failed(error) => Caller::Done(Err(error)),
+    }
+}
+
+fn released(mut trip: Trip, error: Error) -> Result<Trip, Error> {
+    let resends = error.is_unsent() && !sim_canary!("released-connection-fails-the-call");
+    if resends && trip.replayable && !trip.released {
+        trip.released = true;
+        Ok(trip)
+    } else {
+        Err(error)
     }
 }
 
@@ -386,12 +402,15 @@ enum Way {
 
 async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Exchange, Error> {
     // Bound: each turn follows one redirect or resends once; `follow` ends the trip past
-    // REDIRECTS_MAX hops, and `resent` ends it past RESENDS_MAX resends.
+    // REDIRECTS_MAX hops, `resent` past RESENDS_MAX resends, and `released` past one release.
     loop {
         let started_ms = context.net.now_ms();
-        let found = warm(context, &trip.url, trip.key.as_deref());
-        let found = match found {
+        let found = match warm(context, &trip) {
             Some(found) => found,
+            None if trip.released => {
+                let origin = Origin::of(&trip.url, trip.key.as_deref());
+                Way::H1(Box::pin(connect(context, route, origin, &trip.url)).await?)
+            }
             None => Box::pin(cold(context, route, &trip.url, trip.key.as_deref())).await?,
         };
         let mut used = match found {
@@ -421,7 +440,13 @@ async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Ex
                 Reply::Failed(error) => return Err(error),
             },
         };
-        let answer = hop(context, &mut used, &mut trip, started_ms).await?;
+        let answer = match hop(context, &mut used, &mut trip, started_ms).await {
+            Ok(answer) => answer,
+            Err(error) => {
+                trip = released(trip, error)?;
+                continue;
+            }
+        };
         match after(trip, answer, used)? {
             Hop::Done(exchanged) => return Ok(Exchange::H1(exchanged)),
             Hop::Next(next) => trip = next,
@@ -429,7 +454,11 @@ async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Ex
     }
 }
 
-fn warm(context: &Context, url: &Url, key: Option<&str>) -> Option<Way> {
+fn warm(context: &Context, trip: &Trip) -> Option<Way> {
+    if trip.released && !sim_canary!("resent-call-takes-a-kept-connection") {
+        return None;
+    }
+    let (url, key) = (&trip.url, trip.key.as_deref());
     if url.is_https()
         && let Some(mux) = context.shelf.mux(url, key)
     {
@@ -575,6 +604,7 @@ fn follow(mut trip: Trip, status: u16, headers: &Headers) -> Result<Next, Error>
     }
     trip.url = next;
     trip.hops += 1;
+    trip.released = false;
     Ok(Next::Follow(trip))
 }
 

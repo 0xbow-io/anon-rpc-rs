@@ -3650,6 +3650,118 @@ fn tor_kind(error: &anon_rpc::Error) -> Option<String> {
         })
 }
 
+const RELEASED: &[Act] = &[
+    Act::Read(WHOLE_REPLY),
+    Act::AwaitWrite,
+    Act::Fail(NetError::Unsent),
+];
+const LOST: &[Act] = &[
+    Act::Read(WHOLE_REPLY),
+    Act::AwaitWrite,
+    Act::Fail(NetError::Reset),
+];
+const RELEASED_LATE: &[Act] = &[
+    Act::Sleep(100),
+    Act::Read(WHOLE_REPLY),
+    Act::AwaitWrite,
+    Act::Fail(NetError::Unsent),
+];
+const NEVER_KEPT: &[Act] = &[Act::Fail(NetError::Unsent)];
+
+fn resends(
+    canary: Option<&str>,
+    acts: &'static [Act],
+    grouped: bool,
+) -> Result<(Vec<bool>, usize), String> {
+    let world = world(0, canary);
+    let net = world.net();
+    let scripts = script_worker(&net, Name::Nox, script(acts));
+    let worker = scripts.worker;
+    let calls = world.block_on(async move {
+        let mut calls = Vec::new();
+        for _ in 0..2 {
+            let mut request = Request::post("http://rpc.sim/").with_body(b"{}".to_vec());
+            if grouped {
+                request = keyed(request, "a");
+            }
+            calls.push(worker.fetch(request).await.is_ok());
+        }
+        calls
+    });
+    let calls = calls.map_err(|error| format!("the calls never ended: {error:?}"))?;
+    Ok((calls, scripts.opened.load(Ordering::Relaxed)))
+}
+
+fn resend_with_two_kept(canary: Option<&str>) -> Result<(), String> {
+    let world = world(0, canary);
+    let net = world.net();
+    let scripts = script_worker(&net, Name::Nox, script(RELEASED_LATE));
+    let (worker, opened) = (scripts.worker, Arc::clone(&scripts.opened));
+    let post = || Request::post("http://rpc.sim/").with_body(b"{}".to_vec());
+    let after = world.block_on(async move {
+        let mut first = Box::pin(worker.fetch(post()));
+        let mut second = Box::pin(worker.fetch(post()));
+        let (mut one, mut two) = (None, None);
+        poll_fn(|cx| {
+            for (call, done) in [(&mut first, &mut one), (&mut second, &mut two)] {
+                if done.is_none()
+                    && let Poll::Ready(answer) = call.as_mut().poll(cx)
+                {
+                    *done = Some(answer.is_ok());
+                }
+            }
+            if one.is_some() && two.is_some() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+        let before = opened.load(Ordering::Relaxed);
+        let third = worker.fetch(post()).await.is_ok();
+        (one, two, third, opened.load(Ordering::Relaxed) - before)
+    });
+    let after = after.map_err(|error| format!("the calls never ended: {error:?}"))?;
+    if after != (Some(true), Some(true), true, 1) {
+        return Err(format!("two kept connections gave {after:?}"));
+    }
+    Ok(())
+}
+
+fn released_connections(canary: Option<&str>) -> Result<(), String> {
+    for grouped in [false, true] {
+        for (name, acts, wanted) in [
+            ("a released connection", RELEASED, (vec![true, true], 2)),
+            ("a lost connection", LOST, (vec![true, false], 1)),
+            ("a fresh connection", NEVER_KEPT, (vec![false, false], 4)),
+        ] {
+            let got = resends(canary, acts, grouped)?;
+            if got != wanted {
+                return Err(format!("{name} gave {got:?}, not {wanted:?}"));
+            }
+        }
+    }
+    resend_with_two_kept(canary)
+}
+
+#[test]
+fn a_call_on_a_released_connection_is_sent_again_once() {
+    quiet_check(
+        "released connections",
+        released_connections,
+        &[
+            (
+                "released-connection-fails-the-call",
+                "a released connection gave ([true, false], 1)",
+            ),
+            (
+                "resent-call-takes-a-kept-connection",
+                "two kept connections gave (Some(true), Some(true), false",
+            ),
+        ],
+    );
+}
+
 const HANDSHAKE_STALL_MS: u64 = 30_000;
 const STALLED: &[Act] = &[Act::Stall];
 const SLOW: &[Act] = &[

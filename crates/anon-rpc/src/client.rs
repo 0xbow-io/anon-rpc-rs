@@ -863,6 +863,7 @@ pub(crate) fn net_error(error: NetError) -> Error {
         NetError::Reset | NetError::Failed(_) => {
             Error::new(ErrorCode::NetworkError, "HTTP: connection reset")
         }
+        NetError::Unsent => Error::unsent(),
         NetError::Shutdown => Error::closed(),
         other => Error::new(ErrorCode::NetworkError, format!("HTTP: {other:?}")),
     }
