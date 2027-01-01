@@ -1,3 +1,6 @@
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use anon_rpc_nym::kind::Kind;
 use anon_rpc_nym::mix::{Cover, PENDING_MAX};
 use anon_rpc_nym::sim::CANARIES;
@@ -450,37 +453,50 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("rotation-keeps-old-blocks", "rotation"),
 ];
 
-fn sweep(scenario: &Scenario, armed: Option<&'static str>) -> Vec<String> {
-    let run_seed = |seed: u64| {
-        let plan = (scenario.plan)();
-        let outcome = run(seed, plan.clone(), armed);
-        let verdict = (scenario.check)(&plan, &outcome);
-        verdict
-            .err()
-            .map(|reason| format!("{} seed {seed}: {reason}\n    {outcome:?}", scenario.name))
-    };
-    let failures = std::thread::scope(|scope| {
-        let runs: Vec<_> = (0..SEEDS)
-            .map(|seed| scope.spawn(move || run_seed(seed)))
+fn failing(scenario: &Scenario, seed: u64, armed: Option<&'static str>) -> Option<String> {
+    let plan = (scenario.plan)();
+    let outcome = run(seed, plan.clone(), armed);
+    let reason = (scenario.check)(&plan, &outcome).err()?;
+    Some(format!(
+        "{} seed {seed}: {reason}\n    {outcome:?}",
+        scenario.name
+    ))
+}
+
+fn on_every_core<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mapped = Vec::new();
+                    while let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        mapped.push(map(item));
+                    }
+                    mapped
+                })
+            })
             .collect();
-        let runs = runs
+        workers
             .into_iter()
-            .map(|run| run.join().expect("no run panics"));
-        runs.collect::<Vec<_>>()
-    });
-    failures.into_iter().flatten().collect()
+            .flat_map(|worker| worker.join().expect("no run panics"))
+            .collect()
+    })
 }
 
 #[test]
 fn every_scenario_holds() {
-    let mut failed = false;
-    for scenario in SCENARIOS {
-        for failure in sweep(scenario, None) {
-            failed = true;
-            println!("{failure}");
-        }
-    }
-    assert!(!failed, "a scenario failed; see above");
+    let runs: Vec<(&Scenario, u64)> = SCENARIOS
+        .iter()
+        .flat_map(|scenario| (0..SEEDS).map(move |seed| (scenario, seed)))
+        .collect();
+    let failures: Vec<String> =
+        on_every_core(&runs, |&(scenario, seed)| failing(scenario, seed, None))
+            .into_iter()
+            .flatten()
+            .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -493,15 +509,20 @@ fn the_same_seed_gives_the_same_run() {
 
 #[test]
 fn every_canary_is_caught() {
-    let mut missed = Vec::new();
-    for canary in CANARIES {
+    let missed: Vec<&str> = on_every_core(CANARIES, |canary| {
         let named = CAUGHT_BY.iter().find(|(name, _)| *name == canary.name);
         let scenario = named.and_then(|(_, by)| SCENARIOS.iter().find(|one| one.name == *by));
-        let failures = scenario.map(|scenario| sweep(scenario, Some(canary.name)));
-        match failures.unwrap_or_default().first() {
-            Some(failure) => println!("{}: caught: {failure}", canary.name),
-            None => missed.push(canary.name),
-        }
-    }
+        let caught = scenario.and_then(|scenario| {
+            (0..SEEDS).find_map(|seed| failing(scenario, seed, Some(canary.name)))
+        });
+        let Some(failure) = caught else {
+            return Some(canary.name);
+        };
+        println!("{}: caught: {failure}", canary.name);
+        None
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     assert!(missed.is_empty(), "no scenario catches {missed:?}");
 }

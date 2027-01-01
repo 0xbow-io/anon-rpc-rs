@@ -5,11 +5,18 @@ pub const FRAME_HEAD: usize = 8;
 pub const RESPONSE_MAX: usize = 4 << 20;
 
 pub fn expand(label: &[u8], len: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut counter = 0u64;
-    while out.len() < len {
-        out.extend_from_slice(&sha256_public(&[label, &counter.to_be_bytes()]));
-        counter += 1;
+    let digest = sha256_public(&[label]);
+    let mut state = digest
+        .first_chunk()
+        .map_or(0, |head| u64::from_be_bytes(*head));
+    let mut out = vec![0; len.next_multiple_of(8)];
+    for chunk in out.as_chunks_mut().0 {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut word = state;
+        word = (word ^ (word >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        word = (word ^ (word >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        word ^= word >> 31;
+        *chunk = word.to_be_bytes();
     }
     out.truncate(len);
     out

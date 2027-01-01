@@ -1,35 +1,56 @@
-use anon_rpc_nox::sim::{CANARIES, arm};
+use std::num::NonZeroUsize;
+
+use anon_rpc_nox::sim::{CANARIES, Canary, arm};
 use anon_rpc_nox_sim::run::run;
 
 const SEEDS: std::ops::Range<u64> = 0..480;
-const LANES: u64 = 4;
+
+const CAUGHT_BY: &[(&str, u64)] = &[
+    ("directory-skips-profiles", 1),
+    ("directory-one-provider-trusts-changes", 4),
+    ("directory-accepts-stale", 6),
+    ("directory-accepts-any-work", 9),
+    ("tunnel-asks-by-copy", 0),
+    ("tunnel-skips-offsets", 11),
+    ("tunnel-uploads-again", 21),
+    ("tunnel-ignores-reopen", 56),
+    ("tunnel-copies-late", 113),
+    ("tunnel-waits-out-a-lost-tail", 243),
+    ("route-keeps-dead-gateway", 25),
+    ("route-keeps-dead-mix", 36),
+    ("client-ignores-seed", 77),
+];
 
 fn failing(seed: u64) -> Option<String> {
     run(seed).verdict.err()
 }
 
-#[test]
-fn every_seed_passes() {
-    let failures: Vec<String> = std::thread::scope(|scope| {
-        let lanes: Vec<_> = (0..LANES)
-            .map(|lane| {
-                scope.spawn(move || {
-                    arm(None);
-                    SEEDS
-                        .filter(|seed| seed % LANES == lane)
-                        .filter_map(|seed| Some(format!("seed {seed}: {}", failing(seed)?)))
-                        .collect::<Vec<_>>()
-                })
+fn on_every_core<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|first| {
+                let mine = items.iter().skip(first).step_by(threads);
+                let map = &map;
+                scope.spawn(move || mine.map(map).collect::<Vec<_>>())
             })
             .collect();
-        lanes
+        workers
             .into_iter()
-            .flat_map(|lane| {
-                lane.join()
-                    .unwrap_or_else(|_| vec![String::from("a lane panicked")])
-            })
+            .flat_map(|worker| worker.join().expect("no seed panics"))
             .collect()
-    });
+    })
+}
+
+#[test]
+fn every_seed_passes() {
+    let seeds: Vec<u64> = SEEDS.collect();
+    let failures: Vec<String> = on_every_core(&seeds, |&seed| {
+        Some(format!("seed {seed}: {}", failing(seed)?))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -43,6 +64,21 @@ fn a_seed_replays_to_the_same_digest() {
     }
 }
 
+fn missed(canary: &Canary) -> Option<String> {
+    let known = CAUGHT_BY.iter().find(|(name, _)| *name == canary.name);
+    let seeds = known.map(|(_, seed)| *seed).into_iter().chain(SEEDS);
+    arm(Some(canary.name));
+    let caught = seeds
+        .into_iter()
+        .find_map(|seed| Some((seed, failing(seed)?)));
+    arm(None);
+    let Some((seed, problem)) = caught else {
+        return Some(format!("{}: {}", canary.name, canary.sentence));
+    };
+    println!("{}: seed {seed}: {problem}", canary.name);
+    None
+}
+
 #[test]
 fn every_canary_fails_a_seed() {
     let only = std::env::var("SIM_CANARY").ok();
@@ -50,39 +86,10 @@ fn every_canary_fails_a_seed() {
         .iter()
         .filter(|canary| only.as_deref().is_none_or(|name| name == canary.name))
         .collect();
-    let missed: Vec<String> = std::thread::scope(|scope| {
-        let lanes: Vec<_> = (0..LANES)
-            .map(|lane| {
-                let wanted = &wanted;
-                scope.spawn(move || {
-                    let mine = wanted.iter().skip(usize::try_from(lane).unwrap_or(0));
-                    let mine = mine.step_by(usize::try_from(LANES).unwrap_or(1));
-                    mine.filter_map(|canary| {
-                        arm(Some(canary.name));
-                        let caught = SEEDS
-                            .clone()
-                            .find_map(|seed| failing(seed).map(|problem| (seed, problem)));
-                        arm(None);
-                        match caught {
-                            Some((seed, problem)) => {
-                                println!("{}: seed {seed}: {problem}", canary.name);
-                                None
-                            }
-                            None => Some(format!("{}: {}", canary.name, canary.sentence)),
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        lanes
-            .into_iter()
-            .flat_map(|lane| {
-                lane.join()
-                    .unwrap_or_else(|_| vec![String::from("a lane panicked")])
-            })
-            .collect()
-    });
+    let missed: Vec<String> = on_every_core(&wanted, |canary| missed(canary))
+        .into_iter()
+        .flatten()
+        .collect();
     assert!(
         missed.is_empty(),
         "no seed catches the canaries {missed:#?}"
