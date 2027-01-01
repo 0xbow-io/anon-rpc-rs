@@ -10,6 +10,7 @@ export type {
   TorConfig,
   Value,
   WorkerGroup,
+  WorkerGroupOptions,
   WorkerPoolOptions,
   WorkerStart,
 } from "./start.js";

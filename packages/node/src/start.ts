@@ -3,7 +3,7 @@
 // generate` copies this file into the packages that have such a host.
 
 import type { AnonFetch } from "./plain-values.js";
-import type { AnonRpcValue, PoolInit, ReplacingInit, WorkerStart as WireWorkerStart } from "./wire.g.js";
+import type { AnonRpcValue, PoolGroup, PoolInit, ReplacingInit, WorkerStart as WireWorkerStart } from "./wire.g.js";
 
 /**
  * A plain value (SPEC §9.4), as a forwarded fetch-init entry takes it: JSON,
@@ -53,6 +53,14 @@ export type WorkerPoolOptions = ReplacingWorkerOptions & {
   idleCloseMs?: number;
 };
 
+/** What a group can set in place of its pool's options. */
+export type WorkerGroupOptions = {
+  /** How long the group's worker may go with no call pending before it closes. */
+  idleCloseMs?: number;
+  /** How long a call of the group may take once its worker is ready, to the end of its response body. */
+  callTimeoutMs?: number;
+};
+
 /** One isolation group of a WorkerPool: a `fetch` over a worker of its own. */
 export type WorkerGroup = {
   /** A standard `fetch`, bound so that it works as a free function. */
@@ -87,4 +95,9 @@ export function poolInit(start: WireWorkerStart, options: WorkerPoolOptions): Po
     spare: options.spare,
     idle_close_ms: options.idleCloseMs,
   };
+}
+
+/** The wire form of the group `key` with `options`. */
+export function poolGroup(key: string, options: WorkerGroupOptions): PoolGroup {
+  return { key, idle_close_ms: options.idleCloseMs, call_timeout_ms: options.callTimeoutMs };
 }

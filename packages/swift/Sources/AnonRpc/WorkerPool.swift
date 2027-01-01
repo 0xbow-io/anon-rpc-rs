@@ -104,13 +104,17 @@ public final class WorkerPool: Sendable {
     /// The group named `key`, made on first use. Every worker returned for
     /// one key serves one group until it is closed; releasing them leaves
     /// it open, and `close()` on any of them closes it and frees its place.
-    /// `idleClose` replaces the pool's for a group this call makes. Throws
-    /// `closed` once the pool is closed.
-    public func group(_ key: String, idleClose: TimeInterval? = nil) throws -> AnonRpcWorker {
-        try group(wire: PoolGroup(key: key, idleCloseMs: milliseconds(idleClose)))
+    /// `idleClose` and `callTimeout` replace the pool's for a group this call
+    /// makes. Throws `closed` once the pool is closed.
+    public func group(
+        _ key: String, idleClose: TimeInterval? = nil, callTimeout: TimeInterval? = nil
+    ) throws -> AnonRpcWorker {
+        try group(
+            wire: PoolGroup(
+                key: key, idleCloseMs: milliseconds(idleClose), callTimeoutMs: milliseconds(callTimeout)))
     }
 
-    /// `group(_:idleClose:)` from its wire document.
+    /// `group(_:idleClose:callTimeout:)` from its wire document.
     @_spi(AnonRpcWire) public func group(wire group: PoolGroup) throws -> AnonRpcWorker {
         let json = try group.wire()
         var worker: UInt64 = 0

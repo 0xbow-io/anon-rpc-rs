@@ -82,7 +82,6 @@ impl Entry {
 
     fn overflow(&mut self) -> usize {
         let dropped = self.backlog_bytes;
-        self.credits = None;
         self.backlog.clear();
         self.backlog_bytes = 0;
         self.overflowed = true;
@@ -278,9 +277,6 @@ impl<T: Transport> Driver<T> {
         let Some(entry) = self.streams.map.get_mut(&stream) else {
             return;
         };
-        if matches!(chunk, Chunk::End(_)) {
-            entry.credits = None;
-        }
         self.streams.backlog_bytes += entry.keep(chunk, arrival);
     }
 
@@ -329,12 +325,16 @@ impl<T: Transport> Driver<T> {
         let Some(entry) = self.streams.map.get_mut(&id) else {
             return false;
         };
-        let progressed = entry.grant(room, cx);
+        let ending = matches!(entry.backlog.back(), Some(Chunk::End(_)));
+        let progressed = !ending && entry.grant(room, cx);
         let pace = !entry.paced;
         entry.paced = true;
         let dropped = Pin::new(&mut entry.alive).poll(cx).is_ready();
         let held_before = entry.backlog_bytes;
         let flushed = entry.flush(cx, armed);
+        if ending {
+            entry.credits = None;
+        }
         let held_after = entry.backlog_bytes;
         assert!(self.streams.backlog_bytes + held_after >= held_before);
         self.streams.backlog_bytes = self.streams.backlog_bytes + held_after - held_before;

@@ -274,13 +274,13 @@ test("ReplacingWorker hands the native module its start and deadlines, and fetch
 
 test("WorkerPool gives each key one group over the native pool", async () => {
   const pool = new WorkerPool({ start: { tor: {} }, maxWorkers: 2, spare: 1 });
-  const group = pool.group("a", { idleCloseMs: 1_000 });
+  const group = pool.group("a", { idleCloseMs: 1_000, callTimeoutMs: 600_000 });
   assert.equal(pool.group("a"), group);
   await group.ready();
   const [poolId, init] = fake.callsOf("createPool")[0]!;
   assert.deepEqual(JSON.parse(init as string), { start: { tor: {} }, max_workers: 2, spare: 1 });
   const [groupPool, workerId, request] = fake.callsOf("poolGroup")[0]!;
-  assert.deepEqual([groupPool, JSON.parse(request as string)], [poolId, { key: "a", idle_close_ms: 1_000 }]);
+  assert.deepEqual([groupPool, JSON.parse(request as string)], [poolId, { key: "a", idle_close_ms: 1_000, call_timeout_ms: 600_000 }]);
   assert.deepEqual(fake.callsOf("ready").map(([id]) => id), [workerId]);
   group.close();
   const again = pool.group("a");

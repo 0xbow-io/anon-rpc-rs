@@ -1,5 +1,6 @@
 use std::{
     future::{Future, poll_fn},
+    io,
     pin::{Pin, pin},
     sync::Arc,
     task::{Context, Poll},
@@ -13,6 +14,7 @@ use crate::{Error, ErrorCode, client};
 pub(crate) const HANDSHAKE_STALL_MS: u64 = 30_000;
 
 const STALL_KIND: &str = "RemoteNetworkTimeout";
+const CLOSED_KIND: &str = "RemoteStreamClosed";
 
 struct Watched {
     inner: Box<dyn ByteStream>,
@@ -107,6 +109,18 @@ pub(crate) async fn unless_stalled<T>(
         }
     })
     .await
+}
+
+pub(crate) fn lost(failure: Error, error: &NetError, over_tor: bool) -> Error {
+    let kind = match error {
+        NetError::Failed(kind) => *kind,
+        NetError::Io(io::ErrorKind::UnexpectedEof) if over_tor => CLOSED_KIND,
+        _ => return failure,
+    };
+    if sim_canary!("tls-loss-unnamed") {
+        return failure;
+    }
+    client::tor_kind(failure, kind)
 }
 
 pub(crate) fn stalled() -> Error {

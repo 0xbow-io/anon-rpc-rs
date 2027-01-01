@@ -370,6 +370,7 @@ wire_struct!(PoolInit {
 wire_struct!(PoolGroup {
     0 => key: req "key",
     1 => idle_close_ms: opt "idle_close_ms",
+    2 => call_timeout_ms: opt "call_timeout_ms",
 });
 
 wire_struct!(RequestHead {

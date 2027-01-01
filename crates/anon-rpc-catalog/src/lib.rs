@@ -13,6 +13,7 @@
 )]
 
 pub mod c_abi;
+pub mod losses;
 pub mod wire;
 
 pub const ERROR_CODES: [&str; 11] = [

@@ -419,12 +419,9 @@ fn create_pool(init_json: String) -> JsResult<External<Pool>> {
 fn group(env: Env, pool: Value, group_json: String) -> JsResult<External<Worker>> {
     let group: PoolGroup =
         parse(&group_json.into_bytes(), "pool group").map_err(|error| wire(&error))?;
-    let idle_close = group.idle_close().map_err(|error| wire(&error))?;
-    let worker = External::<Pool>::with(env, pool, |pool| match idle_close {
-        Some(idle_close) => pool.0.group_with_idle_close(&group.key, idle_close),
-        None => pool.0.group(&group.key),
-    })?
-    .map_err(|error| failure(&error))?;
+    let options = group.options().map_err(|error| wire(&error))?;
+    let worker = External::<Pool>::with(env, pool, |pool| pool.0.group_with(&group.key, options))?
+        .map_err(|error| failure(&error))?;
     Ok(External(Worker(worker)))
 }
 

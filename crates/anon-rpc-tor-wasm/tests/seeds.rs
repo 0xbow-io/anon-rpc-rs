@@ -1,9 +1,12 @@
 #![cfg(feature = "sim")]
 
+use anon_rpc_catalog::losses::{LOSSES, Loss, WHOLE_REPLY};
+use anon_rpc_tor::kind::Kind;
+use anon_rpc_tor_wasm::http::Scheme;
 use anon_rpc_tor_wasm::sim::boot::judge_boot;
 use anon_rpc_tor_wasm::sim::canary::{CANARIES, arm};
 use anon_rpc_tor_wasm::sim::hold::judge_crowd;
-use anon_rpc_tor_wasm::sim::http::judge_http;
+use anon_rpc_tor_wasm::sim::http::{Cut, judge_http, lose};
 use anon_rpc_tor_wasm::sim::keys::judge_keys;
 use anon_rpc_tor_wasm::sim::stall::judge_stall;
 use anon_rpc_tor_wasm::sim::{Fault, Fixture, Plan, Verdict, judge, judge_plan};
@@ -200,9 +203,42 @@ fn find_seeds() {
     );
 }
 
+fn cut(loss: &Loss) -> Cut {
+    let end = loss.end.map(|name| {
+        let named = Kind::ALL.iter().find(|kind| kind.name() == name);
+        *named.unwrap_or_else(|| panic!("{}: no kind {name}", loss.name))
+    });
+    Cut {
+        scheme: if loss.https {
+            Scheme::Https
+        } else {
+            Scheme::Http
+        },
+        connected: loss.connected,
+        reused: loss.reused.then_some(WHOLE_REPLY),
+        reply: loss.reply,
+        end,
+    }
+}
+
 #[test]
-fn a_stream_lost_after_the_request_may_have_left_is_no_exit_failure() {
-    anon_rpc_tor_wasm::sim::http::judge_losses().unwrap_or_else(|failure| panic!("{failure}"));
+fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
+    let mut wrong = Vec::new();
+    for loss in LOSSES {
+        let error = lose(&cut(loss)).unwrap_or_else(|why| panic!("{}: {why}", loss.name));
+        let got = (error.code(), error.tor_kind());
+        let wanted = (loss.code, loss.kind);
+        if got != wanted {
+            wrong.push(format!("{}: {got:?}, expected {wanted:?}", loss.name));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows:\n{}",
+        wrong.len(),
+        LOSSES.len(),
+        wrong.join("\n")
+    );
 }
 
 #[test]

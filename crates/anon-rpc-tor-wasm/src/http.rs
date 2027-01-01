@@ -101,13 +101,14 @@ impl FetchError {
             | Self::Gunzip(CodingError::TooLarge) => "too-large",
             Self::Tls(_)
             | Self::Head(_)
-            | Self::Body(_)
+            | Self::Body(BodyError::Chunked(_))
             | Self::TooManyInterims
             | Self::Gunzip(CodingError::Corrupt(_) | CodingError::Truncated)
             | Self::Stalled
             | Self::Http2(_)
             | Self::Stream(_) => "protocol-error",
             Self::ClosedEarly
+            | Self::Body(BodyError::Truncated)
             | Self::Tor(_)
             | Self::Lost(_)
             | Self::Unavailable
@@ -197,7 +198,6 @@ pub(crate) struct Exchange {
     phase: Phase,
     plain_in: Vec<u8>,
     resumed: bool,
-    connected: bool,
     reusable: bool,
     stall_at_ms: Option<u64>,
 }
@@ -323,7 +323,6 @@ impl Exchange {
             phase: Phase::Opening,
             plain_in: Vec::new(),
             resumed: false,
-            connected: false,
             reusable: false,
             stall_at_ms: None,
         })
@@ -348,7 +347,6 @@ impl Exchange {
             phase: Phase::Opening,
             plain_in: Vec::new(),
             resumed: true,
-            connected: true,
             reusable: false,
             stall_at_ms: None,
         })
@@ -434,7 +432,6 @@ impl Exchange {
     }
 
     pub(crate) fn connected(&mut self, now_ms: u64) {
-        self.connected = true;
         let handshaking = matches!(self.wire, Wire::Tls(_) | Wire::Unbuilt(_)) && !self.resumed;
         if handshaking && self.stall_at_ms.is_none() && !sim_canary!("tls-stall-unbounded") {
             self.stall_at_ms = Some(now_ms.saturating_add(HANDSHAKE_STALL_MS));
@@ -455,7 +452,6 @@ impl Exchange {
 
     pub(crate) fn closed(&mut self, kind: Option<Kind>, out: &mut Vec<Step>) {
         let phase = core::mem::replace(&mut self.phase, Phase::Done);
-        let unsent = matches!(phase, Phase::Opening | Phase::Handshaking) && !self.connected;
         let error = match (phase, kind) {
             (Phase::Done, _) => return,
             (Phase::Body(reader), None) => match reader.close() {
@@ -464,7 +460,11 @@ impl Exchange {
                 Err(_) if sim_canary!("http-truncated-ok") => return out.push(Step::Done),
                 Err(error) => FetchError::Body(error),
             },
-            (_, Some(kind)) if unsent => FetchError::Tor(kind),
+            (Phase::Opening | Phase::Handshaking, kind)
+                if !sim_canary!("wasm-handshake-loss-unnamed") =>
+            {
+                FetchError::Tor(kind.unwrap_or(Kind::RemoteStreamClosed))
+            }
             (_, Some(kind)) => FetchError::Lost(kind),
             (_, None) => FetchError::ClosedEarly,
         };

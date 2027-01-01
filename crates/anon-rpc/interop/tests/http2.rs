@@ -73,6 +73,9 @@ const FULL_ORIGIN: u16 = 25;
 const GZIP_ORIGIN: u16 = 26;
 const GZIP_CLOSE_ORIGIN: u16 = 27;
 const SERVERS: u16 = 28;
+const LOSSY_ORIGIN: u16 = 28;
+const LOSSY_CALLS: u64 = 3;
+const LOST_KIND: &str = "CircuitCollapse";
 const PING_CANCEL_MS: u64 = 20_000;
 const PING_LATE_MS: u64 = 28_000;
 const QUIET_CANCEL_MS: u64 = 10_000;
@@ -593,6 +596,7 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
         {
             hush(&server, tls).await;
         }
+        (_, true) if server.origin == LOSSY_ORIGIN => lose(&server, tls, index).await,
         (role, true) => serve_h2(&server, tls, index, role).await,
         (_, false) => serve_h1(&server, tls, index).await,
     }
@@ -750,6 +754,18 @@ async fn mute(server: &Arc<Server>, tls: Box<ServerTls>, index: usize) {
             }
         }));
         spawned.unwrap();
+    }
+}
+
+async fn lose(server: &Server, tls: Box<ServerTls>, index: usize) {
+    let Ok(mut conn) = h2_builder(server).handshake::<_, Bytes>(tls).await else {
+        return;
+    };
+    if let Some(Ok((request, _))) = conn.accept().await
+        && let Some(asked) = asked(request.uri().path())
+    {
+        note(server, index, &asked);
+        arrive(server, asked.id);
     }
 }
 
@@ -1323,6 +1339,7 @@ impl Tor for SimTor {
             let mute_at_ms = mute.then(|| net.now_ms() + MUTE_AFTER_MS);
             Ok(Box::new(Throttled {
                 inner,
+                lossy: port == PORT_BASE + LOSSY_ORIGIN,
                 net,
                 chunk: usize::try_from(chunk).unwrap(),
                 pause: None,
@@ -1332,8 +1349,16 @@ impl Tor for SimTor {
     }
 }
 
+fn ended(error: poll_loop::NetError) -> poll_loop::NetError {
+    match error {
+        poll_loop::NetError::Reset => poll_loop::NetError::Failed(LOST_KIND),
+        other => other,
+    }
+}
+
 struct Throttled {
     inner: Box<dyn ByteStream>,
+    lossy: bool,
     net: Arc<dyn Net>,
     chunk: usize,
     pause: Option<BoxFuture<Result<(), poll_loop::NetError>>>,
@@ -1346,7 +1371,11 @@ impl ByteStream for Throttled {
         cx: &mut Context<'_>,
         buf: &mut [u8],
     ) -> Poll<Result<usize, poll_loop::NetError>> {
-        self.inner.poll_read(cx, buf)
+        let read = ready!(self.inner.poll_read(cx, buf)).map_err(ended);
+        if self.lossy && read == Ok(0) {
+            return Poll::Ready(Err(poll_loop::NetError::Failed(LOST_KIND)));
+        }
+        Poll::Ready(read)
     }
 
     fn poll_write(
@@ -1355,14 +1384,14 @@ impl ByteStream for Throttled {
         buf: &[u8],
     ) -> Poll<Result<usize, poll_loop::NetError>> {
         if self.mute_at_ms.is_some_and(|at| self.net.now_ms() >= at) {
-            return Poll::Ready(Err(poll_loop::NetError::Reset));
+            return Poll::Ready(Err(ended(poll_loop::NetError::Reset)));
         }
         if let Some(pause) = self.pause.as_mut() {
             ready!(pause.as_mut().poll(cx)).ok();
             self.pause = None;
         }
         let take = buf.len().min(self.chunk);
-        let written = ready!(self.inner.poll_write(cx, &buf[..take]));
+        let written = ready!(self.inner.poll_write(cx, &buf[..take])).map_err(ended);
         if written.is_ok() {
             let due_ms = self.net.now_ms() + WRITE_PAUSE_MS;
             self.pause = Some(self.net.sleep_until_ms(due_ms));
@@ -2604,6 +2633,109 @@ fn caller_holders(seed: u64, canary: Option<&str>) -> usize {
     });
     drop(worker);
     held.unwrap()
+}
+
+fn lossy_reports(seed: u64, canary: Option<&str>) -> Vec<(bool, Report)> {
+    let world = World::new(seed);
+    anon_rpc::sim::arm(canary);
+    let net = world.net();
+    let ledger = Shared::default();
+    let plan = Plan {
+        class: Class::Plain,
+        crowd: false,
+        ..plan(seed, &*net)
+    };
+    let server = Arc::new(Server {
+        net: Arc::clone(&net),
+        plan,
+        ledger: Arc::clone(&ledger),
+        origin: LOSSY_ORIGIN,
+    });
+    let listener = world
+        .listen(SocketAddr::new(SERVER, PORT_BASE + LOSSY_ORIGIN))
+        .unwrap();
+    let config = server_config(&[b"h2", b"http/1.1"], &ledger);
+    net.spawn(Box::pin(serve(server, listener, config)))
+        .unwrap();
+    let roots = TlsRoots::from_der_roots(include_bytes!(
+        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
+    ))
+    .unwrap();
+    let tor = Arc::new(SimTor {
+        net: Arc::clone(&net),
+        muted: Arc::new(Mutex::new(false)),
+    });
+    let worker = AnonRpcWorker::for_tests(tor, Some(Arc::clone(&net)), Some(&roots));
+    let worker = Arc::new(worker);
+    let calls = (0..LOSSY_CALLS).map(|id| Call {
+        id,
+        origin: LOSSY_ORIGIN,
+        key: None,
+        length: 0,
+        body: UPLOAD_BYTES,
+        start_ms: 0,
+        hold_ms: 0,
+        cancel_ms: None,
+        read_ms: 0,
+        gzip: None,
+    });
+    let placed: Vec<_> = calls
+        .map(|call| place(Arc::clone(&worker), Arc::clone(&net), call))
+        .collect();
+    let reports = world
+        .block_on(async move {
+            let mut reports = Vec::new();
+            let mut placed: Vec<_> = placed.into_iter().map(Box::pin).collect();
+            poll_fn(|cx| {
+                placed.retain_mut(|call| match call.as_mut().poll(cx) {
+                    Poll::Ready(report) => {
+                        reports.push(report);
+                        false
+                    }
+                    Poll::Pending => true,
+                });
+                if placed.is_empty() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await;
+            reports
+        })
+        .unwrap();
+    let ledger = ledger.lock().unwrap();
+    reports
+        .into_iter()
+        .map(|report| (ledger.arrived_ms.contains_key(&report.id), report))
+        .collect()
+}
+
+#[test]
+fn a_call_that_never_left_a_lost_connection_is_an_exit_failure() {
+    for seed in 0..12 {
+        let reports = lossy_reports(seed, None);
+        for (arrived, report) in &reports {
+            assert_eq!(report.answer, Err(ErrorCode::NetworkError), "seed {seed}");
+            assert!(
+                !(*arrived && report.invites_resend),
+                "seed {seed}: a call that reached a server invited a resend: {report:?}"
+            );
+        }
+        assert!(
+            reports
+                .iter()
+                .any(|(arrived, report)| !arrived && report.invites_resend),
+            "seed {seed}: no call that never left was an exit failure: {reports:?}"
+        );
+    }
+    let canary = Some("mux-unsent-loss-unnamed");
+    assert!(
+        (0..12).all(|seed| lossy_reports(seed, canary)
+            .iter()
+            .all(|(_, report)| !report.invites_resend)),
+        "the canary still named the loss"
+    );
 }
 
 #[test]

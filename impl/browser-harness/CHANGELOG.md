@@ -20,6 +20,8 @@ workspace version.
 - **Changed: anon options that aren't an object, or an `isolationKey` that
   isn't a string, fail the call with `unsupported` before it reaches the
   worker** (spec §9.3). A `ReplacingWorker` counts such a call for nothing.
+- **Added: `callTimeoutMs` in `WorkerPool.group()`** (spec §5.2), which
+  replaces the pool's for that group.
 - **Fixed: a page whose IndexedDB won't open keeps the worker's storage in
   memory.** Before, every storage call failed for as long as the worker ran.
 - **Removed: the `@kpstreams/core` dependency.** The harness bundles a

@@ -140,6 +140,7 @@ dependencies = [
 name = "anon-rpc-tor-wasm"
 version = "0.5.0-beta.1"
 dependencies = [
+ "anon-rpc-catalog",
  "anon-rpc-tor",
  "http1",
  "http2",

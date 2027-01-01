@@ -628,6 +628,24 @@ test("a group's idleCloseMs overrides the pool's", async () => {
   p.close();
 });
 
+test("a group's callTimeoutMs overrides the pool's", async () => {
+  const { pool: p } = pool([() => "hang"], { maxWorkers: 2, callTimeoutMs: 20 });
+  const settled: string[] = [];
+  const ac = new AbortController();
+  const call = (key: string, group: ReturnType<typeof p.group>) =>
+    group.fetch("https://a.example/", { signal: ac.signal }).catch((e: { code?: string; name: string }) => {
+      settled.push(`${key} ${e.code ?? e.name}`);
+    });
+  const download = call("download", p.group("download", { callTimeoutMs: 1_000 }));
+  await call("read", p.group("read"));
+  await tick(60);
+  assert.deepEqual(settled, ["read timeout"]);
+  ac.abort(Object.assign(new Error("enough"), { code: "aborted" }));
+  await download;
+  assert.deepEqual(settled, ["read timeout", "download aborted"]);
+  p.close();
+});
+
 test("a worker retired from a dead route frees its place for the group's next worker", async () => {
   const { pool: p, workers, text } = pool([dead, ok], { maxWorkers: 1 });
   await assert.rejects(text("a"), /no route/);
@@ -655,9 +673,10 @@ test("a group closed before its start ran frees the spare's place", async () => 
   p.close();
 });
 
-test("a pool refuses a group's negative idleCloseMs", () => {
+test("a pool refuses a group's negative deadlines", () => {
   const p = new WorkerPool({ start: () => new FakeWorker(0, ok), maxWorkers: 1 });
   assert.throws(() => p.group("a", { idleCloseMs: -1 }), { code: "unsupported" });
+  assert.throws(() => p.group("a", { callTimeoutMs: -1 }), { code: "unsupported" });
   p.close();
 });
 

@@ -52,13 +52,13 @@ class WorkerPool {
 
   /// The group named [key], made on first use. Every worker returned for one
   /// key serves one group until it is closed; [AnonRpcWorker.close] on any
-  /// of them closes it and frees its place. [idleClose] replaces the pool's
-  /// for a group this call makes. Once the pool is closed, this throws
+  /// of them closes it and frees its place. [idleClose] and [callTimeout]
+  /// replace the pool's for a group this call makes. Once the pool is closed, this throws
   /// [ErrorCode.closed], and the calls of every worker it returned fail with
   /// it.
-  AnonRpcWorker group(String key, {Duration? idleClose}) {
+  AnonRpcWorker group(String key, {Duration? idleClose, Duration? callTimeout}) {
     if (_closed) throw AnonRpcException(ErrorCode.closed, 'worker pool closed');
-    return AnonRpcWorker._group(this, key, idleClose);
+    return AnonRpcWorker._group(this, key, idleClose, callTimeout);
   }
 
   /// Close every group and spare; calls waiting for a place and later calls

@@ -63,6 +63,13 @@ impl WorkerPoolOptions {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct GroupOptions {
+    pub idle_close: Option<Duration>,
+    pub call_timeout: Option<Duration>,
+}
+
 #[derive(Clone)]
 pub struct WorkerPool {
     handle: Arc<PoolHandle>,
@@ -109,12 +116,12 @@ pub(crate) enum Command {
     Touch {
         key: String,
         binding: Arc<flags::Binding>,
-        idle_close: Option<Duration>,
+        options: GroupOptions,
     },
     Begin {
         key: Option<String>,
         binding: Arc<flags::Binding>,
-        idle_close: Option<Duration>,
+        options: GroupOptions,
         reply: oneshot::Sender<Result<(Replacing, Arc<flags::Tally>), Error>>,
     },
     Start {
@@ -207,18 +214,10 @@ impl WorkerPool {
     }
 
     pub fn group(&self, key: &str) -> Result<AnonRpcWorker, Error> {
-        self.group_in(key, None)
+        self.group_with(key, GroupOptions::default())
     }
 
-    pub fn group_with_idle_close(
-        &self,
-        key: &str,
-        idle_close: Duration,
-    ) -> Result<AnonRpcWorker, Error> {
-        self.group_in(key, Some(idle_close))
-    }
-
-    fn group_in(&self, key: &str, idle_close: Option<Duration>) -> Result<AnonRpcWorker, Error> {
+    pub fn group_with(&self, key: &str, options: GroupOptions) -> Result<AnonRpcWorker, Error> {
         if self.handle.channels.flags.is_closed() {
             return Err(Error::closed());
         }
@@ -229,14 +228,14 @@ impl WorkerPool {
             Command::Touch {
                 key: key.to_owned(),
                 binding: binding.clone(),
-                idle_close,
+                options,
             },
         );
         Ok(AnonRpcWorker::with_group(Arc::new(Group {
             channels,
             binding,
             key: key.to_owned(),
-            idle_close,
+            options,
         })))
     }
 
@@ -267,7 +266,7 @@ pub(crate) struct Group {
     channels: Channels,
     binding: Arc<flags::Binding>,
     key: String,
-    idle_close: Option<Duration>,
+    options: GroupOptions,
 }
 
 impl Drop for Group {
@@ -322,7 +321,7 @@ impl Group {
             .send(Command::Begin {
                 key: self.binding.group().is_none().then(|| self.key.clone()),
                 binding: self.binding.clone(),
-                idle_close: self.idle_close,
+                options: self.options,
                 reply,
             })
             .await

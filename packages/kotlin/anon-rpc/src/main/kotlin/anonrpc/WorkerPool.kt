@@ -62,12 +62,16 @@ class WorkerPool private constructor(private val handle: Long) : Closeable {
      * The group named [key], made on first use. Every worker returned for one
      * key serves one group until it is closed; collecting them leaves it
      * open, and [AnonRpcWorker.close] on any of them closes it and frees its
-     * place. [idleCloseMillis] replaces the pool's for a group this call
-     * makes. Throws `closed` once the pool is closed.
+     * place. [idleCloseMillis] and [callTimeoutMillis] replace the pool's for
+     * a group this call makes. Throws `closed` once the pool is closed.
      */
     @JvmOverloads
-    fun group(key: String, idleCloseMillis: Long? = null): AnonRpcWorker =
-        group(PoolGroup(key, idleCloseMillis?.toDouble()))
+    fun group(
+        key: String,
+        idleCloseMillis: Long? = null,
+        callTimeoutMillis: Long? = null,
+    ): AnonRpcWorker =
+        group(PoolGroup(key, idleCloseMillis?.toDouble(), callTimeoutMillis?.toDouble()))
 
     /** [group] from its wire document. */
     @AnonRpcWireApi

@@ -182,15 +182,15 @@ fn pool_options() {
 }
 
 #[test]
-fn replacing_options_and_group_idle_close() {
+fn replacing_and_group_options() {
     let vectors = vectors();
     for case in cases(&vectors, "replacing_options") {
         let init: ReplacingInit = decoded(&case["init"]);
         refused(case, &init.options().unwrap_err());
     }
-    for case in cases(&vectors, "group_idle_close") {
+    for case in cases(&vectors, "group_options") {
         let group: PoolGroup = decoded(&case["group"]);
-        refused(case, &group.idle_close().unwrap_err());
+        refused(case, &group.options().unwrap_err());
     }
 }
 

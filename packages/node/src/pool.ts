@@ -3,11 +3,13 @@
 import type * as Binding from "./native.js";
 import type { AnonFetch } from "./plain-values.js";
 import {
+  poolGroup,
   poolInit,
   replacingInit,
   wireStart,
   type ReplacingWorkerOptions,
   type WorkerGroup,
+  type WorkerGroupOptions,
   type WorkerPoolOptions,
 } from "./start.js";
 import { encodePoolGroup, encodePoolInit, encodeReplacingInit } from "./wire.g.js";
@@ -60,11 +62,12 @@ export class WorkerPool {
 
   /**
    * The group named `key`, made on first use; the same object until it is
-   * closed. `idleCloseMs` replaces the pool's for a group this call makes.
+   * closed. `idleCloseMs` and `callTimeoutMs` replace the pool's for a group
+   * this call makes.
    */
-  group(key: string, options: { idleCloseMs?: number } = {}): WorkerGroup {
+  group(key: string, options: WorkerGroupOptions = {}): WorkerGroup {
     // Asked of the pool every time, so that a closed or refused pool throws.
-    const request = JSON.stringify(encodePoolGroup({ key, idle_close_ms: options.idleCloseMs }));
+    const request = JSON.stringify(encodePoolGroup(poolGroup(key, options)));
     const worker = native(() => this.#native.group(request));
     let group = this.#groups.get(key);
     if (group) return group;

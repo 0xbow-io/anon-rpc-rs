@@ -8,7 +8,11 @@
 
 `RESERVED_DETAIL_KEYS` lists the properties that a failed call's details (SPEC §8) never set on an error, because the error has its own. Every lane that turns details into properties skips them.
 
-`TOR_EXIT_FAILURE_KINDS` lists the kinds of Tor failure, as a Tor worker reports them in a failed call's `torKind` detail (SPEC §8), that mean the circuit's exit didn't open the stream. They're Arti's `ErrorKind` names. The `anon-rpc` crate's vectors check that each one is a kind of the native Tor client, whose kind names `anon-rpc-tor` checks against vectors written from Arti's `ErrorKind`. A new `anonOptions.isolationKey` gets a new circuit, where the request can succeed. `RelayTooBusy` is an exit that ended the stream as hibernating or out of resources, which C tor retries on a new circuit. A destination that refused the connection (`RemoteConnectionRefused`) isn't in the list.
+`TOR_EXIT_FAILURE_KINDS` lists the kinds of Tor failure, as a Tor worker reports them in a failed call's `torKind` detail (SPEC §8), that mean the call's stream failed on the way to the destination. They're Arti's `ErrorKind` names. The `anon-rpc` crate's vectors check that each one is a kind of the native Tor client, whose kind names `anon-rpc-tor` checks against vectors written from Arti's `ErrorKind`. A new `anonOptions.isolationKey` gets a new circuit, where the request can succeed. `RelayTooBusy` is an exit that ended the stream as hibernating or out of resources, which C tor retries on a new circuit. A destination that refused the connection (`RemoteConnectionRefused`) isn't in the list.
+
+## Lost streams
+
+`losses::LOSSES` lists the ways a call can lose its Tor stream, from a refusal before `CONNECTED` to a cut inside a chunk, with the code and the `torKind` that the call must fail with. The simulations of `anon-rpc` and `anon-rpc-tor-wasm` run every row, so the native and browser lanes report each loss alike.
 
 ## C ABI exports
 

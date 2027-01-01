@@ -371,7 +371,7 @@ class WorkerHostTest {
             assertEquals("ok", pool.group("a").text(server.url()))
             // Another worker for the key serves the same group; with a budget
             // of one, another group's worker would wait.
-            val again = pool.group("a", idleCloseMillis = 60_000)
+            val again = pool.group("a", idleCloseMillis = 60_000, callTimeoutMillis = 60_000)
             assertEquals("ok", again.text(server.url()))
             pool.close()
             assertCode(ErrorCode.CLOSED) { again.text(server.url()) }

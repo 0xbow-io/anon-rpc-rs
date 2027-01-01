@@ -20,6 +20,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A TLS handshake over Tor that stalls after CONNECTED waits without a bound.",
     },
     Canary {
+        name: "tls-loss-unnamed",
+        sentence: "A Tor stream lost before the TLS handshake ends fails its call without a Tor kind.",
+    },
+    Canary {
         name: "tls-handshake-skips-its-turn-share",
         sentence: "A TLS handshake runs its steps without taking a share of the loop's turn.",
     },
@@ -180,6 +184,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Turnover closes a drained worker at once, with its calls still running.",
     },
     Canary {
+        name: "replacing-late-start-drops-kind",
+        sentence: "A worker that is not ready in time hides the Tor kind its bootstrap waits on, such as ClockSkew.",
+    },
+    Canary {
+        name: "pool-group-keeps-the-pools-timeout",
+        sentence: "A group's own call timeout is ignored and the pool's ends its calls.",
+    },
+    Canary {
         name: "pool-drain-never-times-out",
         sentence: "A drained worker with a body still held stays open past call_timeout.",
     },
@@ -266,6 +278,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "mux-stall-invites-a-resend",
         sentence: "A call that may have reached the server fails with a Tor kind that invites a resend.",
+    },
+    Canary {
+        name: "mux-unsent-loss-unnamed",
+        sentence: "A call that never left a lost connection fails without the Tor kind of the loss.",
     },
     Canary {
         name: "mux-unwritable-takes-calls",

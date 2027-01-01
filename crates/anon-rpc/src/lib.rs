@@ -67,7 +67,7 @@ pub use log::{LogArg, LogEntry, LogLevel};
 pub use message::{Headers, Method, Parts, Redirect, Request, RequestFields, Response};
 #[doc(hidden)]
 pub use poll_loop::Net;
-pub use pool::{WorkerPool, WorkerPoolOptions};
+pub use pool::{GroupOptions, WorkerPool, WorkerPoolOptions};
 pub use replacing::ReplacingOptions;
 pub use rpc::{Address, BoxFuture, HttpRpcProvider, RpcProvider};
 #[cfg(feature = "tor")]

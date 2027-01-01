@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use anon_rpc::{AnonRpcWorker, Error, ErrorCode, ReplacingOptions, WorkerPool, WorkerPoolOptions};
+use anon_rpc::{
+    AnonRpcWorker, Error, ErrorCode, GroupOptions, ReplacingOptions, WorkerPool, WorkerPoolOptions,
+};
 use hyper::{StatusCode, body::Bytes};
 use json::Value as Json;
 use tokio::time::{sleep, timeout};
@@ -247,7 +249,9 @@ async fn a_groups_idle_close_overrides_the_pools() {
     let mut options = budget(2, 0);
     options.idle_close = Some(millis(50));
     let pool = pool(&workers, options);
-    pool.group_with_idle_close("kept", Duration::from_secs(10))
+    let mut kept = GroupOptions::default();
+    kept.idle_close = Some(Duration::from_secs(10));
+    pool.group_with("kept", kept)
         .unwrap()
         .ready()
         .await

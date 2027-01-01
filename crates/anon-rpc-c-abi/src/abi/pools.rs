@@ -43,11 +43,10 @@ pub unsafe extern "C" fn anon_rpc_pool_group(
             let pool = handles::get(pool, handles::pool)?;
             let group = json::pool_group(input(group, group_len)?)?;
             require(out_worker)?;
-            let worker = match group.idle_close().map_err(AbiError::from)? {
-                Some(idle_close) => pool.group_with_idle_close(&group.key, idle_close),
-                None => pool.group(&group.key),
-            }
-            .map_err(AbiError::from)?;
+            let options = group.options().map_err(AbiError::from)?;
+            let worker = pool
+                .group_with(&group.key, options)
+                .map_err(AbiError::from)?;
             output(out_worker, handles::insert(Object::Group(worker)))
         })
     }

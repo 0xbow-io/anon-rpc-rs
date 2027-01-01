@@ -11,7 +11,8 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, Net};
 
 use crate::{
-    AnonRpcWorker, Error, ErrorCode, Request, Response, Value, host::HostLoop, tor::offer,
+    AnonRpcWorker, Error, ErrorCode, Request, Response, Value, error::TOR_EXIT_FAILURE_KINDS,
+    host::HostLoop, tor::offer,
 };
 
 pub(crate) const REPLACING_MAILBOX_MAX: u32 = 64;
@@ -581,10 +582,21 @@ async fn late_start(
     let read = head_or(worker.boot_waiting(), bound);
     let waiting = crate::client::guarded(read, stop_signal, |_| false).await;
     match waiting {
-        Ok(Some(Some(reason))) if !sim_canary!("replacing-late-start-drops-reason") => Error::new(
-            ErrorCode::Timeout,
-            format!("{LATE_START}: {}", reason.message),
-        ),
+        Ok(Some(Some(reason))) if !sim_canary!("replacing-late-start-drops-reason") => {
+            let error = Error::new(
+                ErrorCode::Timeout,
+                format!("{LATE_START}: {}", reason.message),
+            );
+            match reason.kind.as_deref() {
+                Some(kind)
+                    if !TOR_EXIT_FAILURE_KINDS.contains(&kind)
+                        && !sim_canary!("replacing-late-start-drops-kind") =>
+                {
+                    crate::client::tor_kind(error, kind)
+                }
+                _ => error,
+            }
+        }
         _ => Error::new(ErrorCode::Timeout, LATE_START),
     }
 }

@@ -408,7 +408,7 @@ class PoolInit {
 
 /// The isolation group `anon_rpc_pool_group` returns.
 class PoolGroup {
-  const PoolGroup({required this.key, this.idleCloseMs});
+  const PoolGroup({required this.key, this.idleCloseMs, this.callTimeoutMs});
 
   /// The group's name; one key identifies one group until it closes.
   final String key;
@@ -416,17 +416,22 @@ class PoolGroup {
   /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's is.
   final double? idleCloseMs;
 
+  /// The pool's `call_timeout_ms` in its place, for a group this call makes; checked as the pool's is.
+  final double? callTimeoutMs;
+
   factory PoolGroup.fromJson(Object? json) {
-    final o = _object(json, 'PoolGroup', const {'key', 'idle_close_ms'});
+    final o = _object(json, 'PoolGroup', const {'key', 'idle_close_ms', 'call_timeout_ms'});
     return PoolGroup(
       key: _string(_required(o, 'key', 'PoolGroup'), 'PoolGroup'),
       idleCloseMs: o['idle_close_ms'] == null ? null : _number(o['idle_close_ms'], 'PoolGroup'),
+      callTimeoutMs: o['call_timeout_ms'] == null ? null : _number(o['call_timeout_ms'], 'PoolGroup'),
     );
   }
 
   Object? toJson() => {
     'key': key,
     if (idleCloseMs case final idleCloseMs?) 'idle_close_ms': _finite(idleCloseMs),
+    if (callTimeoutMs case final callTimeoutMs?) 'call_timeout_ms': _finite(callTimeoutMs),
   };
 }
 

@@ -424,6 +424,12 @@ pub const CATALOG: &[Def] = &[
                 ty: Ty::F64,
                 presence: Presence::Optional,
             },
+            Field {
+                name: "call_timeout_ms",
+                doc: "The pool's `call_timeout_ms` in its place, for a group this call makes; checked as the pool's is.",
+                ty: Ty::F64,
+                presence: Presence::Optional,
+            },
         ],
     }),
     Def::Record(Record {

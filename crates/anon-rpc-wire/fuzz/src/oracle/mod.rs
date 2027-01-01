@@ -166,6 +166,8 @@ pub struct PoolGroup {
     pub key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_close_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_timeout_ms: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

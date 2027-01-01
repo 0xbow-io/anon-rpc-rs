@@ -703,19 +703,24 @@ extension PoolInit {
     /// The pool's `idle_close_ms` in its place, for a group this call makes; checked as the pool's
     /// is.
     public var idleCloseMs: Double?
+    /// The pool's `call_timeout_ms` in its place, for a group this call makes; checked as the
+    /// pool's is.
+    public var callTimeoutMs: Double?
 
-    public init(key: String, idleCloseMs: Double? = nil) {
+    public init(key: String, idleCloseMs: Double? = nil, callTimeoutMs: Double? = nil) {
         self.key = key
         self.idleCloseMs = idleCloseMs
+        self.callTimeoutMs = callTimeoutMs
     }
 }
 
 extension PoolGroup {
     @_spi(AnonRpcWire) public init(json: Any) throws {
-        let object = try Wire.object(json, "PoolGroup", fields: ["key", "idle_close_ms"])
+        let object = try Wire.object(json, "PoolGroup", fields: ["key", "idle_close_ms", "call_timeout_ms"])
         guard let key = Wire.present(object["key"]) else { throw Wire.invalid("PoolGroup") }
         self.key = try Wire.string(key, "PoolGroup")
         self.idleCloseMs = try Wire.present(object["idle_close_ms"]).map { try Wire.number($0, "PoolGroup") }
+        self.callTimeoutMs = try Wire.present(object["call_timeout_ms"]).map { try Wire.number($0, "PoolGroup") }
     }
 
     @_spi(AnonRpcWire) public func json() throws -> Any {
@@ -723,6 +728,9 @@ extension PoolGroup {
         object["key"] = key
         if let idleCloseMs {
             object["idle_close_ms"] = try Wire.finite(idleCloseMs)
+        }
+        if let callTimeoutMs {
+            object["call_timeout_ms"] = try Wire.finite(callTimeoutMs)
         }
         return object
     }

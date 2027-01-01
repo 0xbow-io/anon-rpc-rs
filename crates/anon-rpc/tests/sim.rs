@@ -4,6 +4,7 @@
 )]
 
 use std::{
+    borrow::Cow,
     collections::BTreeSet,
     future::{Future, poll_fn},
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -17,9 +18,13 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, ErrorCode, HostLoop, ReplacingOptions, Request, Stream as _, WorkerPool,
-    WorkerPoolOptions,
+    AnonRpcWorker, ErrorCode, GroupOptions, HostLoop, ReplacingOptions, Request, Stream as _,
+    WorkerPool, WorkerPoolOptions,
     vectors::{Clients, Events, NoEvents, SharedClients, Tor, TorError},
+};
+use anon_rpc_catalog::{
+    TOR_EXIT_FAILURE_KINDS,
+    losses::{LOSSES, Loss, WHOLE_REPLY},
 };
 use channel::mpsc;
 use http1::sim::{GzipShape, gzip_peer};
@@ -451,7 +456,7 @@ enum Act {
 
 #[derive(Clone, Debug)]
 struct Script {
-    acts: &'static [Act],
+    acts: Cow<'static, [Act]>,
     writable: usize,
     write_error: NetError,
     answered: bool,
@@ -706,9 +711,14 @@ fn late_start_matches(error: &anon_rpc::Error, route: Route, took_ms: u64) -> Re
             error.code()
         ));
     }
-    if error.is_tor_exit_failure() || !error.details().is_empty() {
+    let kind = match route {
+        Route::Waiting(kind) if !TOR_EXIT_FAILURE_KINDS.contains(&kind) => Some(kind),
+        _ => None,
+    };
+    if error.is_tor_exit_failure() || tor_kind(error).as_deref() != kind {
         return Err(format!(
-            "a late start on {route:?} reads as a Tor exit failure"
+            "a late start on {route:?} carries the details {:?}, not the kind {kind:?}",
+            error.details()
         ));
     }
     let read_ms = if route == Route::Unread {
@@ -1991,6 +2001,45 @@ async fn idling(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
     Ok(())
 }
 
+async fn group_timeouts(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let mut options = WorkerPoolOptions::new(1);
+    options.call_timeout = Some(Duration::from_millis(CALL_TIMEOUT_MS));
+    let pool = WorkerPool::for_tests(started.start(&net, Vec::new()), options, &net)
+        .map_err(|error| error.to_string())?;
+    let mut patient = GroupOptions::default();
+    patient.call_timeout = Some(Duration::from_millis(4 * CALL_TIMEOUT_MS));
+    let download = pool
+        .group_with("download", patient)
+        .map_err(|error| error.to_string())?;
+    let read = pool.group("read").map_err(|error| error.to_string())?;
+    let (mut sender, mut waited) = mpsc::channel(1);
+    let task_net = net.clone();
+    let waiting = async move {
+        sleep(&task_net, WITHIN_MS).await;
+        sender.send(who(&read, live(0)).await).await.ok();
+        sender
+            .send(who(&read, live(2 * CALL_TIMEOUT_MS)).await)
+            .await
+            .ok();
+    };
+    net.spawn(Box::pin(waiting)).expect("a waiting call");
+    expect(
+        who(&download, live(2 * CALL_TIMEOUT_MS)).await,
+        Ok(0),
+        "a drained group with its own call timeout",
+    )?;
+    let after = waited.recv().await.unwrap_or(Err(ErrorCode::Closed));
+    expect(after, Ok(1), "the group that waited for the download")?;
+    let slow = waited.recv().await.unwrap_or(Err(ErrorCode::Closed));
+    expect(
+        slow,
+        Err(ErrorCode::Timeout),
+        "a group with the pool's call timeout",
+    )?;
+    pool.close();
+    Ok(())
+}
+
 async fn turnover(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
     let pool = WorkerPool::for_tests(
         started.start(&net, Vec::new()),
@@ -3154,6 +3203,12 @@ fn replacing_seeds_catch_canaries() {
     catches(
         "replacing",
         run_replacing,
+        "replacing-late-start-drops-kind",
+        "not the kind",
+    );
+    catches(
+        "replacing",
+        run_replacing,
         "replacing-reason-read-unbounded",
         "no event is due",
     );
@@ -3180,6 +3235,7 @@ fn pool_seeds_catch_canaries() {
     }
     for (canary, reason) in [
         ("replacing-late-start-drops-reason", "late start on"),
+        ("replacing-late-start-drops-kind", "not the kind"),
         ("replacing-reason-read-unbounded", "no event is due"),
     ] {
         catches_in(LATE_POOL_SEEDS, "late pool", run_pool, canary, reason);
@@ -3324,6 +3380,18 @@ fn an_idle_group_frees_its_worker() {
         "idling",
         |canary| quietly(canary, idling),
         &[("pool-idle-never-closes", "past idle_close")],
+    );
+}
+
+#[test]
+fn a_groups_call_timeout_replaces_the_pools() {
+    quiet_check(
+        "group timeouts",
+        |canary| quietly(canary, group_timeouts),
+        &[(
+            "pool-group-keeps-the-pools-timeout",
+            "with its own call timeout",
+        )],
     );
 }
 
@@ -3482,98 +3550,31 @@ fn drops_a_connection_idle_for_fifteen_seconds() {
     );
 }
 
-const WHOLE_REPLY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
-const HEAD_PART: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Le";
-const BODY_PART: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234";
-const REFUSAL_KIND: &str = "ExitPolicyRejected";
-const REFUSED: NetError = NetError::Failed(REFUSAL_KIND);
-const COLLAPSED: NetError = NetError::Failed("CircuitCollapse");
-const ENDED: NetError = NetError::Failed("RemoteStreamReset");
 const PARTIAL_WRITE_BYTES: usize = 8;
 
-struct Loss {
-    name: &'static str,
-    url: &'static str,
-    script: Script,
-    calls: usize,
-    kind: Option<&'static str>,
-}
-
-const fn script(acts: &'static [Act]) -> Script {
+fn script(acts: impl Into<Cow<'static, [Act]>>) -> Script {
     Script {
-        acts,
+        acts: acts.into(),
         writable: usize::MAX,
         write_error: NetError::Reset,
         answered: true,
     }
 }
 
-const LOSSES: &[Loss] = &[
-    Loss {
-        name: "tls refused before CONNECTED",
-        url: "https://rpc.sim/echo",
-        script: script(&[Act::Fail(REFUSED)]),
-        calls: 1,
-        kind: Some(REFUSAL_KIND),
-    },
-    Loss {
-        name: "tls lost in the handshake after CONNECTED",
-        url: "https://rpc.sim/echo",
-        script: script(&[Act::Fail(NetError::Reset)]),
-        calls: 1,
-        kind: None,
-    },
-    Loss {
-        name: "plain refused with the request queued",
-        url: "http://rpc.sim/echo",
-        script: script(&[Act::Fail(REFUSED)]),
-        calls: 1,
-        kind: None,
-    },
-    Loss {
-        name: "lost after part of the request",
-        url: "http://rpc.sim/echo",
-        script: Script {
-            writable: PARTIAL_WRITE_BYTES,
-            write_error: COLLAPSED,
-            ..script(&[])
-        },
-        calls: 1,
-        kind: None,
-    },
-    Loss {
-        name: "circuit collapse after the request",
-        url: "http://rpc.sim/echo",
-        script: script(&[Act::Fail(COLLAPSED)]),
-        calls: 1,
-        kind: None,
-    },
-    Loss {
-        name: "lost in the response head",
-        url: "http://rpc.sim/echo",
-        script: script(&[Act::Read(HEAD_PART), Act::Fail(COLLAPSED)]),
-        calls: 1,
-        kind: None,
-    },
-    Loss {
-        name: "lost in the response body",
-        url: "http://rpc.sim/echo",
-        script: script(&[Act::Read(BODY_PART), Act::Fail(ENDED)]),
-        calls: 1,
-        kind: None,
-    },
-    Loss {
-        name: "lost on a reused connection",
-        url: "http://rpc.sim/echo",
-        script: script(&[
-            Act::Read(WHOLE_REPLY),
-            Act::AwaitWrite,
-            Act::Fail(COLLAPSED),
-        ]),
-        calls: 2,
-        kind: None,
-    },
-];
+fn losing(loss: &Loss) -> Script {
+    let mut acts = Vec::new();
+    if loss.reused {
+        acts.extend([Act::Read(WHOLE_REPLY), Act::AwaitWrite]);
+    }
+    if !loss.reply.is_empty() {
+        acts.push(Act::Read(loss.reply));
+    }
+    acts.extend(loss.end.map(|kind| Act::Fail(NetError::Failed(kind))));
+    Script {
+        answered: loss.connected,
+        ..script(acts)
+    }
+}
 
 struct Scripts {
     worker: AnonRpcWorker,
@@ -3753,14 +3754,16 @@ fn a_tls_handshake_that_stalls_after_connected_ends_as_an_exit_failure() {
 }
 
 async fn lose(worker: &AnonRpcWorker, loss: &Loss) -> Result<anon_rpc::Error, String> {
-    // Bound: a loss makes at most `loss.calls` calls.
-    for call in 1..=loss.calls {
-        let request = Request::post(loss.url).with_body(b"{}".to_vec());
+    let scheme = if loss.https { "https" } else { "http" };
+    let calls = 1 + usize::from(loss.reused);
+    // Bound: a loss makes at most two calls.
+    for call in 1..=calls {
+        let request = Request::post(format!("{scheme}://rpc.sim/echo")).with_body(b"{}".to_vec());
         let outcome = match worker.fetch(request).await {
             Ok(response) => response.into_body().bytes().await.map(drop),
             Err(error) => Err(error),
         };
-        match (outcome, call == loss.calls) {
+        match (outcome, call == calls) {
             (Err(error), true) => return Ok(error),
             (Err(error), false) => return Err(format!("call {call} failed: {error:?}")),
             (Ok(()), true) => return Err(format!("call {call} succeeded")),
@@ -3770,41 +3773,56 @@ async fn lose(worker: &AnonRpcWorker, loss: &Loss) -> Result<anon_rpc::Error, St
     Err("no call ran".into())
 }
 
-#[test]
-fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
+fn judge_loss(canary: Option<&str>, loss: &'static Loss, script: Script) -> Result<(), String> {
+    let world = world(0, canary);
+    let net = world.net();
+    let Scripts { worker, opened, .. } = script_worker(&net, script);
+    let error = world
+        .block_on(async move { lose(&worker, loss).await })
+        .map_err(|error| format!("the call never ended: {error:?}"))??;
+    let kind = tor_kind(&error);
+    let got = (
+        opened.load(Ordering::Relaxed),
+        error.code().as_str(),
+        kind.as_deref(),
+        error.is_tor_exit_failure(),
+    );
+    let wanted = (1, loss.code, loss.kind, loss.kind.is_some());
+    if got != wanted {
+        return Err(format!("{got:?}, expected {wanted:?}"));
+    }
+    Ok(())
+}
+
+fn judge_losses(canary: Option<&str>) -> Result<(), String> {
     let mut wrong = Vec::new();
     for loss in LOSSES {
-        let world = World::new(0);
-        let net = world.net();
-        let Scripts { worker, opened, .. } = script_worker(&net, loss.script.clone());
-        let error = world
-            .block_on(async move { lose(&worker, loss).await })
-            .expect("the run finishes")
-            .unwrap_or_else(|why| panic!("{}: {why}", loss.name));
-        let kind = error
-            .details()
-            .iter()
-            .find_map(|(name, value)| match value {
-                anon_rpc::Value::String(kind) if name == "torKind" => Some(kind.clone()),
-                _ => None,
-            });
-        let got = (
-            opened.load(Ordering::Relaxed),
-            error.code(),
-            kind.as_deref(),
-            error.is_tor_exit_failure(),
-        );
-        let wanted = (1, ErrorCode::NetworkError, loss.kind, loss.kind.is_some());
-        if got != wanted {
-            wrong.push(format!("{}: {got:?}, expected {wanted:?}", loss.name));
+        if let Err(why) = judge_loss(canary, loss, losing(loss)) {
+            wrong.push(format!("{}: {why}", loss.name));
         }
     }
-    assert!(
-        wrong.is_empty(),
-        "{} of {} rows:\n{}",
-        wrong.len(),
-        LOSSES.len(),
-        wrong.join("\n")
+    let partial = Script {
+        writable: PARTIAL_WRITE_BYTES,
+        write_error: NetError::Failed("CircuitCollapse"),
+        ..script(Vec::new())
+    };
+    let after = LOSSES.iter().find(|loss| !loss.https && loss.connected);
+    let after = after.ok_or("no plain loss in the table")?;
+    if let Err(why) = judge_loss(canary, after, partial) {
+        wrong.push(format!("lost after part of the request: {why}"));
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} rows:\n{}", wrong.len(), wrong.join("\n")))
+}
+
+#[test]
+fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
+    quiet_check(
+        "losses",
+        judge_losses,
+        &[("tls-loss-unnamed", "tls closed in the handshake")],
     );
 }
 

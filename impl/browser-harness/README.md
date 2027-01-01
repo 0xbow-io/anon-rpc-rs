@@ -275,7 +275,10 @@ SPEC §5.2 defines `WorkerPool`. It follows these rules:
 
 - **Isolation.** Calls in two groups never share a worker. You decide which
   traffic shares a group; when the budget is tight, use fewer groups.
-- **Deadlines.** Groups and spares take the pool's deadlines.
+- **Deadlines.** Groups and spares take the pool's deadlines. A group's
+  `callTimeoutMs` can differ from the pool's
+  (`pool.group(key, { callTimeoutMs })`), for example for a group that
+  downloads large files.
 - **Waiting.** A group that needs a worker when the budget is spent waits,
   first come, first served, until a group closes, an idle worker closes, or a
   worker is retired. The wait counts toward `readyTimeoutMs`, and a caller's
@@ -283,8 +286,8 @@ SPEC §5.2 defines `WorkerPool`. It follows these rules:
 - **Turnover.** While a group waits, the least recently used group gives up
   its worker. That group's later calls wait for a place in turn. Its worker
   closes after the calls already on it and their response bodies finish, or
-  `callTimeoutMs` after it gave up its place. With `callTimeoutMs` set, a busy
-  group can't starve another.
+  the group's `callTimeoutMs` after it gave up its place. With
+  `callTimeoutMs` set, a busy group can't starve another.
 - **Idling.** A group's `idleCloseMs` can differ from the pool's
   (`pool.group(key, { idleCloseMs })`). A response body still being read
   doesn't keep a group busy.
