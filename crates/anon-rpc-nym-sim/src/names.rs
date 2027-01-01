@@ -32,11 +32,12 @@ pub fn asked(packet: &[u8]) -> Option<Asked> {
 }
 
 impl Asked {
-    pub fn answers(&self, manner: Manner, first: bool, v4: Ipv4Addr, v6: Ipv6Addr) -> Vec<Vec<u8>> {
+    pub fn answers(&self, manner: Manner, before: u32, v4: Ipv4Addr, v6: Ipv6Addr) -> Vec<Vec<u8>> {
         let honest = self.packet(self.to, &self.answer(v4, v6));
         match manner {
             _ if self.question().0 == SILENT => Vec::new(),
-            Manner::LosesFirstLookup if first => Vec::new(),
+            Manner::LosesFirstLookup if before == 0 => Vec::new(),
+            Manner::LosesTwoLookups if before < 2 => Vec::new(),
             Manner::ForgesLookupFirst => {
                 let mut forged = self.answer(NOWHERE, v6);
                 forged[0] ^= 0x55;

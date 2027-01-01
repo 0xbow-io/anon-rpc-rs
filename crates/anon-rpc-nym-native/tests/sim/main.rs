@@ -720,6 +720,16 @@ const SCENARIOS: &[Scenario] = &[
         run: |case| boots_past_dead_exits(case, 25_000),
     },
     Scenario {
+        name: "slow exits",
+        exits: [Manner::LosesTwoLookups; EXITS],
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        jitter_ms: JITTER_MS,
+        run: |case| boots_past_dead_exits(case, 8_000),
+    },
+    Scenario {
         name: "every exit dead, then back",
         exits: [Manner::AcceptsThenDropsAll; EXITS],
         down: &[],
@@ -1054,6 +1064,7 @@ const CAUGHT_BY: &[(&str, &str)] = &[
     ("choices-forgotten", "restarts"),
     ("closed-client-lingers", "closed during a lookup"),
     ("dead-exit-waits-for-boot", "dead exits"),
+    ("patience-never-grows", "slow exits"),
     (
         "dead-exit-waits-for-slow-acks",
         "dead exits and late packets",

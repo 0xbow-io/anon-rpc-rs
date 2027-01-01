@@ -3,7 +3,7 @@ use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::route::{ExitNode, Topology};
 
 use super::{Actor, Phase, Status, now};
-use crate::bounds::{BOOT_MS_MAX, EXITS_AVOIDED_MAX, EXITS_TRIED_MAX};
+use crate::bounds::{BOOT_MS_MAX, EXITS_AVOIDED_MAX, EXITS_TRIED_MAX, PROBE_MS_MAX, PROBE_MS_MIN};
 use crate::failure::Failure;
 
 pub(super) struct Exits {
@@ -53,7 +53,13 @@ impl Exits {
 
     pub(super) fn patience_ms(&self, now_ms: u64) -> u64 {
         let connect_ms = now_ms.saturating_sub(self.asked_ms);
-        connect_ms.saturating_add(connect_ms / 2)
+        let trip_ms = connect_ms.saturating_add(connect_ms / 2);
+        let doublings = if sim_canary!("patience-never-grows") {
+            0
+        } else {
+            self.tried.saturating_sub(2).min(EXITS_TRIED_MAX)
+        };
+        trip_ms.clamp(PROBE_MS_MIN, PROBE_MS_MAX) << doublings
     }
 
     fn fail_current(&mut self) -> Option<[u8; 32]> {

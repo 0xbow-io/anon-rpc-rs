@@ -46,6 +46,7 @@ pub enum Manner {
     SendsTwice,
     AsksAsStranger,
     LosesFirstLookup,
+    LosesTwoLookups,
     ForgesLookupFirst,
     StrangerAnswersFirst,
 }
@@ -110,6 +111,7 @@ pub struct Exit {
     pub manner: Manner,
     pub connects: u32,
     pub lookups: u32,
+    lookups_before: u32,
     pub starved: u64,
     pub blocks_least: usize,
     pub blocks_most: usize,
@@ -146,6 +148,7 @@ impl Exit {
             manner: Manner::Honest,
             connects: 0,
             lookups: 0,
+            lookups_before: 0,
             starved: 0,
             blocks_least: usize::MAX,
             blocks_most: 0,
@@ -229,6 +232,7 @@ impl Exit {
         let body = &frame[16..];
         if body[2] == 1 {
             self.connects += 1;
+            self.lookups_before = self.lookups;
             self.caller.stream = Some(stream);
             self.heard_data_at = now;
             self.answer_connect(&body[4..]);
@@ -247,7 +251,12 @@ impl Exit {
         let SocketAddr::V4(server) = self.server else {
             return;
         };
-        let answers = asked.answers(self.manner, self.lookups == 0, *server.ip(), SERVER_V6);
+        let answers = asked.answers(
+            self.manner,
+            self.lookups - self.lookups_before,
+            *server.ip(),
+            SERVER_V6,
+        );
         self.lookups += 1;
         self.caller.datagrams.extend(answers);
     }

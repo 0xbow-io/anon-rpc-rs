@@ -53,6 +53,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An exit that forwards nothing is kept for as long as the slowest acks take, not one trip to the exit.",
     },
     Canary {
+        name: "patience-never-grows",
+        sentence: "Each exit gets the same short wait, so on a slow link the client gives up on every exit in turn.",
+    },
+    Canary {
         name: "dial-unbounded",
         sentence: "A dial to a silent gateway runs to the connect timeout instead of failing at DIAL_MS_MAX.",
     },
