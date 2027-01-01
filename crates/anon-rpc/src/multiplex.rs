@@ -326,6 +326,16 @@ enum Landing {
 enum Owner {
     Call,
     Loop,
+    RestingLoop,
+}
+
+impl Owner {
+    fn woken(self) -> Owner {
+        match self {
+            Owner::RestingLoop => Owner::Loop,
+            Owner::Call | Owner::Loop => self,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -380,7 +390,7 @@ impl Task {
     }
 
     fn is_shared(&self) -> bool {
-        self.owner == Owner::Loop || self.slots.len() > 1 || self.unwritable.is_some()
+        self.owner != Owner::Call || self.slots.len() > 1 || self.unwritable.is_some()
     }
 
     fn can_park(&self) -> bool {
@@ -398,6 +408,14 @@ impl Task {
         Mux {
             opens,
             id: self.id(),
+        }
+    }
+
+    fn rest_if_idle(&mut self) {
+        let idle = self.owner == Owner::Loop && self.slots.is_empty();
+        let sent = self.written == self.out.len() && self.held == 0;
+        if idle && sent && !sim_canary!("shared-connection-never-rests") && self.rest_stream() {
+            self.owner = Owner::RestingLoop;
         }
     }
 
@@ -435,6 +453,7 @@ impl Task {
             match self.turn(cx) {
                 Ok(Turn::Progress) => {}
                 Ok(Turn::Wait) => {
+                    self.rest_if_idle();
                     if !self.is_shared() || self.poll_timer(cx).is_pending() {
                         return Poll::Pending;
                     }
@@ -765,6 +784,7 @@ impl Task {
                 }
                 Poll::Ready(Ok(written)) => {
                     self.written += written;
+                    self.owner = self.owner.woken();
                     progress = true;
                     self.mark_written();
                 }

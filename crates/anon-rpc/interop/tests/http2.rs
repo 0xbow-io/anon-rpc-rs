@@ -2031,6 +2031,13 @@ fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared)
     }
 }
 
+fn sim_roots() -> TlsRoots {
+    TlsRoots::from_der_roots(include_bytes!(
+        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
+    ))
+    .unwrap()
+}
+
 fn run(seed: u64, canary: Option<&str>) -> Outcome {
     let world = World::new(seed);
     world.set_faults(faults(seed));
@@ -2040,10 +2047,7 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     let ledger = Shared::default();
     let plan = plan(seed, &*net);
     start_servers(&world, &net, plan, &ledger);
-    let roots = TlsRoots::from_der_roots(include_bytes!(
-        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
-    ))
-    .unwrap();
+    let roots = sim_roots();
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
         name: Name::Tor,
@@ -2650,10 +2654,7 @@ fn after_one_call(seed: u64, origin: u16, canary: Option<&str>) -> (usize, Kept)
         ..plan(seed, &*net)
     };
     start_servers(&world, &net, plan, &ledger);
-    let roots = TlsRoots::from_der_roots(include_bytes!(
-        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
-    ))
-    .unwrap();
+    let roots = sim_roots();
     let kept = Arc::new(Mutex::new(Kept::default()));
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
@@ -2847,7 +2848,32 @@ fn a_kept_connection_rests() {
     }
 }
 
-fn calls_over_nox(
+#[test]
+fn a_connection_that_served_calls_together_rests() {
+    let resting = Kept {
+        open: 1,
+        resting: 1,
+    };
+    for seed in [0, 1, 2] {
+        let (intact, kept) = calls_over(Name::Nym, seed, usize::MAX, &[4], None);
+        assert_eq!(intact, 4, "seed {seed}: a call lost its body");
+        assert_eq!(
+            kept,
+            [resting],
+            "seed {seed}: an idle connection looks busy"
+        );
+    }
+    let canary = Some("shared-connection-never-rests");
+    let (_, kept) = calls_over(Name::Nym, 0, usize::MAX, &[4], canary);
+    assert_ne!(
+        kept,
+        [resting],
+        "the check misses a connection that looks busy"
+    );
+}
+
+fn calls_over(
+    name: Name,
     seed: u64,
     opens: usize,
     turns: &[usize],
@@ -2862,20 +2888,17 @@ fn calls_over_nox(
         ..plan(seed, &*net)
     };
     start_servers(&world, &net, plan, &ledger);
-    let roots = TlsRoots::from_der_roots(include_bytes!(
-        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
-    ))
-    .unwrap();
+    let roots = sim_roots();
     let kept = Arc::new(Mutex::new(Kept::default()));
-    let nox = Arc::new(SimTor {
+    let network = Arc::new(SimTor {
         net: Arc::clone(&net),
-        name: Name::Nox,
+        name,
         opens_left: Arc::new(Mutex::new(opens)),
         muted: Arc::new(Mutex::new(false)),
         kept: Arc::clone(&kept),
     });
     let worker = Arc::new(AnonRpcWorker::for_tests(
-        nox,
+        network,
         Some(Arc::clone(&net)),
         Some(&roots),
     ));
@@ -2935,7 +2958,7 @@ fn a_first_call_over_nox_leaves_spares() {
         resting: 1 + NOX_SPARES,
     };
     for seed in [0, 1, 2] {
-        let (intact, after) = calls_over_nox(seed, usize::MAX, &[1, 1 + NOX_SPARES], None);
+        let (intact, after) = calls_over(Name::Nox, seed, usize::MAX, &[1, 1 + NOX_SPARES], None);
         assert_eq!(intact, 2 + NOX_SPARES, "seed {seed}: a call failed");
         assert_eq!(
             after,
@@ -2943,7 +2966,8 @@ fn a_first_call_over_nox_leaves_spares() {
             "seed {seed}: the first call left no spares, or the next calls passed them by"
         );
     }
-    let (_, after) = calls_over_nox(
+    let (_, after) = calls_over(
+        Name::Nox,
         0,
         usize::MAX,
         &[1, 1 + NOX_SPARES],
@@ -2958,12 +2982,12 @@ fn a_first_call_over_nox_leaves_spares() {
 #[test]
 fn a_waiting_call_takes_the_connection_that_frees_up() {
     for seed in [0, 1, 2] {
-        let (intact, _) = calls_over_nox(seed, 1, &[2], None);
+        let (intact, _) = calls_over(Name::Nox, seed, 1, &[2], None);
         assert_eq!(
             intact, 2,
             "seed {seed}: a call waited for its own connection while another came free"
         );
     }
-    let (intact, _) = calls_over_nox(0, 1, &[2], Some("shelf-forgets-waiting-calls"));
+    let (intact, _) = calls_over(Name::Nox, 0, 1, &[2], Some("shelf-forgets-waiting-calls"));
     assert!(intact < 2, "the check misses a shelf that forgets a call");
 }
