@@ -476,7 +476,8 @@ async fn cold(
     key: Option<&str>,
 ) -> Result<Way, Error> {
     let origin = Origin::of(url, key);
-    if !origin.https || !route.network.name().offers_http2() {
+    let offers = route.network.name().offers_http2() || sim_canary!("nox-offers-http2");
+    if !origin.https || !offers {
         return first_free(context, route, origin, url).await.map(Way::H1);
     }
     // Bound: at most JOINS_MAX turns, each joining one handshake or leading one.

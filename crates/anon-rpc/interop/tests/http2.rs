@@ -2855,7 +2855,7 @@ fn a_connection_that_served_calls_together_rests() {
         resting: 1,
     };
     for seed in [0, 1, 2] {
-        let (intact, kept) = calls_over(Name::Nym, seed, usize::MAX, &[4], None);
+        let Ran { intact, kept, .. } = calls_over(Name::Nym, seed, usize::MAX, &[4], None);
         assert_eq!(intact, 4, "seed {seed}: a call lost its body");
         assert_eq!(
             kept,
@@ -2864,7 +2864,7 @@ fn a_connection_that_served_calls_together_rests() {
         );
     }
     let canary = Some("shared-connection-never-rests");
-    let (_, kept) = calls_over(Name::Nym, 0, usize::MAX, &[4], canary);
+    let Ran { kept, .. } = calls_over(Name::Nym, 0, usize::MAX, &[4], canary);
     assert_ne!(
         kept,
         [resting],
@@ -2872,13 +2872,52 @@ fn a_connection_that_served_calls_together_rests() {
     );
 }
 
-fn calls_over(
-    name: Name,
-    seed: u64,
-    opens: usize,
-    turns: &[usize],
-    canary: Option<&str>,
-) -> (usize, Vec<Kept>) {
+struct Ran {
+    intact: usize,
+    kept: Vec<Kept>,
+    offers: Vec<bool>,
+}
+
+async fn intact_of(worker: &Arc<AnonRpcWorker>, net: &Arc<dyn Net>, together: usize) -> usize {
+    let mut intact = 0;
+    let calls: Vec<Call> = (0..together)
+        .map(|id| Call {
+            id: u64::try_from(id).unwrap(),
+            origin: 0,
+            key: None,
+            length: BODY_BYTES_MAX,
+            body: 0,
+            start_ms: 0,
+            hold_ms: 0,
+            cancel_ms: None,
+            read_ms: 0,
+            gzip: None,
+        })
+        .collect();
+    let mut fetches: Vec<_> = calls
+        .iter()
+        .map(|call| Some(Box::pin(fetch_body(worker, net, call))))
+        .collect();
+    poll_fn(|cx| {
+        for slot in &mut fetches {
+            if let Some(fetch) = slot
+                && let Poll::Ready(got) = fetch.as_mut().poll(cx)
+            {
+                intact += usize::from(got == Ok(Got::Intact));
+                *slot = None;
+            }
+        }
+        if fetches.iter().all(Option::is_none) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    intact
+}
+
+fn calls_over(name: Name, seed: u64, opens: usize, turns: &[usize], canary: Option<&str>) -> Ran {
     let world = World::new(seed);
     anon_rpc::sim::arm(canary);
     let net = world.net();
@@ -2908,47 +2947,39 @@ fn calls_over(
         let mut intact = 0;
         let mut after = Vec::new();
         for together in turns {
-            let calls: Vec<Call> = (0..together)
-                .map(|id| Call {
-                    id: u64::try_from(id).unwrap(),
-                    origin: 0,
-                    key: None,
-                    length: BODY_BYTES_MAX,
-                    body: 0,
-                    start_ms: 0,
-                    hold_ms: 0,
-                    cancel_ms: None,
-                    read_ms: 0,
-                    gzip: None,
-                })
-                .collect();
-            let mut fetches: Vec<_> = calls
-                .iter()
-                .map(|call| Some(Box::pin(fetch_body(&task_worker, &task_net, call))))
-                .collect();
-            poll_fn(|cx| {
-                for slot in &mut fetches {
-                    if let Some(fetch) = slot
-                        && let Poll::Ready(got) = fetch.as_mut().poll(cx)
-                    {
-                        intact += usize::from(got == Ok(Got::Intact));
-                        *slot = None;
-                    }
-                }
-                if fetches.iter().all(Option::is_none) {
-                    Poll::Ready(())
-                } else {
-                    Poll::Pending
-                }
-            })
-            .await;
+            intact += intact_of(&task_worker, &task_net, together).await;
             sleep(&task_net, SHUTDOWN_SETTLE_MS).await;
             after.push(*kept.lock().unwrap());
         }
         (intact, after)
     });
     drop(worker);
-    ran.unwrap_or_default()
+    let (intact, kept) = ran.unwrap_or_default();
+    let records = &ledger.lock().unwrap().records;
+    Ran {
+        intact,
+        kept,
+        offers: records.iter().map(|record| record.offered_h2).collect(),
+    }
+}
+
+#[test]
+fn only_nox_leaves_out_http2() {
+    for seed in [0, 1, 2] {
+        let offers = |name| calls_over(name, seed, usize::MAX, &[4], None).offers;
+        let (nox, nym) = (offers(Name::Nox), offers(Name::Nym));
+        assert!(
+            !nox.is_empty() && !nox.contains(&true),
+            "seed {seed}: Nox offered HTTP/2"
+        );
+        assert!(nym.contains(&true), "seed {seed}: Nym offered no HTTP/2");
+    }
+    let canary = Some("nox-offers-http2");
+    let offers = calls_over(Name::Nox, 0, usize::MAX, &[4], canary).offers;
+    assert!(
+        offers.contains(&true),
+        "the check misses a call that offers HTTP/2"
+    );
 }
 
 #[test]
@@ -2958,7 +2989,11 @@ fn a_first_call_over_nox_leaves_spares() {
         resting: 1 + NOX_SPARES,
     };
     for seed in [0, 1, 2] {
-        let (intact, after) = calls_over(Name::Nox, seed, usize::MAX, &[1, 1 + NOX_SPARES], None);
+        let Ran {
+            intact,
+            kept: after,
+            ..
+        } = calls_over(Name::Nox, seed, usize::MAX, &[1, 1 + NOX_SPARES], None);
         assert_eq!(intact, 2 + NOX_SPARES, "seed {seed}: a call failed");
         assert_eq!(
             after,
@@ -2966,7 +3001,7 @@ fn a_first_call_over_nox_leaves_spares() {
             "seed {seed}: the first call left no spares, or the next calls passed them by"
         );
     }
-    let (_, after) = calls_over(
+    let Ran { kept: after, .. } = calls_over(
         Name::Nox,
         0,
         usize::MAX,
@@ -2982,12 +3017,12 @@ fn a_first_call_over_nox_leaves_spares() {
 #[test]
 fn a_waiting_call_takes_the_connection_that_frees_up() {
     for seed in [0, 1, 2] {
-        let (intact, _) = calls_over(Name::Nox, seed, 1, &[2], None);
+        let Ran { intact, .. } = calls_over(Name::Nox, seed, 1, &[2], None);
         assert_eq!(
             intact, 2,
             "seed {seed}: a call waited for its own connection while another came free"
         );
     }
-    let (intact, _) = calls_over(Name::Nox, 0, 1, &[2], Some("shelf-forgets-waiting-calls"));
+    let Ran { intact, .. } = calls_over(Name::Nox, 0, 1, &[2], Some("shelf-forgets-waiting-calls"));
     assert!(intact < 2, "the check misses a shelf that forgets a call");
 }

@@ -160,6 +160,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A connection that served calls together stays busy while idle, so it holds a mixnet client that another key waits for.",
     },
     Canary {
+        name: "nox-offers-http2",
+        sentence: "A call over Nox offers HTTP/2, whose connection outlives the one exchange that a Nox stream carries.",
+    },
+    Canary {
         name: "first-call-leaves-no-spare",
         sentence: "A network that needs a stream per call opens no spare connections after its first call.",
     },
