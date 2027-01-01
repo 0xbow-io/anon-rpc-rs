@@ -13,10 +13,13 @@ cargo-fuzz = true
 path = "src/lib.rs"
 
 [dependencies]
-tcpip = { package = "tcpip-client", path = "../crates/tcpip", features = ["sim"] }
+tcpip = { package = "tcpip-client", path = "../crates/tcpip" }
 smoltcp = { version = "=0.13.1", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp", "socket-icmp"] }
 # The fork Nym's wasm smolmix builds against: a larger initial RTT estimate and a 10 s RTO ceiling.
 smoltcp-nym = { package = "smoltcp", git = "https://github.com/nymtech/smoltcp", rev = "62ac5b8b3287d4773694f19a3b55e4c004354a0b", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp", "socket-icmp"] }
+
+[features]
+trace = ["tcpip/sim"]
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 libfuzzer-sys = "=0.4.13"

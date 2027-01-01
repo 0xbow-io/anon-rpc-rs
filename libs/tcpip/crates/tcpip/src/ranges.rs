@@ -139,23 +139,22 @@ impl Ranges {
     }
 
     pub fn newest(&self, count: usize, into: &mut [Range; 4]) -> usize {
+        let most = count.min(into.len());
+        let Some(into) = into.get_mut(..most) else {
+            return 0;
+        };
         let mut taken = 0;
-        let mut ceiling = u32::MAX;
-        let mut ceiling_open = true;
-        // Bound: at most `count`, at most 4, ranges are taken.
-        while taken < count.min(into.len()) {
-            let best = self
-                .as_slice()
-                .iter()
-                .filter(|range| ceiling_open || range.stamp < ceiling)
-                .max_by_key(|range| range.stamp);
-            let Some(&best) = best else { break };
-            if let Some(slot) = into.get_mut(taken) {
-                *slot = best;
+        for range in self.as_slice() {
+            let mut moving = *range;
+            for held in into.iter_mut().take(taken) {
+                if held.stamp < moving.stamp {
+                    core::mem::swap(held, &mut moving);
+                }
             }
-            ceiling = best.stamp;
-            ceiling_open = false;
-            taken += 1;
+            if let Some(slot) = into.get_mut(taken) {
+                *slot = moving;
+                taken += 1;
+            }
         }
         taken
     }

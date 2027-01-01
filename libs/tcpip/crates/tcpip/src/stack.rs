@@ -314,7 +314,7 @@ impl Stack {
             tuple,
             iss,
             tx: Ring::new(
-                usize::try_from(self.config.send_buffer_bytes).unwrap_or(ring::RING_BYTES_MIN),
+                usize::try_from(self.config.send_buffer_bytes).unwrap_or(ring::PAGE_BYTES),
             ),
             rx_limit: usize::try_from(window_bytes).unwrap_or(0) + (1usize << shift),
             window_bytes,

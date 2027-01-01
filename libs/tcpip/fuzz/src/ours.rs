@@ -15,7 +15,6 @@ pub struct Ours {
     finished: bool,
     pub received: Vec<u8>,
     buffer: Vec<u8>,
-    pub peak_memory: usize,
 }
 
 impl Ours {
@@ -40,7 +39,6 @@ impl Ours {
             finished: false,
             received: Vec::new(),
             buffer: vec![0; usize::from(mtu)],
-            peak_memory: 0,
         }
     }
 
@@ -82,9 +80,6 @@ impl Ours {
         {
             self.finished = self.stack.finish(id).is_ok();
         }
-        self.peak_memory = self
-            .peak_memory
-            .max(self.stack.memory_bytes(id).unwrap_or(0));
     }
 }
 

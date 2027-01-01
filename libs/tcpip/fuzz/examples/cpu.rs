@@ -29,16 +29,17 @@ fn main() {
     let loss: u64 = std::env::args()
         .nth(3)
         .map_or(0, |value| value.parse().expect("loss"));
+    let paced = std::env::args().nth(4).is_some();
     let seed = 7;
     let task = Task::Download {
-        bytes: 1 << 20,
+        bytes: if paced { 100 * 1024 } else { 1 << 20 },
         seed,
     };
     let link = LinkConfig {
         rtt_ms: 1_000,
-        jitter_ms: 0,
+        jitter_ms: if paced { 400 } else { 0 },
         loss_per_mille: loss,
-        pace_ms: 0,
+        pace_ms: if paced { 10 } else { 0 },
         seed,
     };
     let mut server = Server::Vanilla(Box::new(vanilla::Host::server(

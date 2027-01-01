@@ -142,6 +142,7 @@ fn timed<T>(spent: &mut Duration, work: impl FnOnce() -> T) -> T {
 fn send_all(link: &mut Link, from: Side, out: &mut Vec<Vec<u8>>, now: u64, trace: bool) {
     for packet in out.drain(..) {
         if trace {
+            #[cfg(feature = "trace")]
             println!("{now} {from:?}> {}", tcpip::sim::inject::describe(&packet));
         }
         link.send(from, packet, now);

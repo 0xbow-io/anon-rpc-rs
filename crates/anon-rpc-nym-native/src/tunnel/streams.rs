@@ -104,10 +104,8 @@ impl Stream {
             self.stage = Stage::Open;
             return Some(Chunk::Connected);
         }
-        let held = stack.recv(self.id).unwrap_or_default();
-        if !held.is_empty() {
-            let bytes = held.get(..CHUNK_BYTES_MAX).unwrap_or(held).to_vec();
-            let _ = stack.consume(self.id, bytes.len());
+        let bytes = self.take(stack);
+        if !bytes.is_empty() {
             return Some(Chunk::Data(bytes));
         }
         if state == StreamState::Open {
@@ -115,6 +113,21 @@ impl Stream {
         }
         self.stage = Stage::Ended;
         Some(Chunk::End(failed(state)))
+    }
+
+    fn take(&self, stack: &mut Stack) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        // Bound: each pass takes at least one byte of at most CHUNK_BYTES_MAX.
+        while bytes.len() < CHUNK_BYTES_MAX {
+            let held = stack.recv(self.id).unwrap_or_default();
+            let room = held.len().min(CHUNK_BYTES_MAX - bytes.len());
+            let Some(held) = held.get(..room).filter(|held| !held.is_empty()) else {
+                break;
+            };
+            bytes.extend_from_slice(held);
+            let _ = stack.consume(self.id, room);
+        }
+        bytes
     }
 
     fn poll_inbound(&mut self, stack: &mut Stack, cx: &mut Context<'_>) -> bool {

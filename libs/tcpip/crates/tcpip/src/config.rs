@@ -1,7 +1,8 @@
 use core::net::{Ipv4Addr, Ipv6Addr};
 
 pub const MTU_MIN: u16 = 1280;
-pub const MTU_MAX: u16 = 9000;
+pub const MTU_MAX: u16 = 4096;
+const _: () = assert!(MTU_MAX as usize <= crate::ring::PAGE_BYTES);
 pub const STREAMS_MAX: usize = 64;
 pub const RECV_WINDOW_BYTES_MAX: u32 = 1 << 20;
 pub const RECV_WINDOW_BYTES_MIN: u32 = 4096;

@@ -45,7 +45,8 @@ The client implements RFC 9293 active open, close and reset.
 - Sending: RACK-style loss detection with an adaptive reorder window, RFC 6675 pipe, a NewReno-style recovery that ends at the recovery point, and an initial window of ten segments. After a timeout, data the peer SACKs opens the window as an ACK does.
 - Timers: the RFC 6298 retransmission timer with Karn's rule, exponential back-off and `DATA_RETRIES_MAX`; zero-window probes with back-off and `PERSIST_PROBES_MAX`; keep-alive; and TIME-WAIT, which answers a retransmitted FIN and holds the port.
 - Defences: ISNs and ephemeral ports come from a ChaCha20 stream keyed by the caller's seed. RFC 5961: only an exactly placed RST resets; an in-window SYN or a RST that is close but not exact draws a challenge ACK, at most `UNACCEPTABLE_ACKS_PER_SECOND`. In SYN-SENT, an ACK for something never sent draws a RST at its acknowledgment number, as RFC 9293 3.10.7.3 asks.
-- Every queue and buffer has a named bound, and the send and receive buffers grow on demand up to the configured size, so an idle stream costs about 6 KiB.
+- Every queue and buffer has a named bound. The send and receive buffers take 4 KiB pages as data arrives and give them back as the caller reads, so an idle stream costs about 6.5 KiB and whole missing pages cost nothing.
+- The MTU is 1,280 to 4,096 bytes, so a segment touches at most two pages.
 
 ### Tuning for a mixnet
 
@@ -77,4 +78,4 @@ The crate has no unit tests. Its checks are:
 - **Differential run** (`fuzz/examples/differential.rs`): our client against smoltcp 0.13.1 and the Nym fork as servers, over a lossy, paced, jittered link, with downloads and echoes.
 - **Fuzz targets** (`fuzz/fuzz_targets`): `receive` drives an open stream with segments built from the input and checks every output against smoltcp's wire parser and every delivered byte against the sender's; `wire` parses each input with both stacks and requires the same reading, with each allowed difference named.
 - **Lean proofs** (`crates/tcpip/lean`): on the Aeneas extraction of `src/seq.rs`, the RFC 1982 order and its wrap-around laws; on the extraction of the checksum's folds, that each keeps the residue modulo 0xffff and keeps a non-zero total non-zero, so `verifies` holds exactly for a correct checksum; and, on a hand transcription of the eight-byte loop in `checksum::sum`, that it agrees with RFC 1071's 16-bit sum modulo 0xffff. `sum` itself is not extracted, because Charon has no model of `as_chunks`.
-- **Bench** (`fuzz/examples/bench.rs`, `fuzz/examples/cpu.rs`): packets, completion time and peak heap for a download at 1 s RTT, and CPU per packet on a recorded replay, against both smoltcp builds.
+- **Bench** (`fuzz/examples/bench.rs`, `fuzz/examples/cpu.rs`): packets, completion time and peak heap for a download at 1 s RTT, and CPU per packet on a recorded replay, against both smoltcp builds. The `cpu` example takes `paced` as its fourth argument to replay a reordered download.
