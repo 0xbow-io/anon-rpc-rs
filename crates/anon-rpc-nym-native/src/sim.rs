@@ -1,7 +1,10 @@
-use http_url::Url;
-use poll_loop::ByteStream;
+use std::sync::Arc;
 
-use crate::signed::{Connection, exchange};
+use anon_rpc_nym::dir::refresh::Request;
+use http_url::Url;
+use poll_loop::{BoxFuture, ByteStream, Net};
+
+use crate::signed::{Connection, Requests, exchange};
 
 pub struct Canary {
     pub name: &'static str,
@@ -66,6 +69,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call fails when its client ends before the stream opens, though another client could carry it.",
     },
     Canary {
+        name: "each-boot-dials",
+        sentence: "A boot for a new key opens a client though one is ready, and may close another to do so.",
+    },
+    Canary {
         name: "failed-gateway-kept",
         sentence: "A gateway that cannot be reached is dialed again instead of another one.",
     },
@@ -110,12 +117,24 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client redials forever a gateway that opens its link and then hangs up.",
     },
     Canary {
+        name: "slow-page-asked-once",
+        sentence: "A directory page whose connection went silent is waited for until its request times out.",
+    },
+    Canary {
         name: "released-stream-reads-as-ended",
         sentence: "A resting stream closed to make room reads as ended, so its next call cannot tell it is safe to resend.",
     },
     Canary {
         name: "resting-stream-stays-busy",
         sentence: "A stream kept for a later call keeps its client open and holds its place.",
+    },
+    Canary {
+        name: "new-key-waits-for-a-client",
+        sentence: "Each new key waits for a whole boot, though the keys before it are idle.",
+    },
+    Canary {
+        name: "one-failed-client-blocks-all",
+        sentence: "One key's failed client is reported as a failed boot while another key's client works.",
     },
     Canary {
         name: "probe-ignores-host",
@@ -137,4 +156,39 @@ pub async fn directory_page(stream: Box<dyn ByteStream>) -> Option<Vec<u8>> {
     };
     let (status, body, _) = exchange(connection, &url).await?;
     (status == 200).then_some(body)
+}
+
+pub async fn directory_pages(net: &Arc<dyn Net>, pages: u32, silent: u32) -> Result<u32, String> {
+    let (mut asked, asks_net) = (0u32, Arc::clone(net));
+    let ask = move |url: String, _| {
+        asked += 1;
+        let (nth, first) = (asked, asked <= pages);
+        let net = Arc::clone(&asks_net);
+        Box::pin(async move {
+            if first && url.ends_with(&format!("={silent}")) {
+                std::future::pending::<()>().await;
+            }
+            net.sleep_until_ms(net.now_ms() + 300).await.ok()?;
+            Some((200u16, nth.to_be_bytes().to_vec(), None))
+        }) as BoxFuture<_>
+    };
+    let mut requests = Requests::new(net, Box::new(ask));
+    let page = |id| Request {
+        id,
+        url: format!("https://signer.sim.test/records?page={id}"),
+    };
+    requests.ask((0..pages).map(page).collect());
+    let mut most = 0;
+    for _ in 0..pages {
+        let answer = requests
+            .next()
+            .await
+            .map_err(|failure| failure.to_string())?;
+        if answer.status != 200 {
+            return Err(format!("page {} failed", answer.id));
+        }
+        let nth = answer.body.try_into().map(u32::from_be_bytes);
+        most = most.max(nth.unwrap_or(0));
+    }
+    Ok(most)
 }

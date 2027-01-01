@@ -97,7 +97,7 @@ impl Stream for Statuses {
             match self.0.poll_next(cx) {
                 Poll::Ready(Some(Event::Progress(status))) => return Poll::Ready(Some(Ok(status))),
                 Poll::Ready(Some(Event::Blocked(failure))) => {
-                    return Poll::Ready(Some(Err(nym_error(&failure))));
+                    return Poll::Ready(Some(Ok(failure.to_string())));
                 }
                 Poll::Ready(Some(Event::Ready)) => {}
                 Poll::Ready(None) => return Poll::Ready(None),

@@ -14,8 +14,8 @@ use tls_stream::TlsConfig;
 
 use crate::bounds::{
     BOOT_WAITERS_MAX, COMMANDS_PER_PASS_MAX, GATEWAYS_TRIED_MAX, IDLE_CLOSE_MS, LIMIT_WAIT_MS,
-    MAILBOX_MAX, OPENS_MAX, PASSES_MAX, REFRESH_MS, STATUS_MAX, STORE_MS_MAX, SUBSCRIBERS_MAX,
-    TURN_DRAIN_MS_MAX, TURN_MS,
+    MAILBOX_MAX, OPENS_MAX, PASSES_MAX, REFRESH_MS, SPARE_DEMAND_MS, SPARE_IDLE_MS, STATUS_MAX,
+    STORE_MS_MAX, SUBSCRIBERS_MAX, TURN_DRAIN_MS_MAX, TURN_MS,
 };
 use crate::config::{Config, Dirs};
 use crate::event::Event;
@@ -49,10 +49,12 @@ struct Waiting {
 }
 
 struct Slot {
+    gateway: [u8; 32],
     tunnel: mpsc::Sender<tunnel::Command>,
     status: mpsc::Receiver<Status>,
     _alive: oneshot::Sender<()>,
     used_since_ms: Option<u64>,
+    calls: u32,
     kept_for: Option<u64>,
     ready: bool,
     idle_since_ms: Option<u64>,
@@ -108,6 +110,8 @@ pub(crate) struct Client {
     waiting: Vec<Waiting>,
     wanted: BTreeSet<u64>,
     started: u64,
+    keys_served: u32,
+    key_served_ms: Option<u64>,
     expected: Option<Expected>,
     subscribers: Vec<mpsc::Sender<Event>>,
     timer: Option<(u64, BoxFuture<Result<(), NetError>>)>,
@@ -141,6 +145,8 @@ impl Client {
             waiting: Vec::new(),
             wanted: BTreeSet::new(),
             started: 0,
+            keys_served: 0,
+            key_served_ms: None,
             expected: None,
             subscribers: Vec::new(),
             timer: None,
@@ -175,6 +181,7 @@ impl Client {
             progressed |= self.serve_waiting();
             self.look_ahead();
             self.close_idle();
+            progressed |= self.keep_spare();
             progressed |= self.poll_timer(cx);
             match std::mem::replace(&mut self.closing, Closing::No) {
                 Closing::No => {}
@@ -320,7 +327,7 @@ impl Client {
                 self.publish(&Event::Blocked(failure.clone()));
                 self.fail_waiting(&failure);
             }
-            Err(failure) => self.publish(&Event::Blocked(failure)),
+            Err(failure) => self.publish(&Event::Progress(failure.to_string())),
         }
         true
     }
@@ -373,7 +380,12 @@ impl Client {
     }
 
     fn tunnel_ended(&mut self, isolation: u64, failure: &Failure) {
-        self.slots.remove(&isolation);
+        let Some(ended) = self.slots.remove(&isolation) else {
+            return;
+        };
+        if ended.used_since_ms.is_none() {
+            self.key_served_ms = None;
+        }
         if self.aged.take().is_some() {
             return;
         }
@@ -381,21 +393,25 @@ impl Client {
             failure.kind(),
             Some(Kind::GatewayUnavailable | Kind::GatewayIdentity | Kind::CredentialsRequired)
         );
-        if gateway_failed
-            && !sim_canary!("failed-gateway-kept")
-            && let Some(gateway) = self.kept.gateway.take()
-        {
-            self.gateways_failed.push(gateway);
+        if gateway_failed && !sim_canary!("failed-gateway-kept") {
+            self.kept.gateway = self.kept.gateway.filter(|kept| *kept != ended.gateway);
+            if !self.gateways_failed.contains(&ended.gateway) {
+                self.gateways_failed.push(ended.gateway);
+            }
             self.blocked = Some(failure.clone());
             if self.gateways_failed.len() < GATEWAYS_TRIED_MAX {
                 return;
             }
             self.gateways_failed.clear();
         }
-        self.publish(&Event::Blocked(failure.clone()));
-        let (failed, kept) = std::mem::take(&mut self.waiting)
-            .into_iter()
-            .partition(|held: &Waiting| held.isolation == isolation);
+        self.report(failure);
+        let others = !self.slots.is_empty();
+        let (failed, kept) =
+            std::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition(|held: &Waiting| {
+                    held.isolation == isolation && !(others && held.waiter.is_boot())
+                });
         self.waiting = kept;
         for held in failed {
             held.waiter.fail(failure.clone());
@@ -408,7 +424,8 @@ impl Client {
         }
         let now_ms = self.net.now_ms();
         let started = self.started;
-        self.wanted = self.waiting.iter().map(|held| held.isolation).collect();
+        let calls = self.waiting.iter().filter(|held| !held.waiter.is_boot());
+        self.wanted = calls.map(|held| held.isolation).collect();
         let yielding = self.yielding(now_ms);
         if let Some(key) = yielding {
             self.wanted.remove(&key);
@@ -418,12 +435,24 @@ impl Client {
                 self.waiting.push(held);
                 continue;
             }
+            if held.waiter.is_boot() && !self.slots.is_empty() && !sim_canary!("each-boot-dials") {
+                match self.slots.values_mut().find(|slot| slot.ready) {
+                    Some(slot) => held.waiter.serve(slot, now_ms),
+                    None => self.waiting.push(held),
+                }
+                continue;
+            }
             match self.claim(held.isolation, held.waiter.host()) {
                 Claim::Held => match self.slots.get_mut(&held.isolation) {
                     Some(slot) if slot.ready => {
+                        let unused = slot.used_since_ms.is_none();
                         held.waiter.serve(slot, now_ms);
                         if slot.used_since_ms.is_some() {
                             self.expected = None;
+                            if unused {
+                                self.keys_served = self.keys_served.saturating_add(1);
+                                self.key_served_ms = Some(now_ms);
+                            }
                         }
                     }
                     _ => self.waiting.push(held),
@@ -437,7 +466,7 @@ impl Client {
                 }
                 Claim::Failed(failure) => {
                     self.gateways_failed.clear();
-                    self.publish(&Event::Blocked(failure.clone()));
+                    self.report(&failure);
                     held.waiter.fail(failure);
                 }
             }
@@ -536,6 +565,53 @@ impl Client {
         }
     }
 
+    fn wants_spare(&self, now_ms: u64) -> bool {
+        let fresh = |since: u64| now_ms.saturating_sub(since) < SPARE_DEMAND_MS;
+        self.config.clients_max > 1
+            && self.keys_served > 1
+            && self.key_served_ms.is_some_and(fresh)
+            && self.topology.is_some()
+            && self.waiting.is_empty()
+            && self.slots.values().all(|slot| slot.used_since_ms.is_some())
+            && !sim_canary!("new-key-waits-for-a-client")
+    }
+
+    fn least_used(&self) -> Option<(u64, u64)> {
+        let idle = self.slots.iter();
+        let idle = idle.filter_map(|(key, slot)| Some((slot.calls, slot.idle_since_ms()?, *key)));
+        idle.min().map(|(_, since, key)| (key, since))
+    }
+
+    fn spare_due_ms(&self, now_ms: u64) -> Option<u64> {
+        if !self.wants_spare(now_ms) || self.slots.len() < self.config.clients_max {
+            return None;
+        }
+        let (_, since) = self.least_used()?;
+        Some(since.saturating_add(SPARE_IDLE_MS))
+    }
+
+    fn keep_spare(&mut self) -> bool {
+        let now_ms = self.net.now_ms();
+        if !self.wants_spare(now_ms) {
+            return false;
+        }
+        if self.slots.len() >= self.config.clients_max {
+            let rested = self.least_used();
+            let rested = rested.filter(|(_, since)| now_ms.saturating_sub(*since) >= SPARE_IDLE_MS);
+            let Some((key, _)) = rested else {
+                return false;
+            };
+            self.slots.remove(&key);
+        }
+        let Ok(spare) = self.start_tunnel(None) else {
+            self.key_served_ms = None;
+            return false;
+        };
+        let key = u64::from_le_bytes(self.rng.array());
+        self.slots.insert(key, spare);
+        true
+    }
+
     fn start_tunnel(&mut self, host: Option<&str>) -> Result<Slot, Failure> {
         let aged = self.topology.is_none();
         let topology = self.topology.clone().or_else(|| self.aged.clone());
@@ -562,10 +638,12 @@ impl Client {
             .spawn(Box::pin(actor.run()))
             .map_err(Failure::Net)?;
         Ok(Slot {
+            gateway,
             tunnel: commands_in,
             status,
             _alive: alive,
             used_since_ms: None,
+            calls: 0,
             kept_for: None,
             ready: false,
             idle_since_ms: Some(self.net.now_ms()),
@@ -615,6 +693,7 @@ impl Client {
             .chain(waits.filter(|at| *at > now_ms))
             .chain(refresh)
             .chain(self.turn_ends_ms(now_ms))
+            .chain(self.spare_due_ms(now_ms))
             .min();
         let Some(due) = due else {
             self.timer = None;
@@ -634,6 +713,13 @@ impl Client {
                 true
             }
         }
+    }
+
+    fn report(&mut self, failure: &Failure) {
+        if self.slots.is_empty() || sim_canary!("one-failed-client-blocks-all") {
+            return self.publish(&Event::Blocked(failure.clone()));
+        }
+        self.publish(&Event::Progress(failure.to_string()));
     }
 
     fn publish(&mut self, event: &Event) {
@@ -665,6 +751,10 @@ impl Waiter {
         }
     }
 
+    fn is_boot(&self) -> bool {
+        matches!(self, Waiter::Boot(_))
+    }
+
     fn fail(self, failure: Failure) {
         match self {
             Waiter::Boot(reply) => drop(reply.send(Err(failure))),
@@ -681,6 +771,7 @@ impl Waiter {
                     return drop(route.reply.send(Err(full)));
                 }
                 slot.used_since_ms.get_or_insert(now_ms);
+                slot.calls = slot.calls.saturating_add(1);
                 slot.idle_since_ms = slot.idle_since_ms.map(|_| now_ms);
                 let (lease, held) = oneshot::channel();
                 slot.leases.push(held);

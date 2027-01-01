@@ -17,8 +17,8 @@ use anon_rpc_nym::mix::Cover;
 use anon_rpc_nym::rng::Drbg;
 use anon_rpc_nym::route::Topology;
 use anon_rpc_nym_native::STREAMS_MAX;
-use anon_rpc_nym_native::sim::{CANARIES, arm, directory_page};
-use anon_rpc_nym_native::{Config, Directory, Dirs, Failure, Fetched, Nym};
+use anon_rpc_nym_native::sim::{CANARIES, arm, directory_page, directory_pages};
+use anon_rpc_nym_native::{Config, Directory, Dirs, Event, Failure, Fetched, Nym};
 use anon_rpc_nym_sim::exit::Manner;
 use anon_rpc_nym_sim::mixnet::{EXITS, Faults, GATEWAYS, Mixnet, gateway_host};
 use anon_rpc_nym_sim::names::{MISSING, ONLY_V6, SILENT};
@@ -381,6 +381,81 @@ fn takes_turns(case: Case) -> BoxFuture<Result<(), String>> {
             results.recv().await.ok_or("a call vanished")??;
         }
         late
+    })
+}
+
+fn boots_once_for_every_key(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        fetch(&case.nym, 1, 2_000).await?;
+        let began_ms = case.net.now_ms();
+        for _ in 0..8 {
+            case.nym.isolated().bootstrap().await.map_err(wrong)?;
+        }
+        let took_ms = case.net.now_ms() - began_ms;
+        check(took_ms < 100, format!("eight boots took {took_ms} ms"))?;
+        let dialed = case.host.lock().expect("the host").sessions.len();
+        check(dialed == 1, format!("the boots dialed {dialed} clients"))
+    })
+}
+
+fn blocks_only_the_failed_key(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        fetch(&case.nym, 1, 2_000).await?;
+        let held = case.nym.connect(SERVER, 443).await.map_err(wrong)?;
+        let mut events = case.nym.events();
+        let heard = poll_fn(|cx| Poll::Ready(events.poll_next(cx).is_ready())).await;
+        check(!heard, "an event came before the failure")?;
+        for exit in &mut case.host.lock().expect("the host").mixnet.exits {
+            exit.manner = Manner::AcceptsThenDropsAll;
+        }
+        let refused = case.nym.isolated().connect(SERVER, 443).await;
+        check(refused.is_err(), "a dead exit answered")?;
+        let blocked = poll_fn(|cx| {
+            // Bound: the event queue holds EVENTS_QUEUE_MAX.
+            while let Poll::Ready(Some(event)) = events.poll_next(cx) {
+                if let Event::Blocked(failure) = event {
+                    return Poll::Ready(Some(failure));
+                }
+            }
+            Poll::Ready(None)
+        });
+        let blocked = blocked.await.map(wrong);
+        drop(held);
+        check(
+            blocked.is_none(),
+            format!("every key is blocked: {blocked:?}"),
+        )
+    })
+}
+
+fn boots_ahead_of_the_next_key(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        for key in 0..6 {
+            let nym = case.nym.isolated();
+            let began_ms = case.net.now_ms();
+            drop(nym.connect(NAMED, 443).await.map_err(wrong)?);
+            let took_ms = case.net.now_ms() - began_ms;
+            check(
+                key < 2 || took_ms < 400,
+                format!("key {key} waited {took_ms} ms"),
+            )?;
+            sleep(&case.net, 8).await;
+            let open = case.host.lock().expect("the host").open_sessions();
+            check(open <= 2, format!("{open} clients are open"))?;
+        }
+        sleep(&case.net, 180).await;
+        let host = case.host.lock().expect("the host");
+        check(host.open_sessions() == 0, "a spare client outlives its use")
+    })
+}
+
+fn asks_a_silent_page_again(case: Case) -> BoxFuture<Result<(), String>> {
+    Box::pin(async move {
+        let began_ms = case.net.now_ms();
+        let asked = directory_pages(&case.net, 11, 4).await?;
+        let took_ms = case.net.now_ms() - began_ms;
+        check(took_ms < 5_000, format!("eleven pages took {took_ms} ms"))?;
+        check(asked == 12, format!("eleven pages took {asked} requests"))
     })
 }
 
@@ -846,6 +921,42 @@ const SCENARIOS: &[Scenario] = &[
         run: shares_two_clients,
     },
     Scenario {
+        name: "boots of many keys",
+        exits: HONEST,
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        run: boots_once_for_every_key,
+    },
+    Scenario {
+        name: "one key after another",
+        exits: HONEST,
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        run: boots_ahead_of_the_next_key,
+    },
+    Scenario {
+        name: "silent directory page",
+        exits: HONEST,
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        run: asks_a_silent_page_again,
+    },
+    Scenario {
+        name: "one key fails",
+        exits: HONEST,
+        down: &[],
+        prepare: |_| {},
+        trusted: true,
+        cover: Cover::Full,
+        run: blocks_only_the_failed_key,
+    },
+    Scenario {
         name: "busy keys take turns",
         exits: HONEST,
         down: &[],
@@ -904,6 +1015,10 @@ const CAUGHT_BY: &[(&str, &str)] = &[
         "ended-client-fails-the-call",
         "gateway leaves during a call",
     ),
+    ("each-boot-dials", "boots of many keys"),
+    ("new-key-waits-for-a-client", "one key after another"),
+    ("slow-page-asked-once", "silent directory page"),
+    ("one-failed-client-blocks-all", "one key fails"),
     ("failed-gateway-kept", "two gateways down"),
     ("finished-pings-kept", "busy and quiet"),
     ("idle-client-kept", "idle"),

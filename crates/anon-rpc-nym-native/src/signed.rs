@@ -12,12 +12,13 @@ use anon_rpc_nym::dir::records::PAGE_BODY_BYTES_MAX;
 use anon_rpc_nym::dir::refresh::{Fetch, Next, Quorum, Request, Response};
 use anon_rpc_nym::kind::Kind;
 use http_url::Url;
-use poll_loop::{BoxFuture, ByteStream, Net};
+use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 use tls_stream::TlsConfig;
 
 use crate::bounds::{
-    AGED_S_MAX, DIRECTORY_CONNECTIONS_KEPT_MAX, DIRECTORY_FETCH_MS_MAX, DIRECTORY_REQUEST_MS_MAX,
-    DIRECTORY_REQUESTS_MAX, GATEWAY_ADDRESSES_MAX, REFRESH_MS,
+    AGED_S_MAX, DIRECTORY_AGAIN_MAX, DIRECTORY_AGAIN_MS, DIRECTORY_CONNECTIONS_KEPT_MAX,
+    DIRECTORY_FETCH_MS_MAX, DIRECTORY_REQUEST_MS_MAX, DIRECTORY_REQUESTS_MAX,
+    GATEWAY_ADDRESSES_MAX, REFRESH_MS,
 };
 use crate::failure::Failure;
 use crate::handle::{Directory, Fetched};
@@ -31,10 +32,10 @@ pub(crate) struct Connection {
     pub(crate) stream: Box<dyn ByteStream>,
 }
 
-struct Answer {
-    id: u32,
-    status: u16,
-    body: Vec<u8>,
+pub(crate) struct Answer {
+    pub(crate) id: u32,
+    pub(crate) status: u16,
+    pub(crate) body: Vec<u8>,
     kept: Option<Connection>,
 }
 
@@ -47,12 +48,22 @@ pub(crate) struct Signed {
     loaded: bool,
 }
 
-struct Requests<'a> {
-    net: &'a Arc<dyn Net>,
-    tls: &'a Arc<TlsConfig>,
+type Ask = Box<dyn FnMut(String, Option<Connection>) -> BoxFuture<Option<Got>> + Send>;
+
+struct Running {
+    request: Request,
+    since_ms: u64,
+    answer: BoxFuture<Answer>,
+}
+
+pub(crate) struct Requests {
+    net: Arc<dyn Net>,
+    ask: Ask,
     queued: Vec<Request>,
-    running: Vec<BoxFuture<Answer>>,
+    running: Vec<Running>,
     kept: Vec<Connection>,
+    again: u32,
+    timer: Option<(u64, BoxFuture<Result<(), NetError>>)>,
 }
 
 impl From<DirError> for Failure {
@@ -180,7 +191,7 @@ impl Signed {
     async fn refresh(&mut self) -> Result<(), Failure> {
         let held_height = self.held.as_ref().map(|held| held.height);
         let (mut quorum, first) = Quorum::start(self.network, held_height);
-        let mut requests = Requests::new(&self.net, &self.tls);
+        let mut requests = Requests::new(&self.net, asks_over(&self.net, &self.tls));
         requests.ask(first);
         // Bound: the core asks for at most two rounds of six snapshots.
         while !quorum.is_settled() {
@@ -230,18 +241,20 @@ impl Answer {
     }
 }
 
-impl<'a> Requests<'a> {
-    fn new(net: &'a Arc<dyn Net>, tls: &'a Arc<TlsConfig>) -> Requests<'a> {
+impl Requests {
+    pub(crate) fn new(net: &Arc<dyn Net>, ask: Ask) -> Requests {
         Requests {
-            net,
-            tls,
+            net: Arc::clone(net),
+            ask,
             queued: Vec::new(),
             running: Vec::new(),
             kept: Vec::new(),
+            again: 0,
+            timer: None,
         }
     }
 
-    fn ask(&mut self, requests: Vec<Request>) {
+    pub(crate) fn ask(&mut self, requests: Vec<Request>) {
         self.queued.extend(requests);
         while self.running.len() < DIRECTORY_REQUESTS_MAX && !self.queued.is_empty() {
             let request = self.queued.remove(0);
@@ -250,12 +263,20 @@ impl<'a> Requests<'a> {
                 let at = self.kept.iter().position(|held| held.host == host)?;
                 Some(self.kept.swap_remove(at))
             });
-            let (net, tls) = (Arc::clone(self.net), Arc::clone(self.tls));
-            self.running.push(Box::pin(answer(net, tls, request, kept)));
+            self.run(request, kept);
         }
     }
 
-    async fn next(&mut self) -> Result<Answer, Failure> {
+    fn run(&mut self, request: Request, kept: Option<Connection>) {
+        let asking = (self.ask)(request.url.clone(), kept);
+        self.running.push(Running {
+            since_ms: self.net.now_ms(),
+            answer: Box::pin(answer(Arc::clone(&self.net), request.id, asking)),
+            request,
+        });
+    }
+
+    pub(crate) async fn next(&mut self) -> Result<Answer, Failure> {
         let mut answer = poll_fn(|cx| self.poll_next(cx)).await?;
         if let Some(kept) = answer.kept.take()
             && self.kept.len() < DIRECTORY_CONNECTIONS_KEPT_MAX
@@ -267,41 +288,86 @@ impl<'a> Requests<'a> {
     }
 
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Result<Answer, Failure>> {
-        if self.running.is_empty() {
-            return Poll::Ready(Err(DirError::UnknownResponse.into()));
-        }
-        for index in 0..self.running.len() {
-            let Some(running) = self.running.get_mut(index) else {
-                break;
-            };
-            if let Poll::Ready(answer) = Pin::new(running).poll(cx) {
-                drop(self.running.swap_remove(index));
+        // Bound: each pass ends a running request or asks one again, at most DIRECTORY_AGAIN_MAX times.
+        loop {
+            if self.running.is_empty() {
+                return Poll::Ready(Err(DirError::UnknownResponse.into()));
+            }
+            if let Some(answer) = self.poll_running(cx) {
+                let other = self.running.iter().any(|held| held.request.id == answer.id);
+                if answer.status == 0 && other {
+                    continue;
+                }
+                self.running.retain(|held| held.request.id != answer.id);
                 return Poll::Ready(Ok(answer));
             }
+            if !self.poll_again(cx) {
+                return Poll::Pending;
+            }
         }
-        Poll::Pending
+    }
+
+    fn poll_running(&mut self, cx: &mut Context<'_>) -> Option<Answer> {
+        for index in 0..self.running.len() {
+            let running = self.running.get_mut(index)?;
+            if let Poll::Ready(answer) = Pin::new(&mut running.answer).poll(cx) {
+                drop(self.running.swap_remove(index));
+                return Some(answer);
+            }
+        }
+        None
+    }
+
+    fn poll_again(&mut self, cx: &mut Context<'_>) -> bool {
+        if self.again >= DIRECTORY_AGAIN_MAX || sim_canary!("slow-page-asked-once") {
+            return false;
+        }
+        let single = self.running.iter().filter(|held| {
+            let same = self
+                .running
+                .iter()
+                .filter(|other| other.request.id == held.request.id);
+            same.count() == 1
+        });
+        let Some(oldest) = single.min_by_key(|held| held.since_ms) else {
+            return false;
+        };
+        let due = oldest.since_ms.saturating_add(DIRECTORY_AGAIN_MS);
+        let timer = match &mut self.timer {
+            Some((at, timer)) if *at == due => timer,
+            slot => &mut slot.insert((due, self.net.sleep_until_ms(due))).1,
+        };
+        if timer.as_mut().poll(cx).is_pending() {
+            return false;
+        }
+        let request = oldest.request.clone();
+        self.timer = None;
+        self.again += 1;
+        self.run(request, None);
+        true
     }
 }
 
-async fn answer(
-    net: Arc<dyn Net>,
-    tls: Arc<TlsConfig>,
-    request: Request,
-    kept: Option<Connection>,
-) -> Answer {
+fn asks_over(net: &Arc<dyn Net>, tls: &Arc<TlsConfig>) -> Ask {
+    let (net, tls) = (Arc::clone(net), Arc::clone(tls));
+    Box::new(move |url, kept| {
+        let (net, tls) = (Arc::clone(&net), Arc::clone(&tls));
+        Box::pin(async move { ask(&net, &tls, &url, kept).await })
+    })
+}
+
+async fn answer(net: Arc<dyn Net>, id: u32, mut asking: BoxFuture<Option<Got>>) -> Answer {
     let until = net.now_ms().saturating_add(DIRECTORY_REQUEST_MS_MAX);
     let mut deadline = net.sleep_until_ms(until);
-    let mut asking = Box::pin(ask(&net, &tls, &request.url, kept));
     let answered = poll_fn(|cx| {
         if let Poll::Ready(answered) = asking.as_mut().poll(cx) {
             return Poll::Ready(answered);
         }
         deadline.as_mut().poll(cx).map(|_| None)
     });
-    let answered = answered.await;
-    let (status, body, kept) = answered.unwrap_or((0, Vec::new(), None));
+    let (status, body, kept) = answered.await.unwrap_or((0, Vec::new(), None));
     Answer {
-        id: request.id,
+        id,
         status,
         body,
         kept,
