@@ -17,7 +17,7 @@ websocket-client = { path = "../crates/websocket" }
 # The oracle: the WebSocket client that Nym's gateway client runs, at the version up/nym's Cargo.lock pins.
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 # How Nym's gateway client turns a listener address into the string tungstenite reads.
-url = "=2.5.8"
+url = "=2.5.9"
 bytes = "=1.12.2"
 
 [features]

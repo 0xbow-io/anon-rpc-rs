@@ -30,7 +30,7 @@ ct-hex = { path = "../../ct/crates/hex" }
 # The oracles: the releases the ecc crates replace, and fiat-crypto's generated field arithmetic.
 curve25519-dalek = { version = "5.1.0", default-features = false }
 # Nox's Sphinx packets multiply through this release, the one its lockfile pins.
-curve25519-dalek-4 = { package = "curve25519-dalek", version = "=4.1.3", default-features = false }
+curve25519-dalek-4 = { package = "curve25519-dalek", version = "=4.1.4", default-features = false }
 ed25519-dalek = { version = "3.0.0", default-features = false }
 fiat-crypto = { version = "0.3.0", default-features = false }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }

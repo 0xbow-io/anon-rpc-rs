@@ -62,6 +62,8 @@ package = "crypto-bigint"
 versions = ["0.5.5"]
 lockfiles = [
   "crates/anon-rpc-alloy/Cargo.lock",
+  "crates/anon-rpc-nox/fuzz/Cargo.lock",
+  "crates/anon-rpc-nym/oracle/Cargo.lock",
   "crates/anon-rpc-specifier/bench/Cargo.lock",
   "crates/anon-rpc-specifier/fuzz/Cargo.lock",
   "crates/anon-rpc-tor-native/compare/Cargo.lock",
@@ -69,18 +71,21 @@ lockfiles = [
   "crates/anon-rpc-tor-sim/bench/Cargo.lock",
   "crates/anon-rpc-tor/fuzz/Cargo.lock",
 ]
-via = ["anon-rpc-specifier-bench", "anon-rpc-specifier-fuzz"]
+via = ["anon-rpc-nox-fuzz", "anon-rpc-nym-oracle", "anon-rpc-specifier-bench", "anon-rpc-specifier-fuzz"]
 blocked_by = [
   "alloy-primitives requires k256 ^0.13",
   "alloy-signer requires k256 ^0.13",
   "alloy-signer-local requires k256 ^0.13",
+  "cosmrs requires ecdsa ^0.16",
 ]
 review_by = 2027-02-01
 reason = """
 The fix is crypto-bigint 0.7, which only elliptic-curve 0.14 and k256 0.14
-take, and alloy's latest releases still require k256 0.13. No crate
-compiles it into a release: it stays in the side workspaces' lockfiles
-through alloy, which the specifier's benchmark and fuzz targets compare
-against, and the Arti oracles' elliptic-curve crates. Only those build it,
-where no remote party times an operation.
+take. alloy's latest releases still require k256 0.13, and cosmrs still
+requires ecdsa 0.16. No crate compiles it into a release: it stays in the
+side workspaces' lockfiles through alloy, which the specifier's benchmark
+and fuzz targets compare against and the official Nox crate uses, through
+cosmrs in the official Nym crates, and through the Arti oracles'
+elliptic-curve crates. Only those build it, where no remote party times an
+operation.
 """
